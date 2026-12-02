@@ -8,10 +8,10 @@ import frontend_v2
 // RoundedImage already loads the art at the display size from the full-resolution
 // source, so a larger coverSize is automatically sharper.
 //
-// With `slide` on (the Media view) a new cover slides in from the right as the old
-// one leaves to the left, or the other way after the back button
-// (Media.coverDirection). It waits for the new picture to load, so nothing slides
-// in empty; a change in the middle of a slide finishes that one first.
+// With `slide` on (the Media view and the dashboard's card) a new cover slides in
+// from the right as the old one leaves to the left, or the other way after the back
+// button (Media.coverDirection). It waits for the new picture to load, so nothing
+// slides in empty; a change in the middle of a slide finishes that one first.
 //
 // With `swipe` on (the Media view too) a sideways swipe over the cover skips: to
 // the left the next track, to the right the previous one, the way the new cover

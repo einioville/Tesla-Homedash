@@ -44,49 +44,58 @@ Item {
         }
     }
 
-    ColumnLayout {
+    // Clipped to the card: a new cover slides in a cover and a gap from the side,
+    // past the card's edges and over its neighbours.
+    Item {
         anchors.fill: parent
-        anchors.margins: 10
-        spacing: 4
+        clip: true
 
-        MediaCover {
-            Layout.alignment: Qt.AlignHCenter
-            coverSize: 160
-        }
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 10
+            spacing: 4
 
-        MarqueeText {
-            Layout.fillWidth: true
-            text: Media.title.length > 0 ? Media.title : "-"
-            color: Theme.dataLabelValue
-            font.family: Theme.fontFamily
-            font.pointSize: 15
-            horizontalAlignment: Text.AlignHCenter
-            active: card.active && Media.isPlaying
-        }
+            MediaCover {
+                Layout.alignment: Qt.AlignHCenter
+                coverSize: 160
+                slide: true
+                active: card.active
+            }
 
-        MarqueeText {
-            Layout.fillWidth: true
-            visible: card.isSpotify && Media.artists.length > 0
-            text: Media.artists
-            color: Theme.dataLabelValue
-            font.family: Theme.fontFamily
-            font.pointSize: 8
-            horizontalAlignment: Text.AlignHCenter
-            active: card.active && Media.isPlaying
-        }
+            MarqueeText {
+                Layout.fillWidth: true
+                text: Media.title.length > 0 ? Media.title : "-"
+                color: Theme.dataLabelValue
+                font.family: Theme.fontFamily
+                font.pointSize: 15
+                horizontalAlignment: Text.AlignHCenter
+                active: card.active && Media.isPlaying
+            }
 
-        MediaTransport {
-            Layout.alignment: Qt.AlignHCenter
-            buttonSize: 36
-        }
+            MarqueeText {
+                Layout.fillWidth: true
+                visible: card.isSpotify && Media.artists.length > 0
+                text: Media.artists
+                color: Theme.dataLabelValue
+                font.family: Theme.fontFamily
+                font.pointSize: 8
+                horizontalAlignment: Text.AlignHCenter
+                active: card.active && Media.isPlaying
+            }
 
-        MediaSeekBar {
-            Layout.fillWidth: true
-            visible: !card.isRadio
-            active: card.active
-            barHeight: 4
-            handleSize: 12
-            fontPointSize: 8
+            MediaTransport {
+                Layout.alignment: Qt.AlignHCenter
+                buttonSize: 36
+            }
+
+            MediaSeekBar {
+                Layout.fillWidth: true
+                visible: !card.isRadio
+                active: card.active
+                barHeight: 4
+                handleSize: 12
+                fontPointSize: 8
+            }
         }
     }
 }
