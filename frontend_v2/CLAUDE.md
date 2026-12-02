@@ -13,7 +13,7 @@ app/            # Theme.qml (design tokens + the settings façade), ViewControll
 config/         # settings.json (bundled Options-view schema), notifications.json
 core/           # C++: ServerClient, protocol.hh, Logger, AppConfig, dotenv, the QML singletons
   tesla/ media/ weather/ charging/ trip/ map/ notification/   # per-domain data models
-items/          # QML components by domain (charging history luna media settings tesla trip util weather)
+items/          # QML components by domain (car charging history luna media settings tesla trip util weather)
 views/          # one screen per view: Dashboard Map Weather Media History Trips Charging Settings
 resources/      # fonts, icons, styles, Luna, shaders (ShaderEffect .frag, LightningLayer's material; qt_add_shaders)
 ```
@@ -35,6 +35,7 @@ mirrored on freeicons.org.
 | Working on | Read |
 |---|---|
 | The connection and the login — `ServerClient` (`Server`), `PairedDisplays` | `core/CLAUDE.md`; the exchange in `backend/src/auth_service/CLAUDE.md` |
+| The dashboard's 3D car — `items/car/`, the `CarModel` singleton, `scripts/import-car-model.sh`; its model is bought and never in git | `items/car/CLAUDE.md` |
 | A `core/` singleton — `Media` (the cover fetch), `Settings`, `Geocoder`, `Probe`, `Photos`, `UsbImport`, `Display`, `System`, `SystemHistory`, `Logs`, `TeslaFields`, `SpotifyAuth`, `SpotifyDevice`, `Updater` | `core/CLAUDE.md` |
 | The Options view's QML — layout, schema keys, delegates, status widgets, the USB photo import | `items/settings/CLAUDE.md` |
 | The map — `items/tesla/TeslaMap.qml` (full-screen in `views/MapView.qml` with its layers: the radar, the drive under way — `CurrentDrive` — and OSM place names — `PlaceNames`; `items/trip/TripMap.qml` shares its gesture handlers) | `items/tesla/CLAUDE.md` |
@@ -292,7 +293,9 @@ scrolls, once every `marqueeRestDuration` while the music plays. A radar loop's 
 (`items/weather/RadarLayer.qml`) steps on a 50 ms `Timer` for 400 ms of each step: about 8 redraws
 a step, none between. The car on a map (`CarMotion`, `core/CLAUDE.md`) steps on an animation while
 it moves, so a drive renders every frame on the view whose map is current; it stops once the car
-has reached its newest fix, so a parked car keeps no frames coming.
+has reached its newest fix, so a parked car keeps no frames coming. The 3D car on the dashboard
+(`items/car/`) renders while a finger turns it, a flick spins it or it turns back to the front, and
+not while it stands.
 
 ## QML ↔ C++ traps
 

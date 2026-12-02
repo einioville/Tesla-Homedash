@@ -9,6 +9,7 @@
 
 #include "core/appconfig.hh"
 #include "core/appupdate.hh"
+#include "core/carmodel.hh"
 #include "core/charging/chargingdata.hh"
 #include "core/idlewatcher.hh"
 #include "core/connectionprobe.hh"
@@ -172,6 +173,8 @@ int main(int argc, char* argv[]) {
     // The screensaver's fixed photo folder: its path and a live photo count.
     // Touches no socket, so there is nothing to attach.
     ScreensaverPhotos screensaverPhotos;
+    // The dashboard's 3D car: the folder its model is imported into, outside git.
+    CarModel carModel;
     // The Options view's screensaver photo import from a USB stick. The backend
     // lists, mounts and copies; this side only runs the dialog.
     UsbImport usbImport;
@@ -251,6 +254,7 @@ int main(int argc, char* argv[]) {
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Display", &screenPower);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Probe", &connectionProbe);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Photos", &screensaverPhotos);
+    qmlRegisterSingletonInstance("frontend_v2", 1, 0, "CarModel", &carModel);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "UsbImport", &usbImport);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "System", &systemStatus);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "SystemHistory", &systemHistory);

@@ -49,10 +49,11 @@ frontend_v2/             # ★ the Qt Quick/QML frontend (Main.qml, main.cpp)
   app/                   # Theme.qml (design tokens + settings façade), ViewController, Navigation, Format.js
   config/                # settings.json (bundled Options-view schema), notifications.json
   core/                  # ★ C++: ServerClient, protocol.hh, Settings + QML singletons; per-domain models
-  items/                 # QML components by domain; ★ settings/ (Options view), tesla/ (cards + map), util/
+  items/                 # QML components by domain; ★ car/ (the 3D car, its model outside git), settings/
+                         #   (Options view), tesla/ (cards + map), util/
   views/                 # one screen per view on the switcher
   resources/             # fonts, icons, styles, Luna, shaders (compiled by qt_add_shaders)
-scripts/                 # ★ build-frontend.{sh,ps1,cmd}; Windows-only new-/finish-session
+scripts/                 # ★ build-frontend.{sh,ps1,cmd}, import-car-model.sh; Windows-only new-/finish-session
 docs/                    # wsl-dev-environment.md (WSL2 bootstrap), images/ (README screenshots)
 .claude/                 # settings.json (permissions + edit hook), hooks/check-edit.py (§7.3), skills/
 config_template.json     # copy to config.json (gitignored; real values) and fill in

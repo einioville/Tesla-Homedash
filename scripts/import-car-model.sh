@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Import the dashboard's 3D car: convert a model with Qt's balsam into the folder the
+# frontend loads it from. The model is bought and under copyright, so it lives in
+# neither git nor the binary (frontend_v2/items/car/CLAUDE.md).
+#
+# Usage: scripts/import-car-model.sh [options] <model> [<file or folder>...]
+#
+#   <model>                 Anything balsam reads. Best is glTF 2.0 (.glb), which keeps
+#                           metalness, roughness and see-through glass; .dae, .fbx and
+#                           .obj lose them. Its nose must face +Z, glTF's forward.
+#   <file or folder>        What the model names by file name, such as its textures,
+#                           put beside it for the conversion; a folder gives its files.
+#
+# Options:
+#   -o, --output <dir>      Where to write. Default: ~/.config/Tesla-Homedash/car, the
+#                           folder the frontend reads. Replaced whole, so it must be
+#                           empty, missing or an earlier import.
+#   -q, --qt-prefix <path>  The Qt kit whose balsam converts. Default: $QTDIR, else the
+#                           newest ~/Qt/*/gcc_64 — the kit the app runs on, since the
+#                           mesh format follows Qt's version.
+#   -h, --help              Show this help
+#
+# Example:
+#   ./scripts/import-car-model.sh "Tesla Model 3 2026/Source/model3.dae" \
+#       "Tesla Model 3 2026/Textures"
+set -euo pipefail
+
+OUTPUT="${XDG_CONFIG_HOME:-$HOME/.config}/Tesla-Homedash/car"
+QT_PREFIX=""
+MODEL=""
+EXTRAS=()
+
+usage() { sed -n '3,/^[^#]/{/^#/p}' "$0" | sed 's/^# \{0,1\}//'; }
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -o|--output)    OUTPUT="${2:?--output needs a value}"; shift 2 ;;
+        -q|--qt-prefix) QT_PREFIX="${2:?--qt-prefix needs a value}"; shift 2 ;;
+        -h|--help)      usage; exit 0 ;;
+        -*) echo "unknown option: $1" >&2; usage >&2; exit 1 ;;
+        *)  if [[ -z "$MODEL" ]]; then MODEL="$1"; else EXTRAS+=("$1"); fi; shift ;;
+    esac
+done
+[[ -n "$MODEL" ]] || { usage >&2; exit 1; }
+[[ -f "$MODEL" ]] || { echo "No such model file: $MODEL" >&2; exit 1; }
+
+if [[ -z "$QT_PREFIX" ]]; then
+    if [[ -n "${QTDIR:-}" && -x "$QTDIR/bin/balsam" ]]; then
+        QT_PREFIX="$QTDIR"
+    else
+        QT_PREFIX="$(find "$HOME/Qt" -maxdepth 2 -type d -name gcc_64 2>/dev/null | sort -V | tail -1)"
+    fi
+fi
+BALSAM="$QT_PREFIX/bin/balsam"
+[[ -x "$BALSAM" ]] || { echo "No balsam in ${QT_PREFIX:-~/Qt/*/gcc_64}/bin (pass --qt-prefix)" >&2; exit 1; }
+
+# Refuse to replace a folder that is not an earlier import: it is deleted whole.
+if [[ -e "$OUTPUT" && ! -f "$OUTPUT/Car.qml" && -n "$(ls -A "$OUTPUT" 2>/dev/null)" ]]; then
+    echo "$OUTPUT holds something other than an imported car; not replacing it" >&2
+    exit 1
+fi
+
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+mkdir "$STAGE/in"
+
+# balsam names its QML after the source file, and the frontend loads Car.qml; links
+# keep the source's neighbours findable without copying them.
+EXT="${MODEL##*.}"
+ln -s "$(realpath "$MODEL")" "$STAGE/in/car.${EXT,,}"
+for extra in "${EXTRAS[@]}"; do
+    if [[ -d "$extra" ]]; then
+        find "$(realpath "$extra")" -maxdepth 1 -type f -exec ln -sf -t "$STAGE/in" {} +
+    elif [[ -f "$extra" ]]; then
+        ln -sf "$(realpath "$extra")" "$STAGE/in/"
+    else
+        echo "No such file or folder: $extra" >&2; exit 1
+    fi
+done
+
+# One mesh with a subset per material: the source's hundreds of parts would be as many
+# draw calls on the Pi. Parts that are to move on their own (a door, the charge port)
+# would need --optimizeGraph dropped and to be kept as named nodes.
+# balsam names each texture it cannot find ("Failed to find texture") and leaves it out.
+"$BALSAM" --optimizeMeshes --optimizeGraph --joinIdenticalVertices \
+    -o "$STAGE/out" "$STAGE/in/car.${EXT,,}" 2>&1 | grep -v '^generated file:' >&2 || true
+[[ -f "$STAGE/out/Car.qml" ]] || { echo "balsam wrote no Car.qml from $MODEL" >&2; exit 1; }
+
+mkdir -p "$(dirname "$OUTPUT")"
+rm -rf "$OUTPUT.new" "$OUTPUT.old"
+cp -r "$STAGE/out" "$OUTPUT.new"
+[[ -e "$OUTPUT" ]] && mv "$OUTPUT" "$OUTPUT.old"
+mv "$OUTPUT.new" "$OUTPUT"
+rm -rf "$OUTPUT.old"
+
+echo "Imported $(basename "$MODEL") into $OUTPUT ($(du -sh "$OUTPUT" | cut -f1)," \
+     "$(grep -c 'Material {' "$OUTPUT/Car.qml") materials)."
+echo "Restart the dashboard to show it. For another display, copy the folder as it is:"
+echo "  rsync -a --delete '$OUTPUT/' <host>:.config/Tesla-Homedash/car/"

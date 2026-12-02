@@ -228,6 +228,12 @@ and created at startup; the backend's `usb_import_service` copies into the same 
 `QFileSystemWatcher`, debounced 500 ms since a copy fires an event per file. `imageNameFilters` is
 the one extension list: `ScreenSaver.qml` plays with it and the backend copies the same set.
 
+## `CarModel` — `carmodel.{hh,cpp}`
+
+Where the dashboard's 3D car is: `source` is `Car.qml` in the fixed folder
+`<GenericConfigLocation>/Tesla-Homedash/car`, or empty, looked for once at startup. The model is
+bought and kept out of git and the binary; the import and the folder are `../items/car/CLAUDE.md`.
+
 ## `UsbImport` — `usbimport.{hh,cpp}`
 
 The photo import from a USB stick. The backend does every step

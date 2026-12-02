@@ -20,6 +20,10 @@
   configure (`CMAKE_GENERATOR`, `Qt6_DIR` in the cache): CMake refuses a new generator outright, and
   a new kit would otherwise go on building against the cached old one. A box that installs a newer
   Qt — picked by the glob — rebuilds from scratch once, the in-app updater included.
+- `import-car-model.sh` converts the dashboard's car model with Qt's `balsam` into
+  `~/.config/Tesla-Homedash/car`, the folder the frontend loads it from; its header has the usage.
+  The model is bought and never enters git (`frontend_v2/items/car/CLAUDE.md`). No PowerShell twin:
+  that file says how to run `balsam` by hand on Windows.
 - `gen-map-coverage.py` writes `frontend_v2/items/tesla/MapCoverage.js`, where MML's orthophoto has
   imagery (`frontend_v2/items/tesla/CLAUDE.md`, *The basemap*). Run once, by hand, with shapely and
   pyproj (`uv run --with`); its header has the steps.

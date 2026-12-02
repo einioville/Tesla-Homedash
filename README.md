@@ -4,7 +4,8 @@
 
 Tesla-Homedash is a desktop dashboard that brings live vehicle telemetry, music, weather, and HVAC controls into a single glanceable surface. The Python asyncio backend is designed so you can have multiple frontend instances running across your network. The 1.0 frontend is built with C++ and Qt6; the following version will provide a QML-powered approach.
 
-- **Live Tesla telemetry** — tracks every stat available in the Tesla Fleet API. The dashboard displays six of them at a time, including values calculated from history such as daily and monthly driving distance.
+- **Live Tesla telemetry** — tracks every stat available in the Tesla Fleet API, including values calculated from history such as daily and monthly driving distance.
+- **The car in 3D** — on the home view, turned with a finger as on the car's own screen. The model is not included; see [The car in 3D](#the-car-in-3d-koti).
 - **Map** — shows where the car is.
 - **HVAC controls** — start the climate system and adjust target temperatures from the dashboard.
 - **Media player with automatic source switching** — Nelonen Media internet radio plays by default. The moment Spotify starts playing on the configured Spotify Connect device, the dashboard takes over and shows track, artist, album art, scrubbable progress, and play/skip controls. When Spotify stops, radio resumes.
@@ -39,7 +40,7 @@ Tesla-Homedash is a desktop dashboard that brings live vehicle telemetry, music,
 - [teslemetry-stream](https://pypi.org/project/teslemetry-stream/) — Teslemetry WebSocket client.
 
 ### C++
-- [Qt 6](https://www.qt.io/) — the frontend is a Qt 6 Quick (QML) application, using the `Quick`, `QuickControls2`, `Network`, `Concurrent`, `Svg`, `Location`, `Positioning`, `Graphs`, `Core5Compat`, `LabsFolderListModel` and `VirtualKeyboard` modules (Qt 6.12 or newer), and Qt Shader Tools to build its shaders.
+- [Qt 6](https://www.qt.io/) — the frontend is a Qt 6 Quick (QML) application, using the `Quick`, `Quick3D`, `QuickControls2`, `Network`, `Concurrent`, `Svg`, `Location`, `Positioning`, `Graphs`, `Core5Compat`, `LabsFolderListModel` and `VirtualKeyboard` modules (Qt 6.12 or newer), and Qt Shader Tools to build its shaders.
 - [CMake](https://cmake.org/) 3.16 or newer — the frontend's build system.
 - A C++20-capable compiler (MSVC 2019 16.10+, GCC 10+, or Clang 12+).
 
@@ -91,7 +92,7 @@ In the installer's **Additional Libraries** step, make sure the following module
 
 The other Qt modules the frontend links against — `Core`, `Gui`, `Network`, `Quick`, `QuickControls2`, `Svg`, `Concurrent` and `LabsFolderListModel` — are part of the default Qt 6 install and don't need to be enabled separately.
 
-All of the modules above but Qt Multimedia are `REQUIRED` in `frontend_v2/CMakeLists.txt`, so leaving one unchecked makes `cmake` fail at configure time rather than at build time; without Qt Multimedia the on-screen keyboard fails to load at run time. So is **Qt Shader Tools**, which compiles the climate animation's shaders; it needs no box of its own, because the installer selects it with Qt Graphs.
+All of the modules above but Qt Multimedia are `REQUIRED` in `frontend_v2/CMakeLists.txt`, so leaving one unchecked makes `cmake` fail at configure time rather than at build time; without Qt Multimedia the on-screen keyboard fails to load at run time. So are **Qt Shader Tools**, which compiles the climate animation's shaders, and **Qt Quick 3D**, which draws the car on the home view; neither needs a box of its own, because the installer selects both with Qt Graphs.
 
 Take note of the install path the installer reports when it finishes (for example `~/Qt/6.12.0/gcc_arm64/` on the Pi). You'll pass it to CMake when building the frontend later.
 
@@ -568,6 +569,23 @@ two ways to fill it:
   photo with a clashing name is saved as `name (2).jpg` rather than replacing anything.
 
 The screensaver switch stays unavailable until the folder holds at least one photo.
+
+### The car in 3D (Koti)
+
+The home view shows the car in 3D, but the model is not part of this repository: the one in use is
+bought and under copyright. Bring your own — glTF 2.0 (`.glb`) is best, with the car's nose facing
++Z and Y up (what Blender's glTF exporter makes of a car facing −Y) — and convert it on a machine
+with the Qt kit:
+
+```bash
+./scripts/import-car-model.sh model.glb                  # textures embedded
+./scripts/import-car-model.sh model.dae path/to/Textures # textures beside it, by name
+```
+
+This writes `~/.config/Tesla-Homedash/car`, which the dashboard reads at startup. The Pi has no
+Qt SDK, so convert on your desktop with the same Qt version and copy the folder over:
+`rsync -a --delete ~/.config/Tesla-Homedash/car/ pi@<pi>:.config/Tesla-Homedash/car/`. Without a
+model the card says where it goes.
 
 The backend mounts the stick with `udisksctl` as your user. The desktop session may already mount
 sticks on its own, in which case nothing more is needed. If the import instead reports that the

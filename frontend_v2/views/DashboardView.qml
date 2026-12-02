@@ -1,8 +1,8 @@
 import QtQuick
 import frontend_v2
 
-// The dashboard: a 10×16 grid (10px margins, 10px gaps) holding the map, two
-// telemetry lists, the media card, the weather panel and the climate panel, over
+// The dashboard: a 10×16 grid (10px margins, 10px gaps) holding the map, the car
+// in 3D, the media card, the weather panel and the climate panel, over
 // a backdrop in the playing cover's colours (MediaBackdrop) that the climate
 // switch's wave runs across (ClimateWave).
 Rectangle {
@@ -130,26 +130,10 @@ Rectangle {
             ]
         }
 
-        // Driven today / this month + odometer.
-        DataEntryList {
+        CarCard {
             x: view.cellX(8); y: view.cellY(0)
-            width: view.spanW(4); height: view.spanH(6)
-            entries: [
-                { title: "Ajettu Tänään",       value: Tesla.drivenToday,     unit: "km" },
-                { title: "Ajettu Tässä Kuussa", value: Tesla.drivenThisMonth, unit: "km" },
-                { title: "Odometer",            value: Tesla.odometer,        unit: "km" }
-            ]
-        }
-
-        // Speed / battery / range.
-        DataEntryList {
-            x: view.cellX(12); y: view.cellY(0)
-            width: view.spanW(4); height: view.spanH(6)
-            entries: [
-                { title: "Nopeus",      value: Tesla.vehicleSpeed,    unit: "km/h" },
-                { title: "Akun Varaus", value: Tesla.batteryLevel,    unit: "%" },
-                { title: "Range",       value: Tesla.ratedRange,      unit: "km" }
-            ]
+            width: view.spanW(8); height: view.spanH(6)
+            isCurrent: view.isCurrent
         }
 
         MediaPlayerCard {

@@ -181,3 +181,16 @@ docs/images/model_3_bluaprint.png
 # High-res Luna source art — kept locally as the master for the downscaled sprite,
 # but too large (~1 MB) to ship in the repo. The runtime uses stationary.png.
 frontend_v2/resources/Luna/stationary_high_res.png
+# The dashboard's 3D car is bought and under copyright, so it never enters git: it is
+# imported from outside the repo (frontend_v2/items/car/CLAUDE.md). These keep a copy
+# of it, or of balsam's output, from being committed if one lands in the tree.
+*.blend
+*.blend1
+*.fbx
+*.dae
+*.glb
+*.gltf
+*.obj
+*.mtl
+*.stl
+*.mesh
