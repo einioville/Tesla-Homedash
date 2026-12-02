@@ -12,9 +12,13 @@ function num(v, unit, dec) {
     return has(v) ? v.toFixed(dec) + (unit ? " " + unit : "") : "—"
 }
 
-// A whole number with Finnish digit grouping: "45 678 km".
+// A whole number in groups of three: "45 678 km". The separator is a narrow no-break
+// space (U+202F), not the fi_FI locale's U+00A0, which Gotham Rounded lays out wrong:
+// the digits on one side of it vanished.
 function grouped(v, unit) {
-    return has(v) ? Number(v).toLocaleString(Qt.locale("fi_FI"), "f", 0) + (unit ? " " + unit : "") : "—"
+    if (!has(v))
+        return "—"
+    return Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f") + (unit ? " " + unit : "")
 }
 
 // Bytes in steps of 1024, named B / kB / MB / GB / TB: "512 B", "12.3 MB".

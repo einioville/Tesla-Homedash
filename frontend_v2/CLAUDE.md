@@ -30,6 +30,14 @@ weather symbols, FMI's SmartSymbols (`resources/icons/weather/smartsymbol/`), th
 choice). svgrepo refuses scripted downloads (a JavaScript checkpoint); the whole set is
 mirrored on freeicons.org.
 
+## The font
+
+Gotham Rounded Medium (`resources/fonts/`) lays out U+00A0, the no-break space, wrong: the text
+splits at it and the two halves are drawn far apart — the odometer's "55 073" showed "073 km" in
+its corner and "55" over the map. `Qt.locale("fi_FI")` groups digits with exactly that
+character, so group them with `Format.grouped` (U+202F, a narrow no-break space) and never with
+`toLocaleString` or the locale's `groupSeparator`.
+
 ## Where the detailed notes live
 
 | Working on | Read |
