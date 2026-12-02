@@ -125,6 +125,10 @@ QtObject {
     readonly property int carSpinDuration: 1200
     readonly property int carHomeDuration: 700
     readonly property int carIdleReturnMs: 30000
+    // The battery bar's colour changes over carBatteryColorDuration; while charging its
+    // chevrons step half a pixel every carChargeStepMs (20 redraws a second, for hours).
+    readonly property int carBatteryColorDuration: 300
+    readonly property int carChargeStepMs: 50
     // MarqueeText: a line too wide for its place rests this long between
     // scrolls, which run at marqueeSpeed line heights a second.
     readonly property int marqueeRestDuration: 10000
@@ -155,6 +159,15 @@ QtObject {
     readonly property color cardNote: "#6f7a86"
     // Rule between the rows stacked in a card.
     readonly property color cardDivider: "#24ffffff"
+    // The car card's battery bar (items/car/BatteryBar.qml), after the Tesla app's:
+    // light grey, carCaution under carBatteryLowPercent, carBatteryEmpty under
+    // carBatteryEmptyPercent, green while charging. carCaution is also an unlocked car's.
+    readonly property color carBatteryFill: "#e3e7ec"
+    readonly property color carBatteryCharging: "#3ccf6e"
+    readonly property color carBatteryEmpty: "#ff453a"
+    readonly property color carCaution: "#f0a030"
+    readonly property int carBatteryLowPercent: 20
+    readonly property int carBatteryEmptyPercent: 10
     // The media card's drop shadow; it alone keeps one, under its cover-coloured fill.
     readonly property color cardShadowColor: "#96000000"    // rgba(0, 0, 0, 150)
     // Album-art corners on the media card: a step under cardRadius, so the cover

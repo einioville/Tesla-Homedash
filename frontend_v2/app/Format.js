@@ -12,6 +12,11 @@ function num(v, unit, dec) {
     return has(v) ? v.toFixed(dec) + (unit ? " " + unit : "") : "—"
 }
 
+// A whole number with Finnish digit grouping: "45 678 km".
+function grouped(v, unit) {
+    return has(v) ? Number(v).toLocaleString(Qt.locale("fi_FI"), "f", 0) + (unit ? " " + unit : "") : "—"
+}
+
 // Bytes in steps of 1024, named B / kB / MB / GB / TB: "512 B", "12.3 MB".
 function bytes(v) {
     if (!has(v))

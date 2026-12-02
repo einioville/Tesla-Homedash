@@ -1,11 +1,17 @@
 import QtQuick
 import frontend_v2
+import "../../app/Format.js" as Format
 
 // The car in 3D on the dashboard, turned under the finger as in the car's own screen:
 // a sideways drag turns it, an upward or downward one looks at it from higher or lower,
 // and a flick spins it on. A double tap, or `Theme.carIdleReturnMs` untouched, turns it
 // back to the front three-quarter view. The model is not in git (CLAUDE.md beside this
 // file); without one the card says where it goes.
+//
+// Round the car, as in the car: the speed top left, the lock top right, the battery
+// across the top with the range and charge under it, this month's driving bottom left
+// and the odometer bottom right. They lie under the car, which covers them where they
+// meet: the 3D view's background is clear.
 Card {
     id: card
 
@@ -31,6 +37,83 @@ Card {
     }
 
     onIsCurrentChanged: if (!isCurrent && (spin.running || settle.running)) goHome()
+
+    readonly property real inset: 18
+
+    Stat {
+        x: card.inset
+        y: card.inset - 8
+        value: Format.num(Tesla.vehicleSpeed, "", 0)
+        caption: qsTr("KM/H")
+        valueSize: 52
+    }
+
+    Column {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: card.inset + 4
+        spacing: 9
+
+        BatteryBar {
+            level: Tesla.batteryLevel
+            limit: Tesla.chargeLimitSoc
+            // The backend's test too (charging_loader._is_charging): only the state
+            // delivering energy says "charging"; Complete, Stopped and Starting do not.
+            charging: Tesla.detailedChargeState.toLowerCase().includes("charging")
+            active: card.isCurrent
+        }
+
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 18
+
+            Stat { value: Format.num(Tesla.ratedRange, "", 0); unit: "km"; valueSize: 20 }
+            Stat { value: Format.num(Tesla.batteryLevel, "", 0); unit: "%"; valueSize: 20 }
+        }
+    }
+
+    Column {
+        anchors.right: parent.right
+        anchors.rightMargin: card.inset
+        y: card.inset
+        spacing: 4
+
+        TintedIcon {
+            anchors.right: parent.right
+            source: Tesla.locked ? "qrc:/resources/icons/lock.svg" : "qrc:/resources/icons/unlock.svg"
+            tint: Tesla.locked ? Theme.dataLabelValue : Theme.carCaution
+            iconSize: 30
+        }
+        Text {
+            anchors.right: parent.right
+            text: Tesla.locked ? qsTr("LUKITTU") : qsTr("LUKITSEMATTA")
+            color: Tesla.locked ? Theme.cardTitle : Theme.carCaution
+            font.family: Theme.fontFamily
+            font.pixelSize: 11
+            font.letterSpacing: 1.2
+        }
+    }
+
+    Stat {
+        x: card.inset
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: card.inset - 4
+        value: Format.grouped(Tesla.drivenThisMonth, "")
+        unit: "km"
+        caption: qsTr("TÄSSÄ KUUSSA")
+        valueSize: 24
+    }
+
+    Stat {
+        anchors.right: parent.right
+        anchors.rightMargin: card.inset
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: card.inset - 4
+        value: Format.grouped(Tesla.odometer, "")
+        unit: "km"
+        caption: qsTr("MATKAMITTARI")
+        valueSize: 24
+        alignRight: true
+    }
 
     CarView {
         id: car

@@ -2,7 +2,26 @@
 
 `CarCard.qml` is the dashboard's card (the right of the top row, where the map ends) holding the
 car, turned under the finger: its gestures and timings are in its header. `CarView.qml` is the
-scene: the `View3D`, the lights, the framing and the turntable.
+scene: the `View3D`, the lights, the framing and the turntable. `BatteryBar.qml` is the bar at the
+top of the card.
+
+## The stats round the car
+
+As in the car: the speed top left, the lock top right (Dazzle's `lock-alt` / `unlock-alt`, amber
+when unlocked), the battery bar top middle with the range and the charge under it, this month's
+driving bottom left and the odometer bottom right, each a `../tesla/Stat.qml` where it is a value.
+**They lie under the car**, declared before the `CarView`, whose background is clear: the car
+covers them where they meet, by choice. They read `Tesla` straight; its numbers are 0, not
+missing, until the backend's snapshot arrives.
+
+**The battery bar** follows the Tesla app: light grey, amber under 20 %, red under 10 %, green
+while charging, the charge limit (`ChargeLimitSoc`) a tick — none at 100 %, where it would only
+mark the end, and none while the limit is unknown (0). The car is charging when
+`DetailedChargeState` contains "charging", the backend's test (`charging_loader._is_charging`):
+Complete, Stopped and Starting do not. While it charges, the way still to go to the limit is a
+faint band with chevrons running toward the limit, drawn once as one `Shape` and slid on a 50 ms
+`Timer` (`Theme.carChargeStepMs`) only while the dashboard is current: 20 redraws a second for as
+long as the charge, where an `Animation` would be 60.
 
 ## The model comes from outside git — never commit it
 

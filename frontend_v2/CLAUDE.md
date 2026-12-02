@@ -295,7 +295,8 @@ a step, none between. The car on a map (`CarMotion`, `core/CLAUDE.md`) steps on 
 it moves, so a drive renders every frame on the view whose map is current; it stops once the car
 has reached its newest fix, so a parked car keeps no frames coming. The 3D car on the dashboard
 (`items/car/`) renders while a finger turns it, a flick spins it or it turns back to the front, and
-not while it stands.
+not while it stands; its battery bar's chevrons step 20 times a second while the car charges and the
+dashboard is current.
 
 ## QML ↔ C++ traps
 

@@ -229,8 +229,10 @@ qt_add_qml_module(appfrontend_v2
         items/util/NotificationLayer.qml
         items/util/ScreenSaver.qml
         items/util/NightSchedule.qml
+        items/car/BatteryBar.qml
         items/car/CarCard.qml
         items/car/CarView.qml
+        items/tesla/Stat.qml
         items/tesla/TemperatureCard.qml
         items/tesla/ClimateStarter.qml
         items/tesla/ClimateWave.qml
@@ -368,6 +370,7 @@ qt_add_resources(appfrontend_v2 "app_resources"
         resources/icons/layers.svg
         resources/icons/link.svg
         resources/icons/location.svg
+        resources/icons/lock.svg
         resources/icons/media_pause.svg
         resources/icons/media_play.svg
         resources/icons/media_skip_backward.svg
@@ -383,6 +386,7 @@ qt_add_resources(appfrontend_v2 "app_resources"
         resources/icons/steering.svg
         resources/icons/terminal.svg
         resources/icons/trip.svg
+        resources/icons/unlock.svg
         resources/icons/warning.svg
         resources/icons/xmark.svg
         resources/icons/weather/clouds.svg

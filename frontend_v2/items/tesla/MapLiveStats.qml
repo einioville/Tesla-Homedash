@@ -35,40 +35,6 @@ GlassPanel {
     highlight: false
     backdropOrigin: Qt.point(x - (backdrop ? backdrop.x : 0), y - (backdrop ? backdrop.y : 0))
 
-    component Stat: Column {
-        id: stat
-        property string value
-        property string unit
-        property string caption
-        spacing: 2
-
-        Row {
-            spacing: 5
-            Text {
-                id: valueText
-                text: stat.value
-                color: "white"
-                font.family: Theme.fontFamily
-                font.pixelSize: 30
-            }
-            Text {
-                anchors.baseline: valueText.baseline
-                visible: stat.value !== "—"
-                text: stat.unit
-                color: "#b8c2cc"
-                font.family: Theme.fontFamily
-                font.pixelSize: 14
-            }
-        }
-        Text {
-            text: stat.caption
-            color: Theme.cardTitle
-            font.family: Theme.fontFamily
-            font.pixelSize: 11
-            font.letterSpacing: 1.2
-        }
-    }
-
     Row {
         id: row
         anchors.centerIn: parent
