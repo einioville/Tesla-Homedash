@@ -120,11 +120,6 @@ Card {
         anchors.fill: parent
         anchors.margins: 1
         source: CarModel.source
-        opacity: ready ? 1 : 0
-
-        Behavior on opacity {
-            NumberAnimation { duration: Theme.carRevealDuration; easing.type: Easing.OutCubic }
-        }
     }
 
     Text {

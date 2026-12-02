@@ -118,10 +118,8 @@ QtObject {
     readonly property int viewTurnDuration: 260
     readonly property int viewForwardDuration: 190
     readonly property int viewPhaseOverlap: 70
-    // CarCard: the car fades in once loaded; a flick spins it on for carSpinDuration,
-    // slowing to a stop; a double tap, or carIdleReturnMs untouched, turns it back to
-    // the front in carHomeDuration.
-    readonly property int carRevealDuration: 400
+    // CarCard: a flick spins the car on for carSpinDuration, slowing to a stop; a double
+    // tap, or carIdleReturnMs untouched, turns it back to the front in carHomeDuration.
     readonly property int carSpinDuration: 1200
     readonly property int carHomeDuration: 700
     readonly property int carIdleReturnMs: 30000

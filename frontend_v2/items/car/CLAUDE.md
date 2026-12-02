@@ -65,7 +65,10 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
   (the driver's side, left-hand drive).
 - **Scale and origin do not matter.** Once the mesh has loaded, `CarView` measures the bounds of
   every `Model` in `Car.qml` (they arrive with the first frame), scales the car to 4.7 units long,
-  centres it and keeps it hidden until then. The camera's distance follows the card's size and is
+  centres it and keeps it hidden until then. **Hidden inside the scene, never by fading the
+  `View3D` in from opacity 0**: at 0 Qt Quick skips drawing it, so its one render after the load
+  never happens and the car stays blank until the scene next changes — a drag (measured: nothing
+  drawn after a fade, the car without one). The camera's distance follows the card's size and is
   fitted for `maxPitch`, so tilting the car toward its roof does not zoom.
 - **Glass is found by name.** A material whose name contains "glass" and that arrives opaque, as
   from DAE or FBX, is tinted and made see-through (`clearGlass`). A glTF export's own glass is
