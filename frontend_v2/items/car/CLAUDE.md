@@ -196,6 +196,8 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
     `ProceduralSkyTextureData` is no alternative: it regenerates its texture on the GUI thread at
     every property set (220 ms on the dev box for a tinted sky), and a `sourceItem` texture is
     refused as a probe.
+  - **The probe needs desktop OpenGL 3.2 or OpenGL ES 3.0**, which is why the Pi draws on ES
+    (`../../CLAUDE.md`, *OpenGL ES on the Pi*); below that the car draws black.
 - **The floor's reflection is a second view of the same scene** (`mirror`), from a camera mirrored
   below the floor: turned upside down by `resources/shaders/carreflection.frag` it is the reflection
   the real camera would see, faded out below the wheels (`floorLine`, worked out from the pitch

@@ -120,6 +120,16 @@ state and are not failure signals: the `libEGL warning: failed to get driver nam
 ONE `EGL: EGL_EXT_image_dma_buf_import extension is not supported` (Qt's `EGLHelper` always probes
 for it).
 
+## OpenGL ES on the Pi
+
+**Qt Quick 3D needs desktop OpenGL 3.2 or OpenGL ES 3.0**: its own shaders, the light probe's
+among them, come as GLSL 150 and GLSL ES 300. The Pi 4's V3D offers desktop 3.1 and ES 3.1
+(Mesa 26); on desktop 3.1 Qt found no shader for the probe and the 3D car drew black. So `main.cpp`
+(`preferOpenGlEsBelowGl32`) opens a throwaway desktop context at startup and, below 3.2, asks for
+ES instead and logs `Asking for OpenGL ES`; the dev box's desktop 4.2 is kept. Every shader the app
+bakes itself has a GLSL ES variant (qsb's default `100 es`), so the rest of the app draws the same
+on either.
+
 ## QML live preview — the QmlPreview MCP server (Qt 6.12+)
 
 For tuning how a screen looks or moves — layout, sizes, colours, states, animation, a `Theme`

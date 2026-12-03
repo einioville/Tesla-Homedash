@@ -65,6 +65,39 @@ QString graphicsApiName(QSGRendererInterface::GraphicsApi api) {
     }
 }
 
+// Qt Quick 3D's own shaders come as GLSL 150 (desktop OpenGL 3.2 and up) and GLSL
+// ES 300. Below desktop 3.2 it finds neither, its light probe fails, and the 3D car,
+// lit by nothing else, draws black. The Pi 4's V3D offers desktop 3.1 and ES 3.1
+// (Mesa 26), so ask for ES there; the dev box's desktop 4.x is kept. Runs once the
+// application exists and before the window does, as the default format must.
+void preferOpenGlEsBelowGl32(const Logger& logger) {
+    if (QQuickWindow::graphicsApi() != QSGRendererInterface::OpenGL) {
+        return;
+    }
+    QOpenGLContext desktop;
+    if (!desktop.create() || desktop.isOpenGLES()
+        || desktop.format().version() >= qMakePair(3, 2)) {
+        return;
+    }
+    QSurfaceFormat es = QSurfaceFormat::defaultFormat();
+    es.setRenderableType(QSurfaceFormat::OpenGLES);
+    es.setVersion(3, 0);
+    QOpenGLContext probe;
+    probe.setFormat(es);
+    if (!probe.create()) {
+        logger.warning(QStringLiteral("Desktop OpenGL here is %1.%2, below Qt Quick 3D's 3.2, "
+                                      "and no OpenGL ES either: the 3D car will draw black")
+                           .arg(desktop.format().majorVersion())
+                           .arg(desktop.format().minorVersion()));
+        return;
+    }
+    logger.info(QStringLiteral("Asking for OpenGL ES: desktop OpenGL here is %1.%2, below "
+                               "Qt Quick 3D's 3.2")
+                    .arg(desktop.format().majorVersion())
+                    .arg(desktop.format().minorVersion()));
+    QSurfaceFormat::setDefaultFormat(es);
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -135,6 +168,7 @@ int main(int argc, char* argv[]) {
     logger.info(QStringLiteral("Starting frontend_v2 | backend=%1:%2")
                     .arg(config.backendHost())
                     .arg(config.backendPort()));
+    preferOpenGlEsBelowGl32(logger);
 
     // Data layer, constructed eagerly and registered before the engine loads so
     // each QML singleton is this exact instance, already subscribed to the

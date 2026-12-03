@@ -197,9 +197,10 @@ converts it to a `QVariantMap` first.
 
 ## `App` — `appconfig.{hh,cpp}`
 
-Startup configuration from the environment / `.env` (its header lists the variables). It asks for no
-particular OpenGL context: Qt's default (2.0; Mesa answers 2.1 on the dev box and on the Pi 4) serves
-every item, and the climate wave is built for it (`../items/tesla/CLAUDE.md`).
+Startup configuration from the environment / `.env` (its header lists the variables). The OpenGL
+context is `main.cpp`'s: Qt's default, or OpenGL ES where desktop OpenGL is below 3.2, as on the Pi
+(`../CLAUDE.md`, *OpenGL ES on the Pi*). The climate wave is built for contexts with no float
+layers (`../items/tesla/CLAUDE.md`).
 
 ## `Geocoder` — `map/geocoder.{hh,cpp}`
 
