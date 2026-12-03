@@ -416,7 +416,6 @@ qt_add_resources(appfrontend_v2 "app_resources"
         resources/Luna/walking_5.png
         config/notifications.json
         config/settings.json
-        resources/car/studio.hdr
         resources/car/road.vert
         resources/car/road.frag
         resources/car/maproad.vert
@@ -438,6 +437,15 @@ qt_add_shaders(appfrontend_v2 "shaders"
         resources/shaders/carreflection.frag
         resources/shaders/lightning.vert
         resources/shaders/lightning.frag
+)
+
+# The 3D car's studio light, filtered into its cube map by the kit's balsam at build
+# time and served at qrc:/resources/car/studio.ktx. Left to Qt at run time, the
+# filtering held the Pi's GPU, and the GUI thread with it, for 30 s at every start.
+qt_add_lightprobe_images(appfrontend_v2 "car_lightprobe"
+    PREFIX "/"
+    FILES
+        resources/car/studio.hdr
 )
 
 # Developer convenience: regenerate the Tesla data layer from the registry.

@@ -187,12 +187,15 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
   - **On white paint a reflection barely shows**: the filmic tonemap squeezes it against the body's
     own white, so the glass carries the effect; a coloured paint shows it plainly. A small sun
     disc's glint did not show at all, and Qt's clearcoat turned the white paint mid-grey.
-  - **Qt filters the HDR into a cube map once, on the GPU, when the car is first drawn**: 11–21 ms
-    on the dev box, so likely a few hundred ms of the Pi's startup (not measured there). If that
-    shows, bake it at build time with `qt_add_lightprobe_images`, which needs the kit's `balsam` on
-    every machine that builds — the Pi included. `ProceduralSkyTextureData` is no alternative: it
-    regenerates its texture on the GUI thread at every property set (220 ms on the dev box for a
-    tinted sky), and a `sourceItem` texture is refused as a probe.
+  - **The kit's `balsam` filters the HDR into its cube map at build time**
+    (`qt_add_lightprobe_images`), and the car loads `qrc:/resources/car/studio.ktx`: 16.7 MB,
+    under 1 MB compressed in the binary. Left to Qt, the filtering ran on the GPU at every start:
+    11–21 ms on the dev box, 30 s on the Pi, with the GUI thread waiting on it and the first login
+    timing out. So every machine that builds needs the kit's `balsam` (the Windows and WSL kits
+    have it; the Pi is cross-built), and a changed studio shows only after a rebuild.
+    `ProceduralSkyTextureData` is no alternative: it regenerates its texture on the GUI thread at
+    every property set (220 ms on the dev box for a tinted sky), and a `sourceItem` texture is
+    refused as a probe.
 - **The floor's reflection is a second view of the same scene** (`mirror`), from a camera mirrored
   below the floor: turned upside down by `resources/shaders/carreflection.frag` it is the reflection
   the real camera would see, faded out below the wheels (`floorLine`, worked out from the pitch

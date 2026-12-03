@@ -172,7 +172,7 @@ Item {
 
         Texture {
             id: studio
-            source: "qrc:/resources/car/studio.hdr"
+            source: "qrc:/resources/car/studio.ktx"
         }
 
         // A faint pool of the studio's light on the floor round the car, as under Tesla's.
