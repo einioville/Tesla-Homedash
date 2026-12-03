@@ -38,15 +38,20 @@ function bytes(v) {
 function duration(seconds) {
     if (!has(seconds))
         return "—"
+    return durationParts(seconds).map(part => part.join(" ")).join(" ")
+}
+
+// duration() as [value, unit] pairs, for a Stat each: [["3", "h"], ["12", "min"]].
+function durationParts(seconds) {
     const s = Math.floor(seconds)
     const d = Math.floor(s / 86400)
     const h = Math.floor((s % 86400) / 3600)
     const m = Math.floor((s % 3600) / 60)
     if (d > 0)
-        return d + " pv " + h + " h"
+        return [[String(d), "pv"], [String(h), "h"]]
     if (h > 0)
-        return h + " h " + m + " min"
-    return m + " min"
+        return [[String(h), "h"], [String(m), "min"]]
+    return [[String(m), "min"]]
 }
 
 // An epoch-ms moment: today as a clock time ("klo 14:02"), earlier this year with

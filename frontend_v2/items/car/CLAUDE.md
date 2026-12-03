@@ -23,6 +23,14 @@ faint band with chevrons running toward the limit, drawn once as one `Shape` and
 `Timer` (`Theme.carChargeStepMs`) only while the dashboard is current: 20 redraws a second for as
 long as the charge, where an `Animation` would be 60.
 
+**While the car charges, a line opens under the bar**: the charging power on the left
+(`ACChargingPower`, which the car reports in kW whatever `config.json`'s unit says, and only for AC:
+a DC charge shows "—") and the time left to the charge limit on the right (`TimeToFullCharge`, in
+hours, set as `Format.durationParts`), then a divider over the range and the charge, which show at
+all times. Both read 0 until the car reports them, shown "—". The line opens and closes with the
+charge over `Theme.carChargeStatsDuration`, animated only while the dashboard is current; with no
+charge the column is the bar, 9 px, and the range and charge.
+
 ## Driving: the road under the car
 
 **In D or R the card becomes the car's own driving view.** `CarCard.driving` follows `Tesla.gear`

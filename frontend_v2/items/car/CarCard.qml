@@ -11,7 +11,8 @@ import "../../app/Format.js" as Format
 // file); without one the card says where it goes.
 //
 // Round the car, as in the car: the speed top left, the lock top right, the battery
-// across the top with the range and charge under it, this month's driving bottom left
+// across the top with the range and charge under it (and, while charging, the power and
+// the time left between the two), this month's driving bottom left
 // and the odometer bottom right. They lie under the car, which covers them where they
 // meet: the 3D view's background is clear.
 Card {
@@ -76,18 +77,79 @@ Card {
         valueSize: 52
     }
 
+    // The backend's test too (charging_loader._is_charging): only the state delivering
+    // energy says "charging"; Complete, Stopped and Starting do not.
+    readonly property bool charging: Tesla.detailedChargeState.toLowerCase().includes("charging")
+
     Column {
+        id: battery
         anchors.horizontalCenter: parent.horizontalCenter
         y: card.inset + 4
-        spacing: 9
 
         BatteryBar {
+            id: bar
             level: Tesla.batteryLevel
             limit: Tesla.chargeLimitSoc
-            // The backend's test too (charging_loader._is_charging): only the state
-            // delivering energy says "charging"; Complete, Stopped and Starting do not.
-            charging: Tesla.detailedChargeState.toLowerCase().includes("charging")
+            charging: card.charging
             active: card.isCurrent
+        }
+
+        Item { width: 1; height: 9 }
+
+        // While charging: the power on the left, the time left to the charge limit on the
+        // right, and a divider over the range and charge, which show at all times. Both read 0
+        // until the car reports them, shown "—". ACChargingPower is AC only, so a DC charge
+        // shows no power.
+        Item {
+            width: bar.width
+            height: card.charging ? chargeStats.implicitHeight : 0
+            opacity: card.charging ? 1 : 0
+            clip: true
+
+            Behavior on height {
+                enabled: card.isCurrent
+                NumberAnimation { duration: Theme.carChargeStatsDuration; easing.type: Easing.InOutCubic }
+            }
+            Behavior on opacity {
+                enabled: card.isCurrent
+                NumberAnimation { duration: Theme.carChargeStatsDuration }
+            }
+
+            Column {
+                id: chargeStats
+                width: parent.width
+
+                Item {
+                    width: parent.width
+                    height: power.implicitHeight
+
+                    Stat {
+                        id: power
+                        value: Tesla.aCChargingPower > 0 ? Format.num(Tesla.aCChargingPower, "", 1) : "—"
+                        unit: "kW"
+                        valueSize: 16
+                    }
+                    Row {
+                        anchors.right: parent.right
+                        spacing: 5
+
+                        Repeater {
+                            model: Tesla.timeToFullCharge > 0 ? Format.durationParts(Tesla.timeToFullCharge * 3600)
+                                                              : [["—", ""]]
+                            Stat {
+                                required property var modelData
+                                value: modelData[0]
+                                unit: modelData[1]
+                                valueSize: 16
+                            }
+                        }
+                    }
+                }
+
+                Item { width: 1; height: 9 }
+                Rectangle { width: parent.width; height: 1; color: Theme.cardDivider }
+                Item { width: 1; height: 9 }
+            }
         }
 
         Row {

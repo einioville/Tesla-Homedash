@@ -129,6 +129,9 @@ QtObject {
     // chevrons step half a pixel every carChargeStepMs (20 redraws a second, for hours).
     readonly property int carBatteryColorDuration: 300
     readonly property int carChargeStepMs: 50
+    // The charging power and time left open under the bar over carChargeStatsDuration as
+    // a charge starts, and close as it ends.
+    readonly property int carChargeStatsDuration: 350
     // MarqueeText: a line too wide for its place rests this long between
     // scrolls, which run at marqueeSpeed line heights a second.
     readonly property int marqueeRestDuration: 10000
