@@ -27,14 +27,5 @@
 - `gen-map-coverage.py` writes `frontend_v2/items/tesla/MapCoverage.js`, where MML's orthophoto has
   imagery (`frontend_v2/items/tesla/CLAUDE.md`, *The basemap*). Run once, by hand, with shapely and
   pyproj (`uv run --with`); its header has the steps.
-
-## WSL2 GPU environment under `--run`
-
-WSL2 exposes the GPU as `/dev/dxg` with **no `/dev/dri`**, so Mesa cannot probe a driver and lands
-on llvmpipe. Under `--run` on that host shape the script exports `GALLIUM_DRIVER=d3d12`, which
-reaches the real adapter: the Qt Quick scene graph moves off llvmpipe, so the maps and graphs get
-faster. The Pi has `/dev/dri` and gets nothing.
-
-**Reading the log:** two lines persist in the healthy state and are not failure signals — the
-`libEGL warning: failed to get driver name` block and exactly ONE `EGL:
-EGL_EXT_image_dma_buf_import extension is not supported` (Qt's `EGLHelper` always probes for it).
+- `--run` sets no graphics environment: the app picks WSL2's GPU itself, however it is started
+  (`frontend_v2/CLAUDE.md`, *The GPU on WSL2*).

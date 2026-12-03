@@ -167,12 +167,5 @@ if (( RUN )); then
     if (( FULLSCREEN )); then
         export TESLA_HOMEDASH_FULLSCREEN=1
     fi
-    # WSL2 exposes the GPU as /dev/dxg, not a DRM render node, so Mesa cannot probe
-    # a driver and silently lands on llvmpipe; the d3d12 gallium driver reaches the
-    # real adapter, which the maps and graphs need. Guarded on the WSL2 shape, so it
-    # is inert on the Pi, which has /dev/dri (scripts/CLAUDE.md).
-    if [[ -e /dev/dxg && ! -d /dev/dri ]]; then
-        export GALLIUM_DRIVER="${GALLIUM_DRIVER:-d3d12}"
-    fi
     exec "$EXE"
 fi

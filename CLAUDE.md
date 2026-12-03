@@ -89,8 +89,8 @@ runs the configure + build in one command (Ninja when installed), with compiler-
 > OpenGL **-dev** packages (`libgl1-mesa-dev`), not just `libgl1`, or `find_package` fails
 > misleadingly on the `Quick` component; and the repo must live on ext4, not `/mnt/`.
 >
-> A third, subtler WSL2 bite — the GPU environment `build-frontend.sh --run` exports — is
-> documented in `scripts/CLAUDE.md`.
+> A third, subtler WSL2 bite — Mesa drawing on the CPU unless pointed at the GPU, which the app
+> does itself — is documented in `frontend_v2/CLAUDE.md`, *The GPU on WSL2*.
 
 ### 3.3 Validation
 

@@ -1,8 +1,13 @@
+#include <QFile>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QQuickWindow>
+#include <QSGRendererInterface>
 #include <QSurfaceFormat>
 #include <QtQml>
 #include <memory>
@@ -44,7 +49,35 @@
 #include "core/weather/lightninglayer.hh"
 #include "core/weather/weatherdata.hh"
 
+namespace {
+
+QString graphicsApiName(QSGRendererInterface::GraphicsApi api) {
+    switch (api) {
+    case QSGRendererInterface::OpenGL: return QStringLiteral("OpenGL");
+    case QSGRendererInterface::Vulkan: return QStringLiteral("Vulkan");
+    case QSGRendererInterface::Direct3D11: return QStringLiteral("Direct3D 11");
+    case QSGRendererInterface::Direct3D12: return QStringLiteral("Direct3D 12");
+    case QSGRendererInterface::Metal: return QStringLiteral("Metal");
+    case QSGRendererInterface::Software: return QStringLiteral("software");
+    default: return QString::number(api);
+    }
+}
+
+}  // namespace
+
 int main(int argc, char* argv[]) {
+    // WSL2 hands the GPU to Linux as /dev/dxg, which Mesa reaches only through its
+    // d3d12 driver; asked for nothing, it draws on the CPU (llvmpipe), and the
+    // dashboard's car turns at 27 frames a second. /dev/dxg exists only under WSL2,
+    // so the Pi, whose GPU Mesa finds by itself, is untouched. Not tested by /dev/dri
+    // being absent: WSL2's 6.18 kernel has one, a placeholder (faux_driver) and no
+    // GPU. A GALLIUM_DRIVER or LIBGL_ALWAYS_SOFTWARE set by hand wins. Mesa reads it
+    // when the window's GL display opens, after the application is constructed.
+    if (QFile::exists(QStringLiteral("/dev/dxg")) && qEnvironmentVariableIsEmpty("GALLIUM_DRIVER")
+        && qEnvironmentVariableIsEmpty("LIBGL_ALWAYS_SOFTWARE")) {
+        qputenv("GALLIUM_DRIVER", QByteArrayLiteral("d3d12"));
+    }
+
     // The in-app on-screen keyboard (the InputPanel in Main.qml). The panel has
     // no physical keyboard, and the host's own squeekboard cannot help: on labwc
     // it sits on the `top` layer and does not draw over a fullscreen surface
@@ -270,6 +303,35 @@ int main(int argc, char* argv[]) {
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         []() { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
     engine.loadFromModule("frontend_v2", "Main");
+
+    // What draws the window, logged once, with a warning when it is the CPU: Mesa
+    // falls back to llvmpipe without a word, and every animation then stutters. On
+    // the render thread, where the scene graph's GL context is current.
+    if (auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0))) {
+        QObject::connect(
+            window, &QQuickWindow::sceneGraphInitialized, window,
+            [window] {
+                const auto api = window->rendererInterface()->graphicsApi();
+                QString renderer = QStringLiteral("-");
+                if (QOpenGLContext* gl = QOpenGLContext::currentContext()) {
+                    QOpenGLFunctions* f = gl->functions();
+                    renderer = QStringLiteral("%1, %2").arg(
+                        QString::fromUtf8(reinterpret_cast<const char*>(f->glGetString(GL_RENDERER))),
+                        QString::fromUtf8(reinterpret_cast<const char*>(f->glGetString(GL_VERSION))));
+                }
+                const QString details = QStringLiteral("api=%1 renderer=%2")
+                                            .arg(graphicsApiName(api), renderer);
+                if (api == QSGRendererInterface::Software
+                    || renderer.contains(QLatin1String("llvmpipe"))
+                    || renderer.contains(QLatin1String("softpipe"))) {
+                    logger.warning(QStringLiteral("Drawing on the CPU, not the GPU: motion will "
+                                                  "stutter | %1").arg(details));
+                } else {
+                    logger.info(QStringLiteral("Drawing on the GPU | %1").arg(details));
+                }
+            },
+            static_cast<Qt::ConnectionType>(Qt::DirectConnection | Qt::SingleShotConnection));
+    }
 
     serverClient.start();
 

@@ -101,6 +101,25 @@ and `_SCREENSAVER_TIMEOUT_MIN` are wired this way. `AppConfig`, which consumes t
 startup, applies the same precedence itself: the saved override from `Settings::savedValue()`,
 else the environment / `.env` (`core/dotenv`), else its own default.
 
+## The GPU on WSL2
+
+WSL2 hands the GPU to Linux as `/dev/dxg`, which Mesa reaches only through its d3d12 driver; asked
+for nothing, it draws on the CPU (llvmpipe) without a word. Measured on the dev box, a dashboard
+frame while the 3D car turns: 36.8 ms on llvmpipe (27 frames a second), 1.1 ms on the d3d12 driver.
+So **`main.cpp` sets `GALLIUM_DRIVER=d3d12` itself when `/dev/dxg` exists**, before the window's
+GL display opens: every launch gets the GPU — `--run`, the binary started by hand, Qt Creator, the
+QML live preview. `/dev/dxg` exists only under WSL2, so the Pi is untouched. **Never test for
+`/dev/dri` being absent instead:** WSL2's 6.18 kernel has one, a placeholder (`faux_driver`) and no
+GPU. A `GALLIUM_DRIVER` or `LIBGL_ALWAYS_SOFTWARE` set by hand wins (`docs/wsl-dev-environment.md`
+falls back to the CPU with the latter).
+
+**The log names what draws.** Once the scene graph is up, `main.cpp` logs `Drawing on the GPU | api=…
+renderer=…` (the GL renderer and version), and a WARNING `Drawing on the CPU, not the GPU` when it
+is llvmpipe, softpipe or Qt Quick's software backend. On WSL2 two more lines persist in the healthy
+state and are not failure signals: the `libEGL warning: failed to get driver name` block and exactly
+ONE `EGL: EGL_EXT_image_dma_buf_import extension is not supported` (Qt's `EGLHelper` always probes
+for it).
+
 ## QML live preview — the QmlPreview MCP server (Qt 6.12+)
 
 For tuning how a screen looks or moves — layout, sizes, colours, states, animation, a `Theme`
