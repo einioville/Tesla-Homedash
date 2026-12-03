@@ -1,5 +1,7 @@
 #include "routebands.hh"
 
+#include "../map/webmercator.hh"
+
 #include <QtMath>
 
 #include <algorithm>
@@ -9,14 +11,6 @@ namespace {
 // The most segments a chunk of appended fixes holds: a new fix has its chunk's paths
 // processed again, so this bounds that work however long the drive.
 constexpr int kGrowSegments = 200;
-// EPSG:3857's sphere, as GeoFrame.merc() has it.
-constexpr double kEarthRadiusM = 6378137.0;
-
-QPointF merc(double latitude, double longitude) {
-    return {kEarthRadiusM * qDegreesToRadians(longitude),
-            kEarthRadiusM * std::log(std::tan(M_PI / 4 + qDegreesToRadians(latitude) / 2))};
-}
-
 // Initial compass bearing from a to b, degrees clockwise from north: the car arrow's
 // rotation (arrow.svg points north at 0).
 double bearing(const RouteBands::Fix &a, const RouteBands::Fix &b) {
@@ -146,7 +140,7 @@ QVariantMap RouteBands::positionAt(double ts) const {
 }
 
 QPointF RouteBands::local(const Fix &fix) const {
-    const QPointF m = merc(fix.latitude, fix.longitude);
+    const QPointF m = webmercator::merc(fix.latitude, fix.longitude);
     return {m.x() - m_originMerc.x(), m_originMerc.y() - m.y()};
 }
 
@@ -156,7 +150,7 @@ int RouteBands::bandOf(double kmh) const {
 
 void RouteBands::setOrigin(const QList<Fix> &fixes) {
     m_originMerc = fixes.isEmpty() ? QPointF()
-                                   : merc(fixes.first().latitude, fixes.first().longitude);
+                                   : webmercator::merc(fixes.first().latitude, fixes.first().longitude);
 }
 
 void RouteBands::build() {

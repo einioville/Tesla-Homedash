@@ -1,6 +1,7 @@
 #include "placenames.hh"
 
 #include "../logger.hh"
+#include "webmercator.hh"
 
 #include <QDateTime>
 #include <QDir>
@@ -18,6 +19,8 @@
 
 #include <algorithm>
 #include <cmath>
+
+using namespace webmercator;
 
 namespace {
 const Logger logger = Logger::get("map");
@@ -83,32 +86,6 @@ int kindOf(const QString &tag) {
     return -1;
 }
 
-int lonToX(double lon, int z) {
-    const int n = 1 << z;
-    return std::clamp(int(std::floor((lon + 180.0) / 360.0 * n)), 0, n - 1);
-}
-
-int latToY(double lat, int z) {
-    const int n = 1 << z;
-    const double rad = std::clamp(lat, -85.05, 85.05) * M_PI / 180.0;
-    return std::clamp(int(std::floor((1.0 - std::asinh(std::tan(rad)) / M_PI) / 2.0 * n)), 0, n - 1);
-}
-
-double xToLon(int x, int z) {
-    return x / double(1 << z) * 360.0 - 180.0;
-}
-
-double yToLat(int y, int z) {
-    return std::atan(std::sinh(M_PI * (1.0 - 2.0 * y / double(1 << z)))) * 180.0 / M_PI;
-}
-
-int tileZ(quint64 k) { return int(k >> 48); }
-int tileX(quint64 k) { return int((k >> 24) & 0xFFFFFF); }
-int tileY(quint64 k) { return int(k & 0xFFFFFF); }
-
-QString tileName(quint64 k) {
-    return QStringLiteral("%1-%2-%3").arg(tileZ(k)).arg(tileX(k)).arg(tileY(k));
-}
 }
 
 PlaceNames::PlaceNames(QObject *parent)
@@ -118,10 +95,6 @@ PlaceNames::PlaceNames(QObject *parent)
     QDir().mkpath(m_cacheDir);
     m_next.setSingleShot(true);
     connect(&m_next, &QTimer::timeout, this, &PlaceNames::fetchNext);
-}
-
-quint64 PlaceNames::key(int z, int x, int y) {
-    return (quint64(z) << 48) | (quint64(x) << 24) | quint64(y);
 }
 
 QString PlaceNames::cachePath(quint64 tileKey) const {
@@ -170,15 +143,15 @@ QVariantList PlaceNames::query(double south, double west, double north, double e
         if (zoom < tier.minZoom)
             continue;
         const int z = tier.tileZoom;
-        const int x0 = lonToX(west, z);
-        const int x1 = lonToX(east, z);
-        const int y0 = latToY(north, z);
-        const int y1 = latToY(south, z);
+        const int x0 = tileX(west, z);
+        const int x1 = tileX(east, z);
+        const int y0 = tileY(north, z);
+        const int y1 = tileY(south, z);
         if ((x1 - x0 + 1) * (y1 - y0 + 1) > kMaxTilesPerTier)
             continue;
         for (int x = x0; x <= x1; ++x) {
             for (int y = y0; y <= y1; ++y) {
-                const quint64 k = key(z, x, y);
+                const quint64 k = tileKey(z, x, y);
                 const Tile *tile = cached(k);
                 if (!tile) {
                     missing.append(k);
@@ -231,12 +204,12 @@ void PlaceNames::fetchNext() {
     if (k == 0)
         return;
 
-    const int z = tileZ(k);
+    const int z = keyZ(k);
     const QString bbox = QStringLiteral("%1,%2,%3,%4")
-                             .arg(yToLat(tileY(k) + 1, z), 0, 'f', 6)
-                             .arg(xToLon(tileX(k), z), 0, 'f', 6)
-                             .arg(yToLat(tileY(k), z), 0, 'f', 6)
-                             .arg(xToLon(tileX(k) + 1, z), 0, 'f', 6);
+                             .arg(tileNorth(keyY(k) + 1, z), 0, 'f', 6)
+                             .arg(tileWest(keyX(k), z), 0, 'f', 6)
+                             .arg(tileNorth(keyY(k), z), 0, 'f', 6)
+                             .arg(tileWest(keyX(k) + 1, z), 0, 'f', 6);
     const Tier *tier = std::find_if(std::begin(kTiers), std::end(kTiers),
                                     [z](const Tier &t) { return t.tileZoom == z; });
     const QString query = QStringLiteral("[out:json][timeout:90];(")

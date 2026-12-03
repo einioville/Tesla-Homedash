@@ -67,7 +67,6 @@ private:
         qint64 fetchedMs = 0;
     };
 
-    static quint64 key(int z, int x, int y);
     QString cachePath(quint64 tileKey) const;
     // The tile from memory, else from disk; nullptr when neither has it.
     const Tile *cached(quint64 tileKey);
