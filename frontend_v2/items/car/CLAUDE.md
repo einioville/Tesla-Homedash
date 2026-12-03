@@ -109,8 +109,20 @@ The model is a prototype the maintainer will go on editing in Blender.
   run the kit's `balsam.exe` with the script's flags on a copy of the model named `car.<ext>`, into
   `%LOCALAPPDATA%\Tesla-Homedash\car`.
 - **`Car.qml` is code the app runs**, loaded by a `Loader3D` with the app's rights. The folder is
-  written only by the import script; nothing on the device (the USB photo import included) writes
-  there.
+  written only by the import script and by hand on the dev box (below); nothing on the device (the
+  USB photo import included) writes there.
+- **The import is edited by hand afterwards.** A fresh import from the bought DAE undoes these, so
+  redo them, or set them in Blender for the glTF export:
+  - **The paint is the maintainer's car's, Deep Blue Metallic (PPSB)**, on `Material.010` (the
+    body) and `Material.013` (the mirror caps, body-coloured on the real car): `baseColor`
+    `#1A3FB0`, `metalness` 0.8, `roughness` 0.4, `clearcoatAmount` 1, `clearcoatRoughnessAmount`
+    0.05, picked by the user among variants in the running app. The touch-up swatch, `#2E4058`,
+    came out slate grey under this studio, and a saturated blue without the clear coat looked like
+    plastic.
+  - **The rear screen is dark**: `Geocockpithrsub000332Mtl` is a plain `#010101`, like the front
+    screen (part of `Material.016`). The import gave it a seat-heating picture
+    (`maps/Image_0.020.png`, deleted) and `emissiveFactor` 1, which lit it white whatever its
+    colour.
 
 ## Which format
 
