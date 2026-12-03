@@ -98,4 +98,13 @@ Item {
             }
         }
     }
+
+    // The rim every dashboard card has, over the content so a sliding cover passes under it.
+    Rectangle {
+        anchors.fill: parent
+        radius: Theme.cardRadius
+        color: "transparent"
+        border.color: Theme.cardBorder
+        border.width: 1
+    }
 }
