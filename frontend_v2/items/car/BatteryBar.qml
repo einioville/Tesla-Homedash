@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Shapes
 import frontend_v2
 
@@ -34,41 +35,69 @@ Item {
         color: Theme.cardDivider
     }
 
-    Rectangle {
+    // Masked to the bar's rounded end, after RoundedImage: `clip` cuts square, and the
+    // chevrons ran on past the end's curve.
+    Item {
         visible: bar.charging && bar.limitX > bar.fillWidth
         x: bar.fillWidth - height / 2
         width: bar.limitX - bar.fillWidth + height / 2
         height: parent.height
-        radius: height / 2
-        color: Qt.rgba(Theme.carBatteryCharging.r, Theme.carBatteryCharging.g,
-                       Theme.carBatteryCharging.b, 0.19)
-        clip: true
 
-        // Built once, a pitch wider than the band can be, and slid one pitch round.
-        Shape {
-            x: bar.phase - bar.chevronPitch
-            width: bar.width + bar.chevronPitch
-            height: parent.height
+        Item {
+            id: band
+            anchors.fill: parent
+            visible: false
+            layer.enabled: true
 
-            ShapePath {
-                strokeColor: Qt.rgba(Theme.carBatteryCharging.r, Theme.carBatteryCharging.g,
-                                     Theme.carBatteryCharging.b, 0.65)
-                strokeWidth: 1.5
-                fillColor: "transparent"
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
+            Rectangle {
+                anchors.fill: parent
+                color: Qt.rgba(Theme.carBatteryCharging.r, Theme.carBatteryCharging.g,
+                               Theme.carBatteryCharging.b, 0.19)
+            }
 
-                PathMultiline {
-                    paths: {
-                        const h = bar.height
-                        const lines = []
-                        for (let x = 0; x < bar.width + bar.chevronPitch; x += bar.chevronPitch)
-                            lines.push([Qt.point(x + 1.5, h * 0.19), Qt.point(x + 4.5, h / 2),
-                                        Qt.point(x + 1.5, h * 0.81)])
-                        return lines
+            // Built once, a pitch wider than the band can be, and slid one pitch round.
+            Shape {
+                x: bar.phase - bar.chevronPitch
+                width: bar.width + bar.chevronPitch
+                height: parent.height
+
+                ShapePath {
+                    strokeColor: Qt.rgba(Theme.carBatteryCharging.r, Theme.carBatteryCharging.g,
+                                         Theme.carBatteryCharging.b, 0.65)
+                    strokeWidth: 1.5
+                    fillColor: "transparent"
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+
+                    PathMultiline {
+                        paths: {
+                            const h = bar.height
+                            const lines = []
+                            for (let x = 0; x < bar.width + bar.chevronPitch; x += bar.chevronPitch)
+                                lines.push([Qt.point(x + 1.5, h * 0.19), Qt.point(x + 4.5, h / 2),
+                                            Qt.point(x + 1.5, h * 0.81)])
+                            return lines
+                        }
                     }
                 }
             }
+        }
+
+        Rectangle {
+            id: bandShape
+            anchors.fill: parent
+            radius: height / 2
+            visible: false
+            layer.enabled: true
+        }
+
+        MultiEffect {
+            anchors.fill: parent
+            source: band
+            maskEnabled: true
+            maskSource: bandShape
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
         }
     }
 

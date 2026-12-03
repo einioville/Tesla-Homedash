@@ -21,7 +21,8 @@ mark the end, and none while the limit is unknown (0). The car is charging when
 Complete, Stopped and Starting do not. While it charges, the way still to go to the limit is a
 faint band with chevrons running toward the limit, drawn once as one `Shape` and slid on a 50 ms
 `Timer` (`Theme.carChargeStepMs`) only while the dashboard is current: 20 redraws a second for as
-long as the charge, where an `Animation` would be 60.
+long as the charge, where an `Animation` would be 60. The band is masked to its rounded end with
+`RoundedImage`'s `MultiEffect` recipe: `clip` cuts square, and the chevrons ran past the curve.
 
 **While the car charges, a line opens under the bar**: the charging power on the left
 (`ACChargingPower`, which the car reports in kW whatever `config.json`'s unit says, and only for AC:
