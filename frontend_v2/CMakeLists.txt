@@ -407,6 +407,7 @@ qt_add_resources(appfrontend_v2 "app_resources"
         resources/Luna/walking_5.png
         config/notifications.json
         config/settings.json
+        resources/car/studio.hdr
         config/map-providers/satellite
 )
 
@@ -421,6 +422,7 @@ qt_add_shaders(appfrontend_v2 "shaders"
         resources/shaders/climatewave.frag
         resources/shaders/glassfrost.frag
         resources/shaders/radarfade.frag
+        resources/shaders/carreflection.frag
         resources/shaders/lightning.vert
         resources/shaders/lightning.frag
 )

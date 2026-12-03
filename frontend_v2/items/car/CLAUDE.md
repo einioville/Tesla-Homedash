@@ -2,8 +2,8 @@
 
 `CarCard.qml` is the dashboard's card (the right of the top row, where the map ends) holding the
 car, turned under the finger: its gestures and timings are in its header. `CarView.qml` is the
-scene: the `View3D`, the lights, the framing and the turntable. `BatteryBar.qml` is the bar at the
-top of the card.
+scene: the car and its studio, the framing, the turntable and the floor's reflection.
+`BatteryBar.qml` is the bar at the top of the card.
 
 ## The stats round the car
 
@@ -71,8 +71,8 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
   drawn after a fade, the car without one). The camera's distance follows the card's size and is
   fitted for `maxPitch`, so tilting the car toward its roof does not zoom.
 - **Glass is found by name.** A material whose name contains "glass" and that arrives opaque, as
-  from DAE or FBX, is tinted and made see-through (`clearGlass`). A glTF export's own glass is
-  left alone.
+  from DAE or FBX, is tinted and made see-through (`finish()`, under *What it costs the Pi*). A glTF
+  export's own glass is left alone.
 
 ## What it costs the Pi
 
@@ -80,15 +80,60 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
   --optimizeGraph`): the source's 693 parts would be 693 draw calls, the merged car is 19 (176 k
   triangles, 8 MB). It also merges the node tree, so a part that should move on its own (a door,
   the charge port) needs `--optimizeGraph` dropped and that part kept as a named object.
-- **A still car renders nothing.** The `View3D` draws into its texture only when the scene changes,
+- **A still car renders nothing.** The `View3D`s draw into their textures only when the scene changes,
   so frames come while a finger turns the car, through a flick's spin and the turn back to the
   front, and stop with them (`frontend_v2/CLAUDE.md`, *Motion that keeps running*). Leaving the
   view mid-spin jumps it home instead of animating off screen.
-- **Lights only, no light probe:** Qt takes a probe only from an HDR file or from
-  `ProceduralSkyTextureData`, which regenerates its texture on the GUI thread at every property set
-  (220 ms on the dev box for a tinted sky, so about a second of the Pi's startup), and a
-  `sourceItem` texture is refused as a probe. Three directional lights, the key one with an ambient
-  term.
+- **Lit only by a studio it also mirrors: a light probe from an HDR file**, after Tesla's own car
+  view (rendered in Unreal Engine): a dark studio with a broad light overhead along the
+  car, the sun, so the tops are bright and the sides fall into shade, the roof glass carries a
+  reflection from end to end, and the glass shows the cabin. `scripts/gen-car-studio.py` draws it
+  into `resources/car/studio.hdr` (committed, 53 KB); `probeExposure` 2.4. Load-bearing:
+  - **No lights of its own.** A directional light from the front lit the car evenly and flattened
+    the light from above; the studio alone also spares the shader a light loop.
+  - **The studio turns with the car** (`probeOrientation`, yaw + `frontQuarter`): the overhead
+    light stays along the roof from every side. Free: under 1 ms a frame while turning on the dev
+    box, as standing. The picture's centre column lies along the car at that rotation — found by
+    looking, since how Qt maps an equirectangular probe was not worked out.
+  - **The light is long, broad and soft-edged.** A box across the car showed on the glass as a bar
+    of light; a round light stopped short and left most of the roof dark; a glow with no edge,
+    bright enough to show, greyed all the glass. The side lights and the horizon are faint:
+    brighter, they lit the lower doors as brightly as the roof.
+  - **`finish()` gives a DAE's materials what it lacks** — it carries no transparency and no
+    roughness, so all arrive opaque and as perfect mirrors. Glass (by name) is tinted, made 0.8
+    opaque, enough to show the cabin, and half as reflective (`specularAmount` 0.5): at full
+    strength the overhead light paled the windscreen, where Tesla's view shows dark glass. Every
+    other material still at roughness 0 gets 0.2 if plain, a paint's sheen that spreads the studio
+    into soft gradients, and 0.7 if textured (the tyres, the cabin), which the sheen turned grey.
+    A glTF export keeps its own.
+  - **Compare studios each from a fresh start, never by swapping `lightProbe.source` at run
+    time**: Qt kept part of the first probe's filtered cube map, so a swapped-in studio still showed
+    the old one's shapes on the glass. Lights, exposure and materials can be changed live.
+  - **On white paint a reflection barely shows**: the filmic tonemap squeezes it against the body's
+    own white, so the glass carries the effect; a coloured paint shows it plainly. A small sun
+    disc's glint did not show at all, and Qt's clearcoat turned the white paint mid-grey.
+  - **Qt filters the HDR into a cube map once, on the GPU, when the car is first drawn**: 11–21 ms
+    on the dev box, so likely a few hundred ms of the Pi's startup (not measured there). If that
+    shows, bake it at build time with `qt_add_lightprobe_images`, which needs the kit's `balsam` on
+    every machine that builds — the Pi included. `ProceduralSkyTextureData` is no alternative: it
+    regenerates its texture on the GUI thread at every property set (220 ms on the dev box for a
+    tinted sky), and a `sourceItem` texture is refused as a probe.
+- **The floor's reflection is a second view of the same scene** (`mirror`), from a camera mirrored
+  below the floor: turned upside down by `resources/shaders/carreflection.frag` it is the reflection
+  the real camera would see, faded out below the wheels (`floorLine`, worked out from the pitch
+  rather than asked of the view, whose camera transform can be a step behind). It shares the car's
+  meshes and materials — a second draw of the car, at half the resolution and with no MSAA — at
+  55 % strength, fading out over 30 % of the view's height below the wheels, and
+  renders, as the car does, only while the car moves; under 1 ms a frame on the dev box with both.
+  - **The scene is a node of its own (`stage`) that both views import**, Qt's way of sharing one
+    scene. Owned by the main view and imported by the mirror declared before it, it drew in neither
+    view — nothing at all, with no warning.
+  - **The mirror is drawn only through its layer's effect.** Hidden, or at opacity 0, a `View3D`
+    renders nothing, so its texture stays empty.
+- **A faint pool of light on the floor**, a round textured quad 1.9 car lengths across at opacity
+  0.14, as Tesla's car stands on a lit floor; the card shows no beams or rays (the user's choice).
+  It lies a hair below the shadow, so it is the farther of the two transparent quads and drawn
+  under it, and it faces up, so the mirror's camera culls it out of the reflection.
 - **A soft shadow from a textured quad** under the car, turning with it, instead of a shadow map:
   a lit ground would hide the card behind, and a shadow map is redrawn at every turn.
 - **4× MSAA** (`antialiasingQuality: Medium`), which the Pi's V3D does in its tile memory.

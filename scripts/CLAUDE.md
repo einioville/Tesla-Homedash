@@ -24,6 +24,9 @@
   `~/.config/Tesla-Homedash/car`, the folder the frontend loads it from; its header has the usage.
   The model is bought and never enters git (`frontend_v2/items/car/CLAUDE.md`). No PowerShell twin:
   that file says how to run `balsam` by hand on Windows.
+- `gen-car-studio.py` writes `frontend_v2/resources/car/studio.hdr`, the studio the dashboard's 3D
+  car is lit by and reflects (`frontend_v2/items/car/CLAUDE.md`, *What it costs the Pi*). Pure
+  Python; run it after changing a light and commit both.
 - `gen-map-coverage.py` writes `frontend_v2/items/tesla/MapCoverage.js`, where MML's orthophoto has
   imagery (`frontend_v2/items/tesla/CLAUDE.md`, *The basemap*). Run once, by hand, with shapely and
   pyproj (`uv run --with`); its header has the steps.
