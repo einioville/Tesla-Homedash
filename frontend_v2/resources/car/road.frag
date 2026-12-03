@@ -4,6 +4,7 @@
 // `travelled` metres run the markings back past the car, and the road fades in with `fade`. It
 // fades out 8–21 m ahead, before the battery bar along the card's top, and 2.5–7 m behind the
 // car, before the stats in its bottom corners: distances fitted to CarView's driving camera.
+// With the car turned by hand, its sides face the camera: there it fades out 20–30 m away.
 // Unshaded output is not tonemapped, so the colours are the ones shown. Premultiplied: the
 // view's texture is.
 VARYING vec2 ground;
@@ -35,7 +36,8 @@ void MAIN()
            * (1.0 - smoothstep(dashLength / 2.0 - along, dashLength / 2.0 + along, dashAt));
     lines = min(lines, 1.0);
 
-    float reach = (1.0 - smoothstep(8.0, 21.0, ground.y)) * smoothstep(-7.0, -2.5, ground.y);
+    float reach = (1.0 - smoothstep(8.0, 21.0, ground.y)) * smoothstep(-7.0, -2.5, ground.y)
+                * (1.0 - smoothstep(20.0, 30.0, length(ground)));
 
     float alpha = lines * 0.6 * reach * fade;
     FRAGCOLOR = vec4(vec3(0.92, 0.94, 0.96) * alpha, alpha);

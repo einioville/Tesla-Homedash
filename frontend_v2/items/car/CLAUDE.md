@@ -29,8 +29,11 @@ long as the charge, where an `Animation` would be 60.
 (`ShiftStateD`, `ShiftStateR`; P, N and a sleeping car's empty gear are parked). On the change
 `settle()` swings the car over `Theme.carDriveDuration` to `CarView.driveYaw` (straight from
 behind), `drivePitch` and `drive` 1, and back to the front three-quarter view when it ends — the
-yaw the short way round, and a jump when the dashboard is not current. Driving, the car is not
-turned by hand: the drag, the double tap and the idle return are off.
+yaw the short way round, and a jump when the dashboard is not current. Driving, the car turns
+under the finger as when parked, the roads with it, and a double tap or `carIdleReturnMs`
+untouched brings it back to behind (`restYaw`, `restPitch`). `drive` has an animation of its own
+(`driveSwing`), so a finger that takes the car mid-swing stops the turn but not the camera's way
+out to the road.
 
 - **The camera looks down from above and behind, pulled back** (`driveZoom` times the turntable's
   distance) and aimed `driveAhead` in front of the car, so the car sits two thirds down the card,
@@ -41,7 +44,8 @@ turned by hand: the drag, the double tap and the idle return are off.
   as ribbons whose middles `resources/car/maproad.frag` draws, the plain road as one flat quad
   whose lines `road.frag` works out per pixel. Both fade out before the battery bar ahead and the
   bottom stats behind, at distances fitted to this camera: a change to `drivePitch`, `driveZoom`
-  or `driveAhead` needs them fitted again in both.
+  or `driveAhead` needs them fitted again in both. With the car turned by hand its sides face the
+  camera, and the roads there fade out 20–30 m away rather than running to the horizon.
 - **The roads are the map's**: OpenStreetMap's, round where the car is, its own and every other
   in sight, with junctions, bends and side roads — `RoadGeometry` over the `Roads` singleton
   (`core/CLAUDE.md`). The card's `CarMotion` moves them, the one the map's car moves by, live

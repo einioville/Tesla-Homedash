@@ -20,7 +20,8 @@ void MAIN()
     }
     cover *= 1.0 - abs(step(1.5, style.y) - inTunnel);
 
-    float reach = (1.0 - smoothstep(8.0, 21.0, ground.y)) * smoothstep(-7.0, -2.5, ground.y);
+    float reach = (1.0 - smoothstep(8.0, 21.0, ground.y)) * smoothstep(-7.0, -2.5, ground.y)
+                * (1.0 - smoothstep(20.0, 30.0, length(ground)));
     float alpha = cover * 0.6 * reach * fade;
     FRAGCOLOR = vec4(vec3(0.92, 0.94, 0.96) * alpha, alpha);
 }

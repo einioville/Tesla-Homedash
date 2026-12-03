@@ -7,7 +7,7 @@ import "../../app/Format.js" as Format
 // and a flick spins it on. A double tap, or `Theme.carIdleReturnMs` untouched, turns it
 // back to the front three-quarter view. In D or R the camera swings behind it over
 // `Theme.carDriveDuration` and the roads round it pass under it, as in the car's driving
-// view; the car is not turned by hand then. The model is not in git (CLAUDE.md beside this
+// view; turned by hand then, it comes back to behind the car the same ways. The model is not in git (CLAUDE.md beside this
 // file); without one the card says where it goes.
 //
 // Round the car, as in the car: the speed top left, the lock top right, the battery
@@ -22,9 +22,13 @@ Card {
     // Degrees the car turns per pixel dragged.
     readonly property real degPerPx: 0.45
 
-    readonly property bool atHome: car.pitch === car.homePitch && car.yaw % 360 === 0
-
     readonly property bool driving: Tesla.gear === "ShiftStateD" || Tesla.gear === "ShiftStateR"
+
+    // Where the car rests when no one turns it: the front three-quarter view, or from behind
+    // while driving.
+    readonly property real restYaw: driving ? car.driveYaw : 0
+    readonly property real restPitch: driving ? car.drivePitch : car.homePitch
+    readonly property bool atRest: car.pitch === restPitch && (car.yaw - restYaw) % 360 === 0
 
     // To `yaw`, `pitch` and `drive` the short way round, over `duration`. Off screen it
     // jumps, since a running animation redraws the whole window every frame.
@@ -34,6 +38,7 @@ Card {
         car.yaw = yaw + ((((car.yaw - yaw) % 360) + 540) % 360 - 180)
         if (!isCurrent) {
             settling.stop()
+            driveSwing.stop()
             car.yaw = yaw
             car.pitch = pitch
             car.drive = drive
@@ -41,22 +46,24 @@ Card {
         }
         settleYaw.to = yaw
         settlePitch.to = pitch
-        settleDrive.to = drive
         settling.duration = duration
         settling.restart()
+        if (car.drive !== drive || driveSwing.running) {
+            driveSwing.to = drive
+            driveSwing.duration = duration
+            driveSwing.restart()
+        }
     }
 
-    // Back to the front three-quarter view, or on the road behind the car while driving.
+    // Back to where the car rests: the front three-quarter view, or behind it while driving.
     function goHome() {
-        if (driving)
-            settle(car.driveYaw, car.drivePitch, 1, Theme.carDriveDuration)
-        else
-            settle(0, car.homePitch, 0, car.drive > 0 ? Theme.carDriveDuration : Theme.carHomeDuration)
+        const shifting = (car.drive > 0) !== driving || driveSwing.running
+        settle(restYaw, restPitch, driving ? 1 : 0, shifting ? Theme.carDriveDuration : Theme.carHomeDuration)
     }
 
     onDrivingChanged: goHome()
     Component.onCompleted: if (driving) goHome()
-    onIsCurrentChanged: if (!isCurrent && (spin.running || settling.running)) goHome()
+    onIsCurrentChanged: if (!isCurrent && (spin.running || settling.running || driveSwing.running)) goHome()
 
     readonly property real inset: 18
 
@@ -192,17 +199,21 @@ Card {
             target: car; property: "pitch"
             duration: settling.duration; easing.type: Easing.InOutCubic
         }
-        NumberAnimation {
-            id: settleDrive
-            target: car; property: "drive"
-            duration: settling.duration; easing.type: Easing.InOutCubic
-        }
+    }
+
+    // The camera's swing out to the road and back, apart from the turn: a finger that takes
+    // the car mid-swing stops the turn, and the road still comes all the way in.
+    NumberAnimation {
+        id: driveSwing
+        target: car
+        property: "drive"
+        easing.type: Easing.InOutCubic
     }
 
     Timer {
         id: idleReturn
         interval: Theme.carIdleReturnMs
-        onTriggered: if (!card.atHome && !card.driving) card.goHome()
+        onTriggered: if (!card.atRest) card.goHome()
     }
 
     ReleaseVelocity { id: velocity }
@@ -210,14 +221,12 @@ Card {
     DragHandler {
         id: drag
         target: null
-        enabled: car.ready && !card.driving
+        enabled: car.ready
 
         property real startYaw
         property real startPitch
 
         onActiveChanged: {
-            if (card.driving)
-                return
             if (active) {
                 spin.stop()
                 settling.stop()
@@ -247,7 +256,7 @@ Card {
     }
 
     TapHandler {
-        enabled: car.ready && !card.driving
+        enabled: car.ready
         onDoubleTapped: card.goHome()
     }
 }
