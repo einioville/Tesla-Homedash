@@ -15,7 +15,7 @@ core/           # C++: ServerClient, protocol.hh, Logger, AppConfig, dotenv, the
   tesla/ media/ weather/ charging/ trip/ map/ notification/   # per-domain data models
 items/          # QML components by domain (car charging history luna media settings tesla trip util weather)
 views/          # one screen per view: Dashboard Map Weather Media History Trips Charging Settings
-resources/      # fonts, icons, styles, Luna, car (the 3D car's studio light), shaders (ShaderEffect .frag, LightningLayer's material; qt_add_shaders)
+resources/      # fonts, icons, styles, Luna, car (the 3D car's studio light and road material), shaders (ShaderEffect .frag, LightningLayer's material; qt_add_shaders)
 ```
 
 ## Icons
@@ -44,7 +44,7 @@ character, so group them with `Format.grouped` (U+202F, a narrow no-break space)
 |---|---|
 | The connection and the login — `ServerClient` (`Server`), `PairedDisplays` | `core/CLAUDE.md`; the exchange in `backend/src/auth_service/CLAUDE.md` |
 | The dashboard's 3D car — `items/car/`, the `CarModel` singleton, `scripts/import-car-model.sh`; its model is bought and never in git | `items/car/CLAUDE.md` |
-| A `core/` singleton — `Media` (the cover fetch), `Settings`, `Geocoder`, `Probe`, `Photos`, `UsbImport`, `Display`, `System`, `SystemHistory`, `Logs`, `TeslaFields`, `SpotifyAuth`, `SpotifyDevice`, `Updater` | `core/CLAUDE.md` |
+| A `core/` singleton — `Media` (the cover fetch), `Settings`, `Geocoder`, `Roads`, `Probe`, `Photos`, `UsbImport`, `Display`, `System`, `SystemHistory`, `Logs`, `TeslaFields`, `SpotifyAuth`, `SpotifyDevice`, `Updater` | `core/CLAUDE.md` |
 | The Options view's QML — layout, schema keys, delegates, status widgets, the USB photo import | `items/settings/CLAUDE.md` |
 | The map — `items/tesla/TeslaMap.qml` (full-screen in `views/MapView.qml` with its layers: the radar, the drive under way — `CurrentDrive` — and OSM place names — `PlaceNames`; `items/trip/TripMap.qml` shares its gesture handlers) | `items/tesla/CLAUDE.md` |
 | A graph — every one is `items/history/HistoryGraph.qml`; its multi-line additions (`extraSeries`, fixed range, `wheelZoom`) | `items/settings/CLAUDE.md`, *Järjestelmän tila*. How it draws is in the file's own comments: the x-axis is written only by `showWindow()`, never bound (#81), and the line, its glow and the extra lines are Shapes traced per data rebuild and moved by transforms in between — Qt Graphs draws only the axes and grid. Its data work is C++, `GraphSeries` (`core/CLAUDE.md`) |
@@ -322,7 +322,7 @@ a step, none between. The car on a map (`CarMotion`, `core/CLAUDE.md`) steps on 
 it moves, so a drive renders every frame on the view whose map is current; it stops once the car
 has reached its newest fix, so a parked car keeps no frames coming. The 3D car on the dashboard
 (`items/car/`) renders while a finger turns it, a flick spins it or it turns back to the front, and
-not while it stands; its battery bar's chevrons step 20 times a second while the car charges and the
+every frame while it drives with the dashboard current, and not while it stands; its battery bar's chevrons step 20 times a second while the car charges and the
 dashboard is current.
 
 ## QML ↔ C++ traps

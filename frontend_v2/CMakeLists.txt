@@ -108,6 +108,15 @@ qt_add_executable(appfrontend_v2
     core/trip/routebands.cpp
     core/map/placenames.hh
     core/map/placenames.cpp
+    core/map/webmercator.hh
+    core/map/vectortile.hh
+    core/map/vectortile.cpp
+    core/map/roadmesh.hh
+    core/map/roadmesh.cpp
+    core/map/roadnetwork.hh
+    core/map/roadnetwork.cpp
+    core/map/roadgeometry.hh
+    core/map/roadgeometry.cpp
     core/map/geocoder.hh
     core/map/geocoder.cpp
     core/map/basemapstatus.hh
@@ -408,6 +417,10 @@ qt_add_resources(appfrontend_v2 "app_resources"
         config/notifications.json
         config/settings.json
         resources/car/studio.hdr
+        resources/car/road.vert
+        resources/car/road.frag
+        resources/car/maproad.vert
+        resources/car/maproad.frag
         config/map-providers/satellite
 )
 

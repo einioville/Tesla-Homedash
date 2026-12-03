@@ -25,6 +25,8 @@
 #include "core/map/basemapstatus.hh"
 #include "core/map/geocoder.hh"
 #include "core/map/placenames.hh"
+#include "core/map/roadgeometry.hh"
+#include "core/map/roadnetwork.hh"
 #include "core/media/mediadata.hh"
 #include "core/media/mediaimageprovider.hh"
 #include "core/media/spectrumlevels.hh"
@@ -176,6 +178,8 @@ int main(int argc, char* argv[]) {
     CurrentDrive currentDrive(&serverClient, &teslaData);
     // OSM place names over the map imagery, fetched once per tile and kept on disk.
     PlaceNames placeNames;
+    // OSM roads round the car for the 3D car's driving view, fetched once per tile and kept on disk.
+    RoadNetwork roadNetwork;
     // Address search and lookup for the Options view's Koti dialog (Nominatim, FMI).
     Geocoder geocoder;
     // Whether MML's tile service answers, so the maps can fall back to EOX's imagery.
@@ -268,6 +272,7 @@ int main(int argc, char* argv[]) {
     qmlRegisterType<SpectrumLevels>("frontend_v2", 1, 0, "SpectrumLevels");
     qmlRegisterType<LightningLayer>("frontend_v2", 1, 0, "LightningLayer");
     qmlRegisterType<CarMotion>("frontend_v2", 1, 0, "CarMotion");
+    qmlRegisterType<RoadGeometry>("frontend_v2", 1, 0, "RoadGeometry");
     qmlRegisterUncreatableType<RouteBands>("frontend_v2", 1, 0, "RouteBands",
                                            QStringLiteral("Trips.route and CurrentDrive.route hold one"));
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "App", &config);
@@ -277,6 +282,7 @@ int main(int argc, char* argv[]) {
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Trips", &tripsData);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "CurrentDrive", &currentDrive);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "PlaceNames", &placeNames);
+    qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Roads", &roadNetwork);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Geocoder", &geocoder);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Basemap", &basemapStatus);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Charging", &chargingData);

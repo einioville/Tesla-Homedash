@@ -321,6 +321,35 @@ the car has reached it (`fixAdded`, `reachedChanged`). More in `cartrack.hh`:
 The Kartta view's drive under way, the OSM place names, and whether MML's tile service answers
 (the maps' fallback to EOX), written up with the maps in `../items/tesla/CLAUDE.md`.
 
+## `Roads`, `RoadGeometry` — `map/roadnetwork.{hh,cpp}`, `map/roadgeometry.{hh,cpp}`, `map/roadmesh.{hh,cpp}`
+
+The roads under the dashboard's 3D car while it drives (`../items/car/CLAUDE.md`, *Driving*).
+`Roads` (`RoadNetwork`) fetches and keeps them; a `RoadGeometry` in `CarView` turns them into a
+mesh round the car and puts the car on its road; `roadmesh` is the plain C++ between (the mesh,
+the snap), and `map/vectortile` reads the tiles.
+
+- **OpenFreeMap's vector tiles, not Overpass**: OpenStreetMap's roads in the OpenMapTiles schema,
+  free, keyless and unmetered, credited in the README. A car on a road the cache lacks needs the
+  tile before it gets there: OpenFreeMap's CDN answered a central-Tampere road tile in 50 ms where
+  Overpass's two servers took 13–31 s when they answered — one refused as at capacity, the other
+  with a database error. The tile URL names the data's weekly version, so it comes from the
+  TileJSON index, asked again when a tile is refused as gone.
+- **Fetched once per tile and kept**: zoom 14 (about 1.2 km a side in Finland), the 3 × 3 round the
+  car's tile, from the first fix — parked at home, the roads round it are on disk before the
+  first drive. Only the roads go on disk (`<GenericCacheLocation>/Tesla-Homedash/roads`, ~15 KB a
+  tile against the 270 KB fetched), refreshed after half a year; a daily route costs no request.
+- **The mesh is never built per frame**: the roads within 300 m, on a `QtConcurrent` worker, again
+  every 120 m or once a burst of tiles has settled (2 s). Edges are the outline of every road at a
+  level stroked to its width and merged (`QPainterPath::simplified`), so junctions open; lane
+  lines are sampled every 2 m and dropped inside a crossing road. The vertices are metres west and
+  north of the build's origin, and `maproad.vert` turns them about the car by its heading: between
+  builds only `carAt` and `heading` change.
+- **The car is snapped straight into its lane, not eased there**: easing the correction let the
+  fixes' wander — a metre and more — through, and the car rode the edge line. Only a move to
+  another road glides (0.6 s), and the heading follows a road's bends over 0.3 s. A road is a
+  candidate within 12 m of its edge and 60° of the car's way; the car stays on the road it was on
+  unless another fits clearly better (by 4 m), so a parallel road does not take it.
+
 ## `RouteBands` — `trip/routebands.{hh,cpp}`
 
 A route coloured by speed, as `items/tesla/SpeedRoute.qml` draws it (#83): `Trips.route` and

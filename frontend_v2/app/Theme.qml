@@ -119,9 +119,11 @@ QtObject {
     readonly property int viewForwardDuration: 190
     readonly property int viewPhaseOverlap: 70
     // CarCard: a flick spins the car on for carSpinDuration, slowing to a stop; a double
-    // tap, or carIdleReturnMs untouched, turns it back to the front in carHomeDuration.
+    // tap, or carIdleReturnMs untouched, turns it back to the front in carHomeDuration. Into
+    // D or R the camera swings behind it in carDriveDuration, and back out to the front.
     readonly property int carSpinDuration: 1200
     readonly property int carHomeDuration: 700
+    readonly property int carDriveDuration: 1400
     readonly property int carIdleReturnMs: 30000
     // The battery bar's colour changes over carBatteryColorDuration; while charging its
     // chevrons step half a pixel every carChargeStepMs (20 redraws a second, for hours).

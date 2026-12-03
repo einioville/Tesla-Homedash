@@ -52,7 +52,7 @@ frontend_v2/             # ★ the Qt Quick/QML frontend (Main.qml, main.cpp)
   items/                 # QML components by domain; ★ car/ (the 3D car, its model outside git), settings/
                          #   (Options view), tesla/ (cards + map), util/
   views/                 # one screen per view on the switcher
-  resources/             # fonts, icons, styles, Luna, car (the 3D car's studio), shaders (compiled by qt_add_shaders)
+  resources/             # fonts, icons, styles, Luna, car (the 3D car's studio and road), shaders (compiled by qt_add_shaders)
 scripts/                 # ★ build-frontend.{sh,ps1,cmd}, import-car-model.sh; Windows-only new-/finish-session
 docs/                    # wsl-dev-environment.md (WSL2 bootstrap), images/ (README screenshots)
 .claude/                 # settings.json (permissions + edit hook), hooks/check-edit.py (§7.3), skills/
@@ -183,7 +183,8 @@ schedule — and anything that needs a secret or whose failure belongs on a Yll�
 telemetry, Spotify, the radio's stations, the weather document, spot prices, the Zappi, the home's
 timezone. **A display fetches what its own screen decides** — what a map shows, what a tap opens —
 above all binary content Qt loads and caches natively: map tiles, radar frames and lightning, road
-cameras, place names, address search. Routing those through the backend would only copy bytes to
+cameras, place names, address search — and the roads under the 3D car, which follow where the
+car is drawn. Routing those through the backend would only copy bytes to
 every display. **Where the backend decides *what* and the display *when*, the backend sends a URL**
 and each display fetches and caches it: the album cover (#84).
 
@@ -351,7 +352,8 @@ Four kinds of debris do not belong in this codebase; review your own diff for th
     for any whole-file rewrite, `utils/timeline` for trip/charging segmentation,
     `influxdb_service/series.py` and `influxdb_handler.to_flux_time` for history reads,
     `BaseMediaPlayer._send*` for media packets.
-  - Frontend: `items/history/HistoryGraph.qml` for any graph (its data work is
+  - Frontend: `core/map/webmercator.hh` for the Web Mercator projection and slippy-map tile math,
+    `core/map/vectortile.hh` for reading a vector tile, `items/history/HistoryGraph.qml` for any graph (its data work is
     `core/graphseries.hh`), `items/tesla/SpeedRoute.qml` for a route coloured by speed on a map
     (its geometry is `core/trip/routebands.hh`), `core/seriesbounds.hh` for graph bounds, `TeslaData::qmlName` for a
     registry id's property name, `app/Format.js` for displayed values ("—" for a missing one),

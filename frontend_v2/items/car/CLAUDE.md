@@ -2,8 +2,8 @@
 
 `CarCard.qml` is the dashboard's card (the right of the top row, where the map ends) holding the
 car, turned under the finger: its gestures and timings are in its header. `CarView.qml` is the
-scene: the car and its studio, the framing, the turntable and the floor's reflection.
-`BatteryBar.qml` is the bar at the top of the card.
+scene: the car and its studio, the framing, the turntable, the floor's reflection and the road
+it drives on. `BatteryBar.qml` is the bar at the top of the card.
 
 ## The stats round the car
 
@@ -22,6 +22,55 @@ Complete, Stopped and Starting do not. While it charges, the way still to go to 
 faint band with chevrons running toward the limit, drawn once as one `Shape` and slid on a 50 ms
 `Timer` (`Theme.carChargeStepMs`) only while the dashboard is current: 20 redraws a second for as
 long as the charge, where an `Animation` would be 60.
+
+## Driving: the road under the car
+
+**In D or R the card becomes the car's own driving view.** `CarCard.driving` follows `Tesla.gear`
+(`ShiftStateD`, `ShiftStateR`; P, N and a sleeping car's empty gear are parked). On the change
+`settle()` swings the car over `Theme.carDriveDuration` to `CarView.driveYaw` (straight from
+behind), `drivePitch` and `drive` 1, and back to the front three-quarter view when it ends — the
+yaw the short way round, and a jump when the dashboard is not current. Driving, the car is not
+turned by hand: the drag, the double tap and the idle return are off.
+
+- **The camera looks down from above and behind, pulled back** (`driveZoom` times the turntable's
+  distance) and aimed `driveAhead` in front of the car, so the car sits two thirds down the card,
+  in the right-hand lane, clear of the stats in the bottom corners. The pivot moves with `drive`,
+  and `screenFraction()` takes it into account for the reflection's floor line.
+- **The roads are lines only, as Tesla draws them**, white at 60 %: edges and dashed lane lines,
+  3 m of line to 9 m of gap as Finnish roads are marked, in unshaded `CustomMaterial`s — the map's
+  as ribbons whose middles `resources/car/maproad.frag` draws, the plain road as one flat quad
+  whose lines `road.frag` works out per pixel. Both fade out before the battery bar ahead and the
+  bottom stats behind, at distances fitted to this camera: a change to `drivePitch`, `driveZoom`
+  or `driveAhead` needs them fitted again in both.
+- **The roads are the map's**: OpenStreetMap's, round where the car is, its own and every other
+  in sight, with junctions, bends and side roads — `RoadGeometry` over the `Roads` singleton
+  (`core/CLAUDE.md`). The card's `CarMotion` moves them, the one the map's car moves by, live
+  while the drive view shows, so the roads pass under the car as the map's car passes over them.
+  The car is put in its lane, facing along its road (`core/map/roadgeometry.hh`).
+  - **The edges are every road's outline taken together**, so a junction is an opening in them,
+    and lane lines stop short of a crossing road (`core/map/roadmesh.hh`). Bridges, the ground and
+    tunnels are outlined apart, and tunnels show only from inside one.
+  - **Widths and lanes are guessed from the road's class**: the data carries no lane counts. A
+    main road of two lanes each way, drawn one carriageway per direction in OSM, comes out a
+    two-lane carriageway with a dashed line; one-way secondary and smaller streets one unmarked
+    lane; minor two-way streets 5.5 m with no centre line. A gravel road gets its edges and no
+    lane line.
+- **The plain road stands in until the map's roads are there** — the first drive into an area
+  whose tiles have not come, or off any mapped road: a straight two-lane road whose markings run
+  past at the car's speed (`roadSpeed`, from `VehicleSpeed`, backwards in R) on a
+  `FrameAnimation`, eased toward each report over about a second. The two cross over in 600 ms.
+- **Cost**: a mesh of the roads within 300 m, built on a worker every 120 m of driving — 15–19 ms
+  on the dev box in central Tampere, about 7 000 vertices — and between builds only two of the
+  material's uniforms change. A car standing at a light renders nothing, as parked. Moving, the 3D
+  view draws every frame: under 1 ms a whole frame on the dev box; the Pi is not measured. On a
+  real drive the dashboard's map car keeps the window redrawing every frame anyway
+  (`frontend_v2/CLAUDE.md`, *Motion that keeps running*), so the cost is the 3D view's own draw.
+- **The floor's pool and reflection fade out as the road fades in**, and at `drive` 1 the mirror
+  is hidden, so it costs nothing while driving.
+- **Unshaded output is not tonemapped** and the view's texture is premultiplied: the road shaders
+  write premultiplied colour, blended One / OneMinusSrcAlpha. The map's mesh lies in metres round
+  where it was built, nowhere near the car, so its Model's bounds would sort it anywhere among the
+  floor's see-through quads: a `depthBias` sorts it farthest, drawn first, under the shadow.
 
 ## The model comes from outside git — never commit it
 
@@ -82,7 +131,7 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
   the charge port) needs `--optimizeGraph` dropped and that part kept as a named object.
 - **A still car renders nothing.** The `View3D`s draw into their textures only when the scene changes,
   so frames come while a finger turns the car, through a flick's spin and the turn back to the
-  front, and stop with them (`frontend_v2/CLAUDE.md`, *Motion that keeps running*). Leaving the
+  front, and while the road runs past it (*Driving*), and stop with them (`frontend_v2/CLAUDE.md`, *Motion that keeps running*). Leaving the
   view mid-spin jumps it home instead of animating off screen.
 - **Lit only by a studio it also mirrors: a light probe from an HDR file**, after Tesla's own car
   view (rendered in Unreal Engine): a dark studio with a broad light overhead along the

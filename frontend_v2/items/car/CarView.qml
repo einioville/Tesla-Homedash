@@ -1,13 +1,15 @@
 import QtQuick
 import QtQuick.Shapes
 import QtQuick3D
+import frontend_v2
 
 // The car on a turntable over a glossy floor: `yaw` turns it, the camera looks down on it
-// from `pitch`. The model is whatever `source` names — the balsam output
-// scripts/import-car-model.sh writes (CLAUDE.md beside this file) — so nothing here knows
-// its scale or origin: once it has loaded, its bounds are measured, it is scaled and
-// centred to a fixed size, and the camera backs off far enough to keep it in frame at any
-// yaw. Its studio and its reflection's shader come from the app's resources.
+// from `pitch`. Driving (`drive`), the floor gives way to a road running past the car. The
+// model is whatever `source` names — the balsam output scripts/import-car-model.sh writes
+// (CLAUDE.md beside this file) — so nothing here knows its scale or origin: once it has
+// loaded, its bounds are measured, it is scaled and centred to a fixed size, and the camera
+// backs off far enough to keep it in frame at any yaw. Its studio, its reflection's shader
+// and the road's come from the app's resources.
 Item {
     id: root
 
@@ -20,6 +22,25 @@ Item {
     readonly property real maxPitch: 40
     property real pitch: homePitch
 
+    // 0 parked, 1 driving: the camera pulled back and aimed down the road ahead, the floor's
+    // pool and reflection gone and the road in their place. The pose that goes with it —
+    // yaw at driveYaw, pitch at drivePitch — is the caller's to set, as CarCard animates both.
+    property real drive: 0
+    // Where the car is, which puts it on the map's roads; until they are there, the plain road
+    // runs back past it at roadSpeed, metres a second, negative while reversing.
+    property CarMotion motion
+    property real roadSpeed: 0
+    // Whether the plain road may move; still, it renders nothing.
+    property bool roadLive: false
+
+    // Seen driving as in Tesla's own view: from straight behind and above, the nose away
+    // from the camera, looking driveAhead metres in front of the car from driveZoom times the
+    // turntable's distance. The road's fades (road.frag) are fitted to this framing.
+    readonly property real driveYaw: 180 - frontQuarter
+    readonly property real drivePitch: 30
+    readonly property real driveZoom: 2.1
+    readonly property real driveAhead: 2.5
+
     readonly property bool ready: framing.measured
     readonly property bool failed: loader.status === Loader3D.Error
 
@@ -30,15 +51,21 @@ Item {
     // The floor's height in the scene, under the wheels: the car is centred on the origin.
     readonly property real floorY: -framing.size.y * framing.scale / 2
 
+    // The point the camera turns about, on the axis away from it: the car's centre parked,
+    // driveAhead in front of it driving.
+    readonly property real pivotZ: -driveAhead * drive
+
     // Where a point at height `y` under the car's centre is on screen, as a fraction of the
-    // height down from the top, for the camera `distance` from the centre looking down
-    // `pitchDeg`. Worked out here rather than asked of the view, which answers from the
-    // camera's transform of the moment and can be a step behind a pitch just set.
-    function screenFraction(y, pitchDeg, distance) {
+    // height down from the top, for the camera `distance` from its pivot looking down
+    // `pitchDeg`, the pivot `back` in front of the point. Worked out here rather than asked of
+    // the view, which answers from the camera's transform of the moment and can be a step
+    // behind a pitch just set.
+    function screenFraction(y, pitchDeg, distance, back) {
         const p = pitchDeg * Math.PI / 180
-        const depth = distance - y * Math.sin(p)
+        const depth = distance - y * Math.sin(p) - back * Math.cos(p)
+        const up = y * Math.cos(p) - back * Math.sin(p)
         const halfHeight = Math.tan(camera.fieldOfView / 2 * Math.PI / 180) * depth
-        return 0.5 - 0.5 * y * Math.cos(p) / Math.max(1e-6, halfHeight)
+        return 0.5 - 0.5 * up / Math.max(1e-6, halfHeight)
     }
 
     // DAE and FBX carry no transparency and no roughness, so every material arrives opaque
@@ -116,6 +143,27 @@ Item {
         }
     }
 
+    // How far the road's markings have run, in metres, and the speed they run at: eased
+    // toward roadSpeed over about a second, as each report steps it.
+    QtObject {
+        id: road
+
+        property real travelled: 0
+        property real speed: 0
+    }
+
+    FrameAnimation {
+        running: root.roadLive && root.drive > 0 && mapRoad.shown < 1
+                 && (root.roadSpeed !== 0 || road.speed !== 0)
+        onTriggered: {
+            road.speed += (root.roadSpeed - road.speed) * (1 - Math.exp(-frameTime / 0.8))
+            if (Math.abs(root.roadSpeed - road.speed) < 0.01)
+                road.speed = root.roadSpeed
+            // Whole dash periods (12 m, road.frag), so the wrap does not move them.
+            road.travelled = (road.travelled + road.speed * frameTime) % 1200
+        }
+    }
+
     // The scene both views draw: the car, its shadow, the floor's pool of light and the studio
     // it is all lit by. A node of its own that each view imports, as Qt shares one scene
     // between views; owned by one view and imported by the other, it drew in neither.
@@ -132,13 +180,13 @@ Item {
         // the farther of the two and drawn first, under it; facing up, it is culled from the
         // mirror's camera below and stays out of the reflection.
         Model {
-            visible: framing.measured
+            visible: framing.measured && root.drive < 1
             source: "#Rectangle"
             y: root.floorY + 0.001
             eulerRotation.x: -90
             // #Rectangle is 100 units a side: this makes the pool 1.9 car lengths across.
             scale: Qt.vector3d(framing.carLength * 1.9 / 100, framing.carLength * 1.9 / 100, 1)
-            opacity: 0.14
+            opacity: 0.14 * (1 - root.drive)
             materials: PrincipledMaterial {
                 lighting: PrincipledMaterial.NoLighting
                 alphaMode: PrincipledMaterial.Blend
@@ -186,6 +234,69 @@ Item {
                 }
             }
 
+            // The plain road, in the car's frame, while the map has no roads where the car is:
+            // 160 m of it from 20 m behind, in metres since the car is 4.7 units long. A hair
+            // below the shadow, so it is drawn under it; facing up, it stays out of the
+            // reflection, which is gone by then anyway.
+            Model {
+                visible: framing.measured && root.drive > 0 && mapRoad.shown < 1
+                source: "#Rectangle"
+                y: root.floorY + 0.002
+                z: roadMaterial.planeAhead
+                eulerRotation.x: -90
+                scale: Qt.vector3d(roadMaterial.planeSize.x / 100, roadMaterial.planeSize.y / 100, 1)
+                materials: CustomMaterial {
+                    id: roadMaterial
+
+                    property real travelled: road.travelled
+                    property real fade: root.drive * (1 - mapRoad.shown)
+                    property vector2d planeSize: Qt.vector2d(40, 160)
+                    property real planeAhead: 60
+
+                    shadingMode: CustomMaterial.Unshaded
+                    sourceBlend: CustomMaterial.One
+                    destinationBlend: CustomMaterial.OneMinusSrcAlpha
+                    vertexShader: "qrc:/resources/car/road.vert"
+                    fragmentShader: "qrc:/resources/car/road.frag"
+                }
+            }
+
+            // The map's roads round the car, the car put on its own and the rest turned and
+            // moved under it (core/map/roadgeometry.hh). Their bounds are the mesh's, nowhere
+            // near the car, so the sort is told they are the farthest of the floor's see-through
+            // quads: drawn first, under the shadow.
+            Model {
+                id: mapRoad
+
+                // 0–1, crossing over from the plain road once the map has the car's roads.
+                property real shown: mapRoads.mapped ? 1 : 0
+                Behavior on shown {
+                    NumberAnimation { duration: 600 }
+                }
+
+                visible: framing.measured && root.drive > 0 && shown > 0
+                y: root.floorY + 0.002
+                depthBias: 10000
+                geometry: RoadGeometry {
+                    id: mapRoads
+                    network: Roads
+                    motion: root.motion
+                    active: root.drive > 0
+                }
+                materials: CustomMaterial {
+                    property vector2d carAt: mapRoads.carAt
+                    property real heading: mapRoads.heading
+                    property real inTunnel: mapRoads.inTunnel ? 1 : 0
+                    property real fade: root.drive * mapRoad.shown
+
+                    shadingMode: CustomMaterial.Unshaded
+                    sourceBlend: CustomMaterial.One
+                    destinationBlend: CustomMaterial.OneMinusSrcAlpha
+                    vertexShader: "qrc:/resources/car/maproad.vert"
+                    fragmentShader: "qrc:/resources/car/maproad.frag"
+                }
+            }
+
             // A soft shadow under the car in place of shadow mapping: a lit ground would cover
             // the card behind, and a shadow map redrawn at every turn costs the Pi more.
             Model {
@@ -225,9 +336,10 @@ Item {
     // reflection the real camera would see, faded out below the wheels. It shares the car's
     // meshes and materials, so it costs a second draw of the car — at half the resolution
     // and without antialiasing, for a reflection that is soft and faint — and, like the car,
-    // only while the car moves.
+    // only while the car moves. Gone once driving: a road is no mirror.
     View3D {
         id: mirror
+        visible: root.drive < 1
         anchors.fill: parent
         importScene: stage
         camera: mirrorCamera
@@ -238,9 +350,9 @@ Item {
         layer.textureSize: Qt.size(explicitTextureWidth, explicitTextureHeight)
         layer.smooth: true
         layer.effect: ShaderEffect {
-            property real floorLine: root.screenFraction(root.floorY, root.pitch, camera.z)
+            property real floorLine: root.screenFraction(root.floorY, root.pitch, camera.z, -root.pivotZ)
             property real reach: 0.3
-            property real strength: 0.55
+            property real strength: 0.55 * (1 - root.drive)
             fragmentShader: "qrc:/resources/shaders/carreflection.frag.qsb"
         }
         environment: SceneEnvironment {
@@ -253,6 +365,7 @@ Item {
 
         Node {
             y: 2 * root.floorY
+            z: root.pivotZ
             eulerRotation.x: root.pitch
 
             PerspectiveCamera {
@@ -290,6 +403,7 @@ Item {
         }
 
         Node {
+            z: root.pivotZ
             eulerRotation.x: -root.pitch
 
             PerspectiveCamera {
@@ -297,12 +411,15 @@ Item {
                 // A long lens, as cars are photographed: the near end swells less.
                 fieldOfView: 28
                 clipNear: 0.5
-                clipFar: 100
+                // Past the far end of the road.
+                clipFar: 300
                 // Far enough that the footprint's diagonal fits across at any yaw, and the
                 // height plus the footprint tilted into view fits down at maxPitch. One
                 // distance for every pitch: fitted to the pitch of the moment, the car
-                // shrank as it was tilted toward its roof.
-                z: {
+                // shrank as it was tilted toward its roof. Driving, driveZoom times that.
+                z: (1 + (root.driveZoom - 1) * root.drive) * fitted
+
+                readonly property real fitted: {
                     const s = framing.scale
                     const reach = Math.hypot(framing.size.x * s, framing.size.z * s) / 2
                     const p = root.maxPitch * Math.PI / 180
