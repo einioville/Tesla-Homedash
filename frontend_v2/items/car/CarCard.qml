@@ -200,7 +200,7 @@ Card {
         anchors.bottomMargin: card.inset - 4
         value: Format.grouped(Tesla.odometer, "")
         unit: "km"
-        caption: qsTr("MATKAMITTARI")
+        caption: qsTr("ODOMETER")
         valueSize: 24
         alignRight: true
     }
