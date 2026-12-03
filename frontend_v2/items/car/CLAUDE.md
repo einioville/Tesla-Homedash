@@ -31,7 +31,8 @@ long as the charge, where an `Animation` would be 60.
 behind), `drivePitch` and `drive` 1, and back to the front three-quarter view when it ends — the
 yaw the short way round, and a jump when the dashboard is not current. Driving, the car turns
 under the finger as when parked, the roads with it, and a double tap or `carIdleReturnMs`
-untouched brings it back to behind (`restYaw`, `restPitch`). `drive` has an animation of its own
+untouched brings it back to behind (`restYaw()`, `restPitch()` — functions, not bindings: why is
+beside them). `drive` has an animation of its own
 (`driveSwing`), so a finger that takes the car mid-swing stops the turn but not the camera's way
 out to the road.
 

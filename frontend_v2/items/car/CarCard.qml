@@ -25,10 +25,11 @@ Card {
     readonly property bool driving: Tesla.gear === "ShiftStateD" || Tesla.gear === "ShiftStateR"
 
     // Where the car rests when no one turns it: the front three-quarter view, or from behind
-    // while driving.
-    readonly property real restYaw: driving ? car.driveYaw : 0
-    readonly property real restPitch: driving ? car.drivePitch : car.homePitch
-    readonly property bool atRest: car.pitch === restPitch && (car.yaw - restYaw) % 360 === 0
+    // while driving. Functions, not bindings: onDrivingChanged runs before a binding on
+    // `driving` has caught up, and a stale rest pose left the car facing forward on the road.
+    function restYaw() { return driving ? car.driveYaw : 0 }
+    function restPitch() { return driving ? car.drivePitch : car.homePitch }
+    function atRest() { return car.pitch === restPitch() && (car.yaw - restYaw()) % 360 === 0 }
 
     // To `yaw`, `pitch` and `drive` the short way round, over `duration`. Off screen it
     // jumps, since a running animation redraws the whole window every frame.
@@ -58,7 +59,7 @@ Card {
     // Back to where the car rests: the front three-quarter view, or behind it while driving.
     function goHome() {
         const shifting = (car.drive > 0) !== driving || driveSwing.running
-        settle(restYaw, restPitch, driving ? 1 : 0, shifting ? Theme.carDriveDuration : Theme.carHomeDuration)
+        settle(restYaw(), restPitch(), driving ? 1 : 0, shifting ? Theme.carDriveDuration : Theme.carHomeDuration)
     }
 
     onDrivingChanged: goHome()
@@ -213,7 +214,7 @@ Card {
     Timer {
         id: idleReturn
         interval: Theme.carIdleReturnMs
-        onTriggered: if (!card.atRest) card.goHome()
+        onTriggered: if (!card.atRest()) card.goHome()
     }
 
     ReleaseVelocity { id: velocity }
