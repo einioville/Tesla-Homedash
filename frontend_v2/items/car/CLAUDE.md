@@ -226,9 +226,10 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
   below the floor: turned upside down by `resources/shaders/carreflection.frag` it is the reflection
   the real camera would see, faded out below the wheels (`floorLine`, worked out from the pitch
   rather than asked of the view, whose camera transform can be a step behind). It shares the car's
-  meshes and materials — a second draw of the car, at half the resolution and with no MSAA — at
-  55 % strength, fading out over 30 % of the view's height below the wheels, and
-  renders, as the car does, only while the car moves; under 1 ms a frame on the dev box with both.
+  meshes and materials — a second draw of the car, at the view's full size and with its 4× MSAA,
+  as half the size without MSAA drew the reflected wheels and sills jagged — at 55 % strength,
+  fading out over 30 % of the view's height below the wheels, and renders, as the car does, only
+  while the car moves.
   - **The scene is a node of its own (`stage`) that both views import**, Qt's way of sharing one
     scene. Owned by the main view and imported by the mirror declared before it, it drew in neither
     view — nothing at all, with no warning.

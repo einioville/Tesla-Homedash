@@ -412,20 +412,18 @@ Item {
     // The car's reflection in a glossy floor, as in Tesla's own view: the same scene seen by
     // a camera mirrored below the floor, which turned upside down (carreflection.frag) is the
     // reflection the real camera would see, faded out below the wheels. It shares the car's
-    // meshes and materials, so it costs a second draw of the car — at half the resolution
-    // and without antialiasing, for a reflection that is soft and faint — and, like the car,
-    // only while the car moves. Gone once driving: a road is no mirror.
+    // meshes and materials, so it costs a second draw of the car, at the view's full size and
+    // with its 4× MSAA: at half the size and without, the reflected wheels and sills came out
+    // jagged and dotted. Like the car, it draws only while the car moves. Gone once driving:
+    // a road is no mirror.
     View3D {
         id: mirror
         visible: root.drive < 1
         anchors.fill: parent
         importScene: stage
         camera: mirrorCamera
-        explicitTextureWidth: Math.ceil(width / 2)
-        explicitTextureHeight: Math.ceil(height / 2)
         // Drawn only through the effect: a View3D hidden or at opacity 0 renders nothing.
         layer.enabled: true
-        layer.textureSize: Qt.size(explicitTextureWidth, explicitTextureHeight)
         layer.smooth: true
         layer.effect: ShaderEffect {
             property real floorLine: root.screenFraction(root.floorY, root.pitch, camera.z, -root.pivotZ)
@@ -435,6 +433,8 @@ Item {
         }
         environment: SceneEnvironment {
             backgroundMode: SceneEnvironment.Transparent
+            antialiasingMode: view.environment.antialiasingMode
+            antialiasingQuality: view.environment.antialiasingQuality
             tonemapMode: SceneEnvironment.TonemapModeFilmic
             lightProbe: studio
             probeExposure: view.environment.probeExposure
