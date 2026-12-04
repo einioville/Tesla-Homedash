@@ -68,28 +68,90 @@ Item {
         return 0.5 - 0.5 * up / Math.max(1e-6, halfHeight)
     }
 
+    // A clear-coated metal is the car's paint: it is drawn by paintMaterial in its colour, one
+    // material per source (`paints`, shared across the model's parts), as Qt's own drew a
+    // saturated paint grey (paint.frag says why).
     // DAE and FBX carry no transparency and no roughness, so every material arrives opaque
-    // and a perfect mirror (roughness 0). A material named for glass is tinted, made
-    // see-through enough to show the cabin and half as reflective, as Tesla's view shows
-    // dark glass: at full strength the overhead light paled the windscreen. Any other still at
-    // roughness 0 gets a paint's sheen if plain and goes matte if textured (the tyres, the
-    // cabin), which a sheen turned grey. A glTF export keeps its own, which this leaves alone.
-    function finish(model) {
+    // and a perfect mirror (roughness 0). A material named for glass is drawn by glassMaterial,
+    // one per model, as the model's own space places its headlight covers (framing.measure()).
+    // Any other still at roughness 0 gets a sheen if plain and goes matte if textured (the
+    // tyres, the cabin), which a sheen turned grey. A glTF export keeps its own glass, which
+    // this leaves alone.
+    function finish(model, paints) {
+        const materials = []
+        let replaced = false
         for (let i = 0; i < model.materials.length; ++i) {
             const material = model.materials[i]
-            if (!(material instanceof PrincipledMaterial))
+            if (!(material instanceof PrincipledMaterial)) {
+                materials.push(material)
                 continue
-            if (/glass/i.test(material.objectName)) {
-                if (material.alphaMode === PrincipledMaterial.Default && material.opacity === 1) {
-                    material.alphaMode = PrincipledMaterial.Blend
-                    material.baseColor = "#0b0e12"
-                    material.opacity = 0.8
-                    material.roughness = 0.05
-                    material.specularAmount = 0.5
-                }
-            } else if (material.roughness === 0 && material.metalness === 0) {
-                material.roughness = material.baseColorMap ? 0.7 : 0.2
             }
+            if (material.metalness > 0 && material.clearcoatAmount > 0) {
+                if (!paints.has(material))
+                    paints.set(material, paintMaterial.createObject(loader.item, { paintColor: material.baseColor }))
+                materials.push(paints.get(material))
+                replaced = true
+            } else if (/glass/i.test(material.objectName) && material.alphaMode === PrincipledMaterial.Default
+                       && material.opacity === 1) {
+                materials.push(glassMaterial.createObject(loader.item))
+                replaced = true
+            } else {
+                if (material.roughness === 0 && material.metalness === 0)
+                    material.roughness = material.baseColorMap ? 0.7 : 0.2
+                materials.push(material)
+            }
+        }
+        if (replaced)
+            model.materials = materials
+    }
+
+    // Fitted by eye and by colour against the Tesla app's render of the same paint.
+    Component {
+        id: paintMaterial
+
+        CustomMaterial {
+            property color paintColor
+            property real paintRoughness: 0.08
+            property real coat: 0.15
+            property real coatRoughness: 0.05
+            property real edgeFlop: 0.6
+            property real lightHeadroom: 3
+
+            shadingMode: CustomMaterial.Shaded
+            fragmentShader: "qrc:/resources/car/paint.frag"
+        }
+    }
+
+    // The windows smoked dark, enough to show the cabin dimly, as in the Tesla app; the
+    // headlight covers, the same glass in the model, left clear (glass.frag). The windows'
+    // reflection is dimmed by windowTint, toward the glass's dark colour: at full strength the
+    // overhead light paled the windscreen.
+    Component {
+        id: glassMaterial
+
+        CustomMaterial {
+            // The car's length in the model's own space, set once it is measured: the nose is
+            // 1 along noseAxis from carCentre, and glass from lampFrom on is a headlight cover.
+            property vector3d carCentre
+            property vector3d noseAxis
+            property real lampFrom: 0.7
+            property real glassRoughness: 0.05
+            property color windowColor: "#0b0e12"
+            property real windowOpacity: 0.9
+            property real windowReflection: 0.35
+            property real windowTint: 0.5
+            property color lampColor: "#353840"
+            property real lampOpacity: 0.8
+            property real lampReflection: 0.5
+            property real lampTint: 0
+
+            shadingMode: CustomMaterial.Shaded
+            sourceBlend: CustomMaterial.SrcAlpha
+            destinationBlend: CustomMaterial.OneMinusSrcAlpha
+            sourceAlphaBlend: CustomMaterial.One
+            destinationAlphaBlend: CustomMaterial.OneMinusSrcAlpha
+            vertexShader: "qrc:/resources/car/glass.vert"
+            fragmentShader: "qrc:/resources/car/glass.frag"
         }
     }
 
@@ -139,6 +201,20 @@ Item {
             }
             center = lo.plus(hi).times(0.5)
             size = hi.minus(lo)
+            // The glass places its headlight covers along the car, tail to nose (+Z here),
+            // in each model's own space.
+            for (const m of models) {
+                const tail = m.mapPositionFromNode(loader, Qt.vector3d(center.x, center.y, lo.z))
+                const nose = m.mapPositionFromNode(loader, Qt.vector3d(center.x, center.y, hi.z))
+                const along = nose.minus(tail)
+                for (let i = 0; i < m.materials.length; ++i) {
+                    const material = m.materials[i]
+                    if (material.noseAxis === undefined)
+                        continue
+                    material.carCentre = nose.plus(tail).times(0.5)
+                    material.noseAxis = along.times(2 / along.dotProduct(along))
+                }
+            }
             measured = true
         }
     }
@@ -225,8 +301,9 @@ Item {
                     source: root.source
                     onLoaded: {
                         framing.measured = false
+                        const paints = new Map()
                         for (const m of framing.models()) {
-                            root.finish(m)
+                            root.finish(m, paints)
                             m.boundsChanged.connect(framing.measure)
                         }
                         Qt.callLater(framing.measure)

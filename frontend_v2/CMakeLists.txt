@@ -420,6 +420,9 @@ qt_add_resources(appfrontend_v2 "app_resources"
         resources/car/road.frag
         resources/car/maproad.vert
         resources/car/maproad.frag
+        resources/car/paint.frag
+        resources/car/glass.vert
+        resources/car/glass.frag
         config/map-providers/satellite
 )
 

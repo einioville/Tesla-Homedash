@@ -115,10 +115,11 @@ The model is a prototype the maintainer will go on editing in Blender.
   redo them, or set them in Blender for the glTF export:
   - **The paint is the maintainer's car's, Deep Blue Metallic (PPSB)**, on `Material.010` (the
     body) and `Material.013` (the mirror caps, body-coloured on the real car): `baseColor`
-    `#1A3FB0`, `metalness` 0.8, `roughness` 0.4, `clearcoatAmount` 1, `clearcoatRoughnessAmount`
-    0.05, picked by the user among variants in the running app. The touch-up swatch, `#2E4058`,
-    came out slate grey under this studio, and a saturated blue without the clear coat looked like
-    plastic.
+    `#1F50B4`, `metalness` 0.8, `roughness` 0.4, `clearcoatAmount` 1, `clearcoatRoughnessAmount`
+    0.05. Only the colour is used: a clear-coated metal is what marks a material as the paint, which
+    `CarView` draws with its own shader (*The paint and the glass*). The colour was picked by the
+    user against the Tesla app's render of the same paint; the touch-up swatch, `#2E4058`, came out
+    slate grey under this studio.
   - **The rear screen is dark**: `Geocockpithrsub000332Mtl` is a plain `#010101`, like the front
     screen (part of `Material.016`). The import gave it a seat-heating picture
     (`maps/Image_0.020.png`, deleted) and `emissiveFactor` 1, which lit it white whatever its
@@ -145,9 +146,9 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
   never happens and the car stays blank until the scene next changes — a drag (measured: nothing
   drawn after a fade, the car without one). The camera's distance follows the card's size and is
   fitted for `maxPitch`, so tilting the car toward its roof does not zoom.
-- **Glass is found by name.** A material whose name contains "glass" and that arrives opaque, as
-  from DAE or FBX, is tinted and made see-through (`finish()`, under *What it costs the Pi*). A glTF
-  export's own glass is left alone.
+- **Glass is found by name, the paint by kind.** A material whose name contains "glass" and that
+  arrives opaque, as from DAE or FBX, is drawn as the car's glass, and a clear-coated metal as the
+  paint (*The paint and the glass*). A glTF export's own glass is left alone.
 
 ## What it costs the Pi
 
@@ -175,18 +176,17 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
     bright enough to show, greyed all the glass. The side lights and the horizon are faint:
     brighter, they lit the lower doors as brightly as the roof.
   - **`finish()` gives a DAE's materials what it lacks** — it carries no transparency and no
-    roughness, so all arrive opaque and as perfect mirrors. Glass (by name) is tinted, made 0.8
-    opaque, enough to show the cabin, and half as reflective (`specularAmount` 0.5): at full
-    strength the overhead light paled the windscreen, where Tesla's view shows dark glass. Every
-    other material still at roughness 0 gets 0.2 if plain, a paint's sheen that spreads the studio
-    into soft gradients, and 0.7 if textured (the tyres, the cabin), which the sheen turned grey.
-    A glTF export keeps its own.
-  - **Compare studios each from a fresh start, never by swapping `lightProbe.source` at run
-    time**: Qt kept part of the first probe's filtered cube map, so a swapped-in studio still showed
-    the old one's shapes on the glass. Lights, exposure and materials can be changed live.
+    roughness, so all arrive opaque and as perfect mirrors. The glass and the paint get shaders of
+    their own (below). Every other material still at roughness 0 gets 0.2 if plain, a sheen that
+    spreads the studio into soft gradients, and 0.7 if textured (the tyres, the cabin), which the
+    sheen turned grey. A glTF export keeps its own.
+  - **A studio can be swapped at run time when it is a baked `.ktx`**: a swap of
+    `lightProbe.source` drew the car as a fresh start does. An `.hdr` that Qt filters itself kept
+    part of the first probe's cube map, so a swapped-in studio still showed the old one's shapes
+    on the glass.
   - **On white paint a reflection barely shows**: the filmic tonemap squeezes it against the body's
     own white, so the glass carries the effect; a coloured paint shows it plainly. A small sun
-    disc's glint did not show at all, and Qt's clearcoat turned the white paint mid-grey.
+    disc's glint did not show at all.
   - **The kit's `balsam` filters the HDR into its cube map at build time**
     (`qt_add_lightprobe_images`), and the car loads `qrc:/resources/car/studio.ktx`: 16.7 MB,
     under 1 MB compressed in the binary. Left to Qt, the filtering ran on the GPU at every start:
@@ -198,6 +198,30 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
     refused as a probe.
   - **The probe needs desktop OpenGL 3.2 or OpenGL ES 3.0**, which is why the Pi draws on ES
     (`../../CLAUDE.md`, *OpenGL ES on the Pi*); below that the car draws black.
+- **The paint and the glass are shaders of their own** (`resources/car/paint.frag`, `glass.frag`),
+  `CustomMaterial`s that `finish()` puts in place of the model's, fitted against the Tesla app's
+  render of the car: a deep, nearly pure blue (the hood `#011F4E`, its highlights `#2153A8`) and
+  smoked windows. Qt's `PrincipledMaterial` could not draw that paint, two ways (Qt 6.12, read in
+  its shader source):
+  - **Its probe reflection is `light × (F·a + b)`, and `b`, about 0.09, is white whatever the
+    paint**, so a saturated metal greys wherever it mirrors the overhead light. The paint's flake
+    layer mirrors the studio through its colour alone, darkening toward its edges (`edgeFlop`), under
+    a clear coat with a Schlick Fresnel of 4 %.
+  - **Its clear coat takes the paint away by `1 − pow(N·V, fresnelPower)`**, about 94 % on a flank
+    seen at 55°: the old paint drew black but for the parts facing the camera, and a white paint
+    mid-grey. Qt's documentation describes `clearcoatFresnelPower` the other way round.
+  - **The glass is Qt's own, worked out as its shader does it**, so that it can be two glasses: one
+    material in the model covers the windows and the headlight covers. The windows are smoked
+    (0.9 opaque, `windowTint` 0.5 dimming the reflection toward the glass's dark colour, the only
+    way to dim Qt's white term, which `specularAmount` leaves alone); the headlight covers are the
+    glass from `lampFrom` 0.7 along the car toward the nose (the windscreen starts near 0.45),
+    placed by the car's length in the model's own space, which `framing.measure()` hands each glass
+    material. The bought model has all its glass in one part (`Object_20.002`), so it cannot be told
+    apart by name; a glTF export with its own headlight material would not need the place rule.
+    The covers' colour, `#353840`, is fitted by eye to how Qt's glass drew them at 0.8 opacity:
+    the same numbers in `glass.frag` drew them darker, for a reason not worked out.
+  - Their numbers sit in `CarView`'s two `Component`s, the paint's colour in `Car.qml`. Qt builds
+    both shaders at the car's first draw, as it does the road's; the Pi's cost is not measured.
 - **The floor's reflection is a second view of the same scene** (`mirror`), from a camera mirrored
   below the floor: turned upside down by `resources/shaders/carreflection.frag` it is the reflection
   the real camera would see, faded out below the wheels (`floorLine`, worked out from the pitch
