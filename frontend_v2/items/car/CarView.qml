@@ -17,7 +17,7 @@ Item {
     // Degrees about the car's vertical axis; 0 is the front three-quarter view.
     property real yaw: 0
     // Degrees the camera looks down from the horizon, within minPitch–maxPitch.
-    readonly property real homePitch: 14
+    readonly property real homePitch: 20
     readonly property real minPitch: 2
     readonly property real maxPitch: 40
     property real pitch: homePitch
@@ -45,8 +45,9 @@ Item {
     readonly property bool failed: loader.status === Loader3D.Error
 
     // The model's nose faces +Z (glTF's convention); yaw 0 turns it this far, so the
-    // front and the driver's side face the camera.
-    readonly property real frontQuarter: -35
+    // driver's side and the front face the camera. It and homePitch were set by the user
+    // against the Tesla app's view of the car.
+    readonly property real frontQuarter: -40
 
     // The floor's height in the scene, under the wheels: the car is centred on the origin.
     readonly property real floorY: -framing.size.y * framing.scale / 2
