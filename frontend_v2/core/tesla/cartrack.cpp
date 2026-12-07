@@ -200,6 +200,10 @@ double CarTrack::headingAt(double carMs) const {
     return normalized(m_headings.first().degrees);
 }
 
+double CarTrack::reportedSpeed(double nowMs) const {
+    return speedAt(nowMs - kLagS * 1000.0);
+}
+
 double CarTrack::speedAt(double atMs) const {
     if (m_speeds.isEmpty()) {
         return 0.0;

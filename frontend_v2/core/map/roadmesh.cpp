@@ -40,6 +40,19 @@ constexpr double kSnapMetresPerDeg = 0.15;
 constexpr double kSnapStayBonus = 4.0;
 // Some road within this many cells means the mesh covers where the car is.
 constexpr int kMappedCells = 4;
+// Points of two roads closer than this are one node: a junction, or two pieces of one road (an
+// OSM way split, a tile's edge). Tiles quantise a point to about 0.3 m.
+constexpr double kNodeReach = 0.75;
+// A road's corner curves through a point per kCurveStepDeg of its turn, smooth at the card's
+// scale; more points only made the edges' merge slower.
+constexpr double kCurveStepDeg = 5.0;
+// A corner at a junction is rounded only this far off the shared point, so the roads that end
+// there still meet the curve.
+constexpr double kJunctionDeviation = 0.3;
+// RoadFollower takes a road as meeting another within this.
+constexpr double kLinkReach = 1.0;
+// The corners of the roads' outline — a junction's kerbs — are rounded this far along each side.
+constexpr double kKerbReach = 3.0;
 
 struct Vertex {
     float x, y, z;
@@ -81,6 +94,172 @@ double bearing(QPointF d) {
 
 int levelOf(const Road &road) {
     return (road.flags & Tunnel) ? std::numeric_limits<int>::min() : road.layer;
+}
+
+// The furthest a corner's curve reaches along each of its lines, metres: OSM draws a bend as
+// points a few metres to tens of metres apart, and a street corner as one point.
+double cornerReach(const Road &road) {
+    if (road.flags & Ramp)
+        return 30.0;
+    switch (road.kind) {
+    case Motorway:
+    case Trunk: return 60.0;
+    case Primary: return 40.0;
+    case Secondary: return 30.0;
+    case Tertiary: return 25.0;
+    case Minor: return 12.0;
+    case Service: return 8.0;
+    case Track: return 15.0;
+    }
+    return 12.0;
+}
+
+// The corner at `at`, from the line out of `from` into the line toward `to`, rounded into a
+// quadratic Bézier tangent to both, with `at` its control point. It reaches at most `reach` and
+// half the line along each, so the next corner's curve starts where this one ends, and its
+// middle lies at most `deviation` from `at`. `split` asks for an even number of pieces, so that
+// middle is one of its points: two roads meeting end to end each take half. A straight corner is
+// `at` alone.
+QPolygonF roundCorner(QPointF from, QPointF at, QPointF to, double reach, double deviation, bool split = false) {
+    const double lengthIn = length(at - from);
+    const double lengthOut = length(to - at);
+    if (lengthIn < 1e-6 || lengthOut < 1e-6)
+        return {at};
+    const QPointF in = (at - from) / lengthIn;
+    const QPointF out = (to - at) / lengthOut;
+    const double turnDeg = qRadiansToDegrees(std::acos(std::clamp(dot(in, out), -1.0, 1.0)));
+    // A hairpin of one point is left as drawn: its curve would fold back over itself.
+    if (turnDeg < 1.0 || turnDeg > 150.0)
+        return {at};
+    double reachIn = std::min(reach, lengthIn / 2);
+    double reachOut = std::min(reach, lengthOut / 2);
+    const double middleOff = 0.25 * length(out * reachOut - in * reachIn);
+    if (middleOff > deviation) {
+        reachIn *= deviation / middleOff;
+        reachOut *= deviation / middleOff;
+    }
+    const QPointF p0 = at - in * reachIn;
+    const QPointF p2 = at + out * reachOut;
+    int pieces = std::clamp(int(std::ceil(turnDeg / kCurveStepDeg)), 1, 24);
+    if (split)
+        pieces += pieces % 2;
+    QPolygonF curve;
+    curve.reserve(pieces + 1);
+    for (int k = 0; k <= pieces; ++k) {
+        const double s = double(k) / pieces;
+        curve.append(p0 * ((1 - s) * (1 - s)) + at * (2 * s * (1 - s)) + p2 * (s * s));
+    }
+    return curve;
+}
+
+void appendPoints(QPolygonF &line, const QPolygonF &points) {
+    for (const QPointF &p : points) {
+        if (line.isEmpty() || length(p - line.last()) > 1e-6)
+            line.append(p);
+    }
+}
+
+// Every road's corners rounded (roundCorner): within a road with the reach of its class; where
+// two roads meet end to end and nothing else meets them, across the join, with each taking half
+// of the one curve; at a junction only kJunctionDeviation off the shared point. A road's ends
+// elsewhere stay where they are. In and out in ground metres.
+QList<QPolygonF> roundedRoads(const QList<Road> &roads) {
+    struct Ref {
+        int road;
+        int point;
+    };
+    const auto key = [](QPointF p) { return cellKey(int(std::floor(p.x())), int(std::floor(p.y()))); };
+    QHash<quint64, QList<Ref>> grid;
+    for (int i = 0; i < roads.size(); ++i) {
+        for (int j = 0; j < roads[i].points.size(); ++j)
+            grid[key(roads[i].points[j])].append({i, j});
+    }
+    const auto lastOf = [&](int road) { return int(roads[road].points.size()) - 1; };
+    // The points of other roads at road i's point j, and of its own other end (a ring).
+    const auto others = [&](int i, int j) {
+        QList<Ref> found;
+        const QPointF at = roads[i].points[j];
+        const int cx = int(std::floor(at.x()));
+        const int cy = int(std::floor(at.y()));
+        for (int x = cx - 1; x <= cx + 1; ++x) {
+            for (int y = cy - 1; y <= cy + 1; ++y) {
+                for (const Ref &r : grid.value(cellKey(x, y))) {
+                    if (r.road == i && std::abs(r.point - j) <= 1)
+                        continue;
+                    if (length(roads[r.road].points[r.point] - at) <= kNodeReach)
+                        found.append(r);
+                }
+            }
+        }
+        return found;
+    };
+    // The road joined end to end at road i's end j, or {-1, -1}.
+    const auto partnerOf = [&](int i, int j) -> Ref {
+        const QList<Ref> at = others(i, j);
+        if (at.size() != 1 || lastOf(at[0].road) < 1)
+            return {-1, -1};
+        const Ref p = at[0];
+        if (p.point != 0 && p.point != lastOf(p.road))
+            return {-1, -1};
+        const QList<Ref> back = others(p.road, p.point);
+        if (back.size() != 1 || back[0].road != i || back[0].point != j)
+            return {-1, -1};
+        return p;
+    };
+    // The point beside an end, along its road.
+    const auto inward = [&](Ref end) {
+        return roads[end.road].points[end.point == 0 ? 1 : end.point - 1];
+    };
+    // Road i's half of the curve across its join at end j: from its own side to the middle,
+    // turned to run in the road's order. Worked out the same way from both ends, so the two
+    // halves meet exactly.
+    const auto joinHalf = [&](int i, int j, Ref partner) {
+        Ref a{i, j};
+        Ref b = partner;
+        const bool swapped = std::pair(b.road, b.point) < std::pair(a.road, a.point);
+        if (swapped)
+            std::swap(a, b);
+        const double reach = std::min(cornerReach(roads[a.road]), cornerReach(roads[b.road]));
+        QPolygonF curve = roundCorner(inward(a), roads[a.road].points[a.point], inward(b), reach,
+                                      std::numeric_limits<double>::infinity(), true);
+        if (swapped)
+            std::reverse(curve.begin(), curve.end());
+        // Now from road i's side to the partner's.
+        QPolygonF half = curve.mid(0, curve.size() / 2 + 1);
+        if (j == 0)
+            std::reverse(half.begin(), half.end());
+        return half;
+    };
+
+    QList<QPolygonF> out;
+    out.reserve(roads.size());
+    for (int i = 0; i < roads.size(); ++i) {
+        const QPolygonF &points = roads[i].points;
+        const int last = lastOf(i);
+        QPolygonF line;
+        if (last < 1) {
+            out.append(points);
+            continue;
+        }
+        const Ref startPartner = partnerOf(i, 0);
+        if (startPartner.road >= 0)
+            appendPoints(line, joinHalf(i, 0, startPartner));
+        else
+            line.append(points[0]);
+        const double reach = cornerReach(roads[i]);
+        for (int j = 1; j < last; ++j) {
+            const double deviation = others(i, j).isEmpty() ? std::numeric_limits<double>::infinity()
+                                                            : kJunctionDeviation;
+            appendPoints(line, roundCorner(points[j - 1], points[j], points[j + 1], reach, deviation));
+        }
+        const Ref endPartner = partnerOf(i, last);
+        if (endPartner.road >= 0)
+            appendPoints(line, joinHalf(i, last, endPartner));
+        else
+            appendPoints(line, {points[last]});
+        out.append(line);
+    }
+    return out;
 }
 
 // A ribbon of triangles along `line` (ground metres east, north), `half` the line's half-width.
@@ -292,33 +471,67 @@ Profile profile(const Road &road) {
     return p;
 }
 
+double laneOffset(const Road &road) {
+    const Profile p = profile(road);
+    return p.lanes > 1 ? p.width / 2 - p.width / p.lanes / 2 : 0.0;
+}
+
 Mesh build(const QList<Road> &input, QPointF origin, double groundScale, double radius) {
     Mesh mesh;
     mesh.origin = origin;
     mesh.groundScale = groundScale;
     const QRectF area(-radius, -radius, 2 * radius, 2 * radius);
-    for (const Road &road : input) {
-        QPolygonF local;
-        local.reserve(road.points.size());
-        for (const QPointF &p : road.points)
-            local.append((p - origin) * groundScale);
-        for (QPolygonF &piece : clip(local, area)) {
-            Road part = road;
+    QList<Road> local = input;
+    for (Road &road : local) {
+        for (QPointF &p : road.points)
+            p = (p - origin) * groundScale;
+    }
+    const QList<QPolygonF> rounded = roundedRoads(local);
+    for (int i = 0; i < local.size(); ++i) {
+        for (QPolygonF &piece : clip(rounded[i], area)) {
+            Road part = local[i];
             part.points = std::move(piece);
             mesh.roads.append(std::move(part));
         }
     }
 
+    QHash<quint64, QList<Mesh::Link>> pointGrid;
+    mesh.along.reserve(mesh.roads.size());
     for (int i = 0; i < mesh.roads.size(); ++i) {
         const QPolygonF &points = mesh.roads[i].points;
+        QList<double> along{0.0};
         for (qsizetype j = 0; j + 1 < points.size(); ++j) {
             const int index = int(mesh.segments.size());
-            mesh.segments.append({points[j], points[j + 1], i});
+            mesh.segments.append({points[j], points[j + 1], i, int(j)});
+            along.append(along.last() + length(points[j + 1] - points[j]));
             const QRectF box = QRectF(points[j], points[j + 1]).normalized();
             for (int x = cellOf(box.left()); x <= cellOf(box.right()); ++x) {
                 for (int y = cellOf(box.top()); y <= cellOf(box.bottom()); ++y)
                     mesh.cells[cellKey(x, y)].append(index);
             }
+        }
+        mesh.along.append(along);
+        for (int j = 0; j < points.size(); ++j)
+            pointGrid[cellKey(int(std::floor(points[j].x())), int(std::floor(points[j].y())))].append({i, j});
+    }
+    for (int i = 0; i < mesh.roads.size(); ++i) {
+        const QPolygonF &points = mesh.roads[i].points;
+        for (int j = 0; j < points.size(); ++j) {
+            const int cx = int(std::floor(points[j].x()));
+            const int cy = int(std::floor(points[j].y()));
+            QList<Mesh::Link> met;
+            for (int x = cx - 1; x <= cx + 1; ++x) {
+                for (int y = cy - 1; y <= cy + 1; ++y) {
+                    for (const Mesh::Link &l : pointGrid.value(cellKey(x, y))) {
+                        if (l.road == i && std::abs(l.point - j) <= 1)
+                            continue;
+                        if (length(mesh.roads[l.road].points[l.point] - points[j]) <= kLinkReach)
+                            met.append(l);
+                    }
+                }
+            }
+            if (!met.isEmpty())
+                mesh.links.insert(linkKey(i, j), met);
         }
     }
 
@@ -335,15 +548,26 @@ Mesh build(const QList<Road> &input, QPointF origin, double groundScale, double 
         QPainterPathStroker stroker;
         stroker.setWidth(profile(road).width);
         stroker.setCapStyle(Qt::RoundCap);
-        stroker.setJoinStyle(Qt::RoundJoin);
+        // The line is rounded already, so a mitre is exact at its few-degree corners; a round
+        // join added an arc at every point, and the merge below took ten times as long.
+        stroker.setJoinStyle(Qt::MiterJoin);
         QPainterPath &level = levels[levelOf(road)];
         level.setFillRule(Qt::WindingFill);
         level.addPath(stroker.createStroke(line));
     }
     for (auto it = levels.cbegin(); it != levels.cend(); ++it) {
         const float flags = it.key() == std::numeric_limits<int>::min() ? kInTunnel : 0.0f;
-        for (const QPolygonF &outline : it.value().simplified().toSubpathPolygons())
-            addRibbon(vertices, indices, outline, true, kEdgeHalf, flags, 0.0);
+        for (QPolygonF outline : it.value().simplified().toSubpathPolygons()) {
+            if (outline.size() > 2 && outline.first() == outline.last())
+                outline.removeLast();
+            QPolygonF kerbed;
+            for (qsizetype i = 0; i < outline.size(); ++i) {
+                appendPoints(kerbed, roundCorner(outline[(i + outline.size() - 1) % outline.size()], outline[i],
+                                                 outline[(i + 1) % outline.size()], kKerbReach,
+                                                 std::numeric_limits<double>::infinity()));
+            }
+            addRibbon(vertices, indices, kerbed, true, kEdgeHalf, flags, 0.0);
+        }
     }
 
     // The lane lines, stopped where another road crosses.
@@ -453,12 +677,14 @@ Snap snap(const Mesh &mesh, QPointF at, double heading, int preferRoad) {
                     continue;
                 best = cost;
                 // The rightmost lane's middle, right being east of a road running north.
-                const double laneOffset = p.lanes > 1 ? p.width / 2 - p.width / p.lanes / 2 : 0.0;
                 const double rad = qDegreesToRadians(way);
                 out.onRoad = true;
-                out.at = onLine + QPointF(std::cos(rad), -std::sin(rad)) * laneOffset;
+                out.at = onLine + QPointF(std::cos(rad), -std::sin(rad)) * laneOffset(road);
                 out.heading = std::fmod(way + 360.0, 360.0);
                 out.road = s.road;
+                out.segment = s.point;
+                out.fraction = t;
+                out.forward = std::abs(turn(way, bearing(d))) < 90;
                 out.tunnel = road.flags & Tunnel;
             }
         }

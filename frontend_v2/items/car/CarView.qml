@@ -360,6 +360,7 @@ Item {
                     network: Roads
                     motion: root.motion
                     active: root.drive > 0
+                    reversing: root.roadSpeed < 0
                 }
                 materials: CustomMaterial {
                     property vector2d carAt: mapRoads.carAt

@@ -362,7 +362,8 @@ Four kinds of debris do not belong in this codebase; review your own diff for th
     `items/util/GlassPanel.qml` for frosted glass, its frost from an `items/util/FrostLayer.qml`
     beside the backdrop (never a capture or blur of its own),
     `items/settings/ModalDialog.qml` for a dialog, `SettingDetails.qml` for a status line with its
-    dot, `DialogButton.qml` for a button, and the motion pieces in `items/util/`.
+    dot, `DialogButton.qml` for a button, and the motion pieces in `items/util/` — in C++,
+    `core/frameticker.hh` for anything stepped on the frames.
 
   Two copies that behave differently are merged only once you know which behaviour is right — ask
   when it is not obvious.

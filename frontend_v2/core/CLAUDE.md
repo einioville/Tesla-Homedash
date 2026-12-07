@@ -313,21 +313,25 @@ the car has reached it (`fixAdded`, `reachedChanged`). More in `cartrack.hh`:
   where a glide of a fixed second toward each new fix stalled in 7–34 % and dashed in up to 30 %.
 - **`advance(now)` is the one clock**: every `CarMotion` asking in a frame gets the same place, and
   one asked after more than 2 s (no map was live) places the car at once.
-- **`CarMotion` steps on a `QAbstractAnimation`** while `live`, so the steps fall on the frames; not
-  live, it is placed at each arrival and nothing runs. Time is fractional milliseconds
-  (`nsecsElapsed`): whole ones stepped the car 16 or 17 ms' worth per frame.
+- **`CarMotion` steps on a `FrameTicker`** (`../frameticker.hh`, a `QAbstractAnimation` that
+  `RoadGeometry` steps on too) while `live`, so the steps fall on the frames; not live, it is
+  placed at each arrival and nothing runs. Time is fractional milliseconds (`nsecsElapsed`):
+  whole ones stepped the car 16 or 17 ms' worth per frame.
+- **`reportedSpeed(now)`** is the speed the car shown runs at then — the one reported 1.5 s
+  before — which `RoadFollower` runs the 3D car at.
 
 ## `CurrentDrive`, `PlaceNames`, `Basemap` — `trip/currentdrive.{hh,cpp}`, `map/placenames.{hh,cpp}`, `map/basemapstatus.{hh,cpp}`
 
 The Kartta view's drive under way, the OSM place names, and whether MML's tile service answers
 (the maps' fallback to EOX), written up with the maps in `../items/tesla/CLAUDE.md`.
 
-## `Roads`, `RoadGeometry` — `map/roadnetwork.{hh,cpp}`, `map/roadgeometry.{hh,cpp}`, `map/roadmesh.{hh,cpp}`
+## `Roads`, `RoadGeometry` — `map/roadnetwork.{hh,cpp}`, `map/roadgeometry.{hh,cpp}`, `map/roadmesh.{hh,cpp}`, `map/roadfollower.{hh,cpp}`
 
 The roads under the dashboard's 3D car while it drives (`../items/car/CLAUDE.md`, *Driving*).
 `Roads` (`RoadNetwork`) fetches and keeps them; a `RoadGeometry` in `CarView` turns them into a
-mesh round the car and puts the car on its road; `roadmesh` is the plain C++ between (the mesh,
-the snap), and `map/vectortile` reads the tiles.
+mesh round the car and puts the car on its road; `roadmesh` (the mesh, the snap) and
+`RoadFollower` (the car driven along it) are the plain C++ between, and `map/vectortile` reads
+the tiles.
 
 - **OpenFreeMap's vector tiles, not Overpass**: OpenStreetMap's roads in the OpenMapTiles schema,
   free, keyless and unmetered, credited in the README. A car on a road the cache lacks needs the
@@ -341,15 +345,30 @@ the snap), and `map/vectortile` reads the tiles.
   tile against the 270 KB fetched), refreshed after half a year; a daily route costs no request.
 - **The mesh is never built per frame**: the roads within 300 m, on a `QtConcurrent` worker, again
   every 120 m or once a burst of tiles has settled (2 s). Edges are the outline of every road at a
-  level stroked to its width and merged (`QPainterPath::simplified`), so junctions open; lane
-  lines are sampled every 2 m and dropped inside a crossing road. The vertices are metres west and
-  north of the build's origin, and `maproad.vert` turns them about the car by its heading: between
-  builds only `carAt` and `heading` change.
-- **The car is snapped straight into its lane, not eased there**: easing the correction let the
-  fixes' wander — a metre and more — through, and the car rode the edge line. Only a move to
-  another road glides (0.6 s), and the heading follows a road's bends over 0.3 s. A road is a
-  candidate within 12 m of its edge and 60° of the car's way; the car stays on the road it was on
-  unless another fits clearly better (by 4 m), so a parallel road does not take it.
+  level stroked to its width (mitred: the line is rounded already) and merged
+  (`QPainterPath::simplified`), so junctions open; lane lines are sampled every 2 m and dropped
+  inside a crossing road. The vertices are metres west and north of the build's origin, and
+  `maproad.vert` turns them about the car by its heading: between builds only `carAt` and
+  `heading` change.
+- **Every road's corners are rounded first** (`roadmesh.cpp`, `roundedRoads`): a quadratic curve
+  at each point, reaching along each side up to half the line and a reach by class (12 m on a
+  minor street, 60 m on a motorway), so OSM's few points round a bend draw no angles. Two pieces
+  of one road meeting end to end — an OSM way split, a tile's edge — share one curve, each taking
+  half; at a junction the curve keeps within 30 cm of the shared point, so the roads ending there
+  still meet it. The merged outline's corners get 3 m kerbs. The mesh also records each road's
+  length along it and where another road meets one of its points (`along`, `links`), the graph
+  `RoadFollower` drives on.
+- **The car drives along its lane by `RoadFollower`** (`roadfollower.hh` has the load-bearing
+  points): its path predicted from the roads, never its speed — it runs at the reported speed,
+  at the moment `CarTrack` shows, held within a band of where the maps' car lies on the road, and
+  at a junction takes the way passing nearest the newest fix. The car shown is its lane averaged
+  over 5 m either side, so a junction's corner and a change of lane are a curve while a bend is
+  followed within centimetres (a pure-pursuit steer cut bends by a metre). Put on the nearest
+  road each frame instead, the car jolted metres sideways and stepped its speed at every fix. Off the roads
+  and reversing, `RoadGeometry` shows the maps' car itself; each change between the two, and any
+  jump, glides on a critically damped spring, which starts from rest where an exponential ease
+  set off at full speed. `snap` finds the road: a candidate within 12 m of its edge and 60° of
+  the car's way, the road it was on kept unless another fits clearly better (by 4 m).
 
 ## `RouteBands` — `trip/routebands.{hh,cpp}`
 

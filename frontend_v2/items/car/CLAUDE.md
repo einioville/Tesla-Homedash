@@ -61,9 +61,18 @@ out to the road.
   camera, and the roads there fade out 20–30 m away rather than running to the horizon.
 - **The roads are the map's**: OpenStreetMap's, round where the car is, its own and every other
   in sight, with junctions, bends and side roads — `RoadGeometry` over the `Roads` singleton
-  (`core/CLAUDE.md`). The card's `CarMotion` moves them, the one the map's car moves by, live
-  while the drive view shows, so the roads pass under the car as the map's car passes over them.
-  The car is put in its lane, facing along its road (`core/map/roadgeometry.hh`).
+  (`core/CLAUDE.md`). Their corners are rounded into curves and a junction's kerbs into arcs:
+  OSM draws a bend as a few points, which showed as angles in the lines.
+- **The car drives along its lane on them, its path predicted and never its speed**
+  (`core/map/roadfollower.hh`): as far as the map's car has gone, at the moment it shows —
+  `CarTrack`'s, 1.5 s behind the car — at the speed the car reported, but on the road's path,
+  through its bends and onto the road the newest fix lies along, rather than on the straight
+  lines between fixes. Nothing shown runs ahead of the data, so nothing is pulled back. Replayed
+  over two logged drives, the car shown sped up or braked harder than 4 m/s² in 1–2.5 % of tenths
+  of a second, where put on the nearest road each frame it did in 14–23 %, and kept within 8 cm
+  of its lane's middle nine times in ten. The card's
+  `CarMotion` is live while the drive view shows; off the roads (a yard, a car park) and
+  reversing, the car is where the map's car is.
   - **The edges are every road's outline taken together**, so a junction is an opening in them,
     and lane lines stop short of a crossing road (`core/map/roadmesh.hh`). Bridges, the ground and
     tunnels are outlined apart, and tunnels show only from inside one.
@@ -76,9 +85,10 @@ out to the road.
   whose tiles have not come, or off any mapped road: a straight two-lane road whose markings run
   past at the car's speed (`roadSpeed`, from `VehicleSpeed`, backwards in R) on a
   `FrameAnimation`, eased toward each report over about a second. The two cross over in 600 ms.
-- **Cost**: a mesh of the roads within 300 m, built on a worker every 120 m of driving — 15–19 ms
-  on the dev box in central Tampere, about 7 000 vertices — and between builds only two of the
-  material's uniforms change. A car standing at a light renders nothing, as parked. Moving, the 3D
+- **Cost**: a mesh of the roads within 300 m, built on a worker every 120 m of driving — along two
+  logged drives 1–7 ms on the dev box, 100 ms at the densest, 2 000–10 000 vertices; the rounded
+  corners made it about five times slower, since merging the edges grows with their points —
+  and between builds only two of the material's uniforms change. A car standing at a light renders nothing, as parked. Moving, the 3D
   view draws every frame: under 1 ms a whole frame on the dev box; the Pi is not measured. On a
   real drive the dashboard's map car keeps the window redrawing every frame anyway
   (`frontend_v2/CLAUDE.md`, *Motion that keeps running*), so the cost is the 3D view's own draw.

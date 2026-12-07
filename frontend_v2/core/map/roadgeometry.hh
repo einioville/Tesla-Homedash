@@ -1,6 +1,7 @@
 #ifndef FRONTEND_V2_ROADGEOMETRY_HH
 #define FRONTEND_V2_ROADGEOMETRY_HH
 
+#include "roadfollower.hh"
 #include "roadmesh.hh"
 
 #include <QElapsedTimer>
@@ -11,6 +12,8 @@
 #include <QtQuick3D/qquick3dgeometry.h>
 
 class CarMotion;
+class CarTrack;
+class FrameTicker;
 class RoadNetwork;
 
 /**
@@ -22,11 +25,13 @@ class RoadNetwork;
  *  - **The mesh is built on a worker, never per frame** (roadmesh::build): kRadiusM round where
  *    the car was, again once it is kRebuildM from there or tiles have come in since. Between
  *    builds only the pose changes — two of the material's uniforms.
- *  - **The car is put on its road** (roadmesh::snap): a fix is metres out, and the car would
- *    wander across the edge lines. It goes straight into its lane, facing along the road —
- *    easing the correction in let the fixes' wander through, a metre and more. Only a jump is
- *    eased: onto another road through a junction, the car glides over kEaseS from where it was
- *    shown. Turning across a road, it keeps its own heading.
+ *  - **On a road the car drives along its lane** (RoadFollower): as far as the maps' car has
+ *    gone, on the road's path rather than the straight lines between fixes, every frame on a
+ *    FrameTicker. Put on the nearest road each frame instead, it jolted metres sideways and
+ *    stepped its speed at every fix.
+ *  - **Off the roads, and reversing, it is where the maps show it**: the maps' car itself. A
+ *    change between the two glides, on a spring (kGlideRate), as does any jump the RoadFollower
+ *    makes.
  */
 class RoadGeometry : public QQuick3DGeometry {
     Q_OBJECT
@@ -36,6 +41,8 @@ class RoadGeometry : public QQuick3DGeometry {
     Q_PROPERTY(QObject *motion READ motion WRITE setMotion NOTIFY motionChanged)
     // Builds and places only while active; the roads are fetched whenever the car moves.
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
+    // In R: shown where the maps show the car, not driven along a road.
+    Q_PROPERTY(bool reversing READ reversing WRITE setReversing NOTIFY reversingChanged)
     // Where the car is, in the mesh's coordinates: metres west and north of its origin.
     Q_PROPERTY(QVector2D carAt READ carAt NOTIFY poseChanged)
     // Radians clockwise from north.
@@ -53,6 +60,8 @@ public:
     void setMotion(QObject *motion);
     bool active() const { return m_active; }
     void setActive(bool active);
+    bool reversing() const { return m_reversing; }
+    void setReversing(bool reversing);
     QVector2D carAt() const { return m_carAt; }
     float heading() const { return m_heading; }
     bool mapped() const { return m_mapped; }
@@ -62,19 +71,31 @@ signals:
     void networkChanged();
     void motionChanged();
     void activeChanged();
+    void reversingChanged();
     void poseChanged();
     void mappedChanged();
     void inTunnelChanged();
 
 private:
+    CarTrack *track() const;
+    void connectTrack();
     void onMoved();
+    void onFix(double latitude, double longitude);
     void maybeBuild(QPointF merc, double latitude);
     void onBuilt();
-    void place(QPointF merc, double heading);
+    // Ground metres east and north of the mesh's origin.
+    QPointF local(double latitude, double longitude) const;
+    void place();
+    // Runs the ticker while the car or a glide moves on a live dashboard.
+    void syncTicker();
 
     QPointer<RoadNetwork> m_network;
     QPointer<CarMotion> m_motion;
+    QPointer<CarTrack> m_track;
     bool m_active = false;
+    bool m_reversing = false;
+    RoadFollower m_follower;
+    FrameTicker *m_ticker;
 
     QFutureWatcher<roadmesh::Mesh> m_watcher;
     roadmesh::Mesh m_mesh;
@@ -83,15 +104,19 @@ private:
     QElapsedTimer m_sinceRevision;
     QTimer m_settle;
 
-    // The road the car is on, in m_mesh; where it was shown (ground metres east and north of
-    // the mesh's origin) and facing (degrees); and what is left of its glide from a jump.
-    int m_road = -1;
+    // Where the car was shown (ground metres east and north of the mesh's origin) and facing
+    // (degrees); and what is left of a jump's glide and turn, with their springs' speeds.
     QPointF m_shown;
     double m_facing = 0;
     QPointF m_jump;
+    QPointF m_jumpVelocity;
+    double m_turnLeft = 0;
+    double m_turnVelocity = 0;
+    // Shown by the RoadFollower last time.
+    bool m_predicted = false;
     // Placed without easing next: the drive view has just come.
     bool m_fresh = true;
-    QElapsedTimer m_clock;
+    double m_placedAt = -1;
 
     QVector2D m_carAt;
     float m_heading = 0;

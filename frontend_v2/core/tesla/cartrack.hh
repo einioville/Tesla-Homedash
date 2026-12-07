@@ -67,6 +67,8 @@ public:
     bool moving() const;
     // The car time of the newest fix the car has reached; 0 before any.
     qint64 reachedMs() const { return m_reachedMs; }
+    // The speed the car shown at `nowMs` runs at, metres a second: the one reported kLagS before.
+    double reportedSpeed(double nowMs) const;
 
 signals:
     // A fix joined the path.

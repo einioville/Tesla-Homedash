@@ -54,7 +54,8 @@ Profile profile(const Road &road);
 
 // The mesh: road edges — the outline of every road at one level taken together, so a junction
 // is an opening in the edge lines, as in Tesla's view — and dashed lane lines, as ribbons of
-// triangles. A vertex is 7 floats: the position (x, 0, z), UV0 (metres across the line from its
+// triangles. The roads' corners are rounded first (build()), so a bend is a curve, not the angles
+// of OSM's points. A vertex is 7 floats: the position (x, 0, z), UV0 (metres across the line from its
 // middle, metres along it) and UV1 (the line's half-width, flags: 1 dashed, 2 in a tunnel).
 // x is metres west and z metres north of `origin`, so a turn about y by the car's heading puts
 // the car's frame on it (maproad.vert).
@@ -66,17 +67,31 @@ struct Mesh {
     QVector3D boundsMin;
     QVector3D boundsMax;
 
-    // For snap(): the roads' centrelines in ground metres east and north of `origin`, filed
-    // by grid cell.
+    // For snap() and RoadFollower: the roads' centrelines in ground metres east and north of
+    // `origin`, filed by grid cell; metres along each road at each of its points; and where
+    // another road meets one of its points, keyed by linkKey(road, point) — a junction, or the
+    // next piece of the same road.
     struct Segment {
         QPointF a;
         QPointF b;
         int road;
+        // Its first point's index in the road.
+        int point;
+    };
+    struct Link {
+        int road;
+        int point;
     };
     QList<Road> roads;
     QList<Segment> segments;
     QHash<quint64, QList<int>> cells;
+    QList<QList<double>> along;
+    QHash<quint64, QList<Link>> links;
 };
+
+inline quint64 linkKey(int road, int point) {
+    return (quint64(quint32(road)) << 32) | quint32(point);
+}
 
 constexpr int kVertexFloats = 7;
 
@@ -95,8 +110,16 @@ struct Snap {
     QPointF at;
     double heading = 0;
     int road = -1;
+    // Where on the road's centreline: the segment from its point `segment`, `fraction` of the
+    // way to the next; `forward` when the car runs in the order of the road's points.
+    int segment = -1;
+    double fraction = 0;
+    bool forward = true;
     bool tunnel = false;
 };
+
+// The middle of the rightmost lane, metres right of a road's centreline.
+double laneOffset(const Road &road);
 Snap snap(const Mesh &mesh, QPointF at, double heading, int preferRoad);
 
 }  // namespace roadmesh

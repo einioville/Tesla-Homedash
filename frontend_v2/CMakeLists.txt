@@ -94,6 +94,7 @@ qt_add_executable(appfrontend_v2
     core/tesla/tesladata.cpp
     core/tesla/cartrack.hh
     core/tesla/cartrack.cpp
+    core/frameticker.hh
     core/tesla/carmotion.hh
     core/tesla/carmotion.cpp
     core/tesla/teslahistory.hh
@@ -117,6 +118,8 @@ qt_add_executable(appfrontend_v2
     core/map/roadnetwork.cpp
     core/map/roadgeometry.hh
     core/map/roadgeometry.cpp
+    core/map/roadfollower.hh
+    core/map/roadfollower.cpp
     core/map/geocoder.hh
     core/map/geocoder.cpp
     core/map/basemapstatus.hh

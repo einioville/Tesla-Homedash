@@ -6,6 +6,7 @@
 
 #include "cartrack.hh"
 
+class FrameTicker;
 class TeslaData;
 
 /**
@@ -38,6 +39,8 @@ public:
     double latitude() const { return m_state.latitude; }
     double longitude() const { return m_state.longitude; }
     double heading() const { return m_state.heading; }
+    // The track this shows, or nullptr without a source.
+    CarTrack *track() const;
 
 signals:
     void sourceChanged();
@@ -47,16 +50,13 @@ signals:
     void headingChanged();
 
 private:
-    class Ticker;
-
-    CarTrack *track() const;
     void onTrackChanged();
     void sample();
 
     QPointer<TeslaData> m_source;
     bool m_live = false;
     CarTrack::State m_state;
-    Ticker *m_ticker;
+    FrameTicker *m_ticker;
 };
 
 #endif  // FRONTEND_V2_CARMOTION_HH

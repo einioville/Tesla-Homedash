@@ -1,23 +1,9 @@
 #include "carmotion.hh"
 
-#include <QAbstractAnimation>
-
+#include "../frameticker.hh"
 #include "tesladata.hh"
 
-// Runs until stopped, calling sample() on every tick of the animation driver.
-class CarMotion::Ticker : public QAbstractAnimation {
-public:
-    explicit Ticker(CarMotion *owner) : QAbstractAnimation(owner), m_owner(owner) {}
-    int duration() const override { return -1; }
-
-protected:
-    void updateCurrentTime(int) override { m_owner->sample(); }
-
-private:
-    CarMotion *m_owner;
-};
-
-CarMotion::CarMotion(QObject *parent) : QObject(parent), m_ticker(new Ticker(this)) {}
+CarMotion::CarMotion(QObject *parent) : QObject(parent), m_ticker(new FrameTicker([this]() { sample(); }, this)) {}
 
 QObject *CarMotion::source() const {
     return m_source.data();
