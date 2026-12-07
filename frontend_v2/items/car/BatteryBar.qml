@@ -35,25 +35,23 @@ Item {
         color: Theme.cardDivider
     }
 
-    // Masked to the bar's rounded end, after RoundedImage: `clip` cuts square, and the
-    // chevrons ran on past the end's curve.
-    Item {
+    // The way still to go, its end rounded as the bar's, with the chevrons clipped short of
+    // that curve, which `clip` would cut square. Not masked to it: through a MultiEffect the
+    // chevrons stood still, their layer redrawn only when something else on the card moved —
+    // the car turned under a finger.
+    Rectangle {
         visible: bar.charging && bar.limitX > bar.fillWidth
         x: bar.fillWidth - height / 2
         width: bar.limitX - bar.fillWidth + height / 2
         height: parent.height
+        radius: height / 2
+        color: Qt.rgba(Theme.carBatteryCharging.r, Theme.carBatteryCharging.g,
+                       Theme.carBatteryCharging.b, 0.19)
 
         Item {
-            id: band
-            anchors.fill: parent
-            visible: false
-            layer.enabled: true
-
-            Rectangle {
-                anchors.fill: parent
-                color: Qt.rgba(Theme.carBatteryCharging.r, Theme.carBatteryCharging.g,
-                               Theme.carBatteryCharging.b, 0.19)
-            }
+            width: Math.max(0, parent.width - parent.radius)
+            height: parent.height
+            clip: true
 
             // Built once, a pitch wider than the band can be, and slid one pitch round.
             Shape {
@@ -81,23 +79,6 @@ Item {
                     }
                 }
             }
-        }
-
-        Rectangle {
-            id: bandShape
-            anchors.fill: parent
-            radius: height / 2
-            visible: false
-            layer.enabled: true
-        }
-
-        MultiEffect {
-            anchors.fill: parent
-            source: band
-            maskEnabled: true
-            maskSource: bandShape
-            maskThresholdMin: 0.5
-            maskSpreadAtMin: 1.0
         }
     }
 

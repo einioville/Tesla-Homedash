@@ -335,6 +335,11 @@ has reached its newest fix, so a parked car keeps no frames coming. The 3D car o
 every frame while it drives with the dashboard current, and not while it stands; its battery bar's chevrons step 20 times a second while the car charges and the
 dashboard is current.
 
+**A Timer's step inside an item hidden as an effect's source** (`visible: false` with
+`layer.enabled`, as `RoundedImage` hides its picture) **schedules no frame**: it shows only when
+something else redraws the window. Measured: the battery bar's chevrons drew 0 frames in 10 s so
+masked, 20 a second in a visible item.
+
 ## QML ↔ C++ traps
 
 - **A `Q_INVOKABLE` registers no property dependency**, so a binding built on one never
