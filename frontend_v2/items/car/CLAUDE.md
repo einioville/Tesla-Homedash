@@ -48,17 +48,26 @@ beside them). `drive` has an animation of its own
 (`driveSwing`), so a finger that takes the car mid-swing stops the turn but not the camera's way
 out to the road.
 
-- **The camera looks down from above and behind, pulled back** (`driveZoom` times the turntable's
-  distance) and aimed `driveAhead` in front of the car, so the car sits two thirds down the card,
-  in the right-hand lane, clear of the stats in the bottom corners. The pivot moves with `drive`,
-  and `screenFraction()` takes it into account for the reflection's floor line.
+- **The camera looks down from above and behind, pulled well back** (`driveZoom`, 3.4 times the
+  turntable's distance, about ±13 m either side of the car in view) and aimed `driveAhead` in
+  front of the car, so the car sits two thirds down the card, in the right-hand lane, clear of
+  the stats in the bottom corners. The pivot moves with `drive`, and `screenFraction()` takes it
+  into account for the reflection's floor line.
+- **The camera trails the car as in a driving game** (`RoadGeometry`, `core/CLAUDE.md`): through
+  a bend the car turns ahead of it and the camera swings round after, at most 30° behind, and
+  the car pulls a metre or two ahead as it speeds up. The roads are drawn in the camera's
+  frame; the car and its shadow sit in a node of their own at `carOffset`, turned by
+  `carTurn`. On the plain road, and parked, there is no trailing: both are scaled by `drive` and
+  `mapRoad.shown`.
 - **The roads are lines only, as Tesla draws them**, white at 60 %: edges and dashed lane lines,
   3 m of line to 9 m of gap as Finnish roads are marked, in unshaded `CustomMaterial`s — the map's
   as ribbons whose middles `resources/car/maproad.frag` draws, the plain road as one flat quad
   whose lines `road.frag` works out per pixel. Both fade out before the battery bar ahead and the
-  bottom stats behind, at distances fitted to this camera: a change to `drivePitch`, `driveZoom`
-  or `driveAhead` needs them fitted again in both. With the car turned by hand its sides face the
-  camera, and the roads there fade out 20–30 m away rather than running to the horizon.
+  bottom stats behind, at distances fitted to this camera at `fadeZoom` (2.1) and scaled by the
+  zoom (`reachScale`): from farther away, looking farther ahead in step, the picture is the same
+  one larger. A change to `drivePitch`, or to `driveAhead` out of step with the zoom, needs them
+  fitted again in both. With the car turned by hand its sides face the camera, and the roads
+  there fade out rather than running to the horizon.
 - **The roads are the map's**: OpenStreetMap's, round where the car is, its own and every other
   in sight, with junctions, bends and side roads — `RoadGeometry` over the `Roads` singleton
   (`core/CLAUDE.md`). Their corners are rounded into curves and a junction's kerbs into arcs:

@@ -33,13 +33,22 @@ Item {
     // Whether the plain road may move; still, it renders nothing.
     property bool roadLive: false
 
+    // Where the car is and how it is turned in the camera's frame, which trails it on the map's
+    // roads; nothing while parked or on the plain road, which is drawn in the car's own frame.
+    readonly property vector2d carOffset: mapRoads.carOffset.times(drive * mapRoad.shown)
+    readonly property real carTurn: mapRoads.carTurn * drive * mapRoad.shown
+
     // Seen driving as in Tesla's own view: from straight behind and above, the nose away
     // from the camera, looking driveAhead metres in front of the car from driveZoom times the
-    // turntable's distance. The road's fades (road.frag) are fitted to this framing.
+    // turntable's distance — pulled well back, so the roads round the car show.
+    // The roads' fades (road.frag, maproad.frag) were fitted at fadeZoom; a picture taken from
+    // farther, with the point looked at farther ahead in step, is the same picture larger, so
+    // the fades take the ratio (`reachScale`). A change of drivePitch needs them fitted again.
     readonly property real driveYaw: 180 - frontQuarter
     readonly property real drivePitch: 30
-    readonly property real driveZoom: 2.1
-    readonly property real driveAhead: 2.5
+    readonly property real driveZoom: 3.4
+    readonly property real driveAhead: 4.0
+    readonly property real fadeZoom: 2.1
 
     readonly property bool ready: framing.measured
     readonly property bool failed: loader.status === Loader3D.Error
@@ -290,24 +299,64 @@ Item {
         Node {
             eulerRotation.y: root.yaw + root.frontQuarter
 
+            // The car where it is in the camera's frame, which trails it while it drives on the
+            // map's roads (core/map/roadgeometry.hh): ahead of the camera's pivot by a metre or two
+            // at speed, and turned into a bend before the camera follows. Its shadow goes with it.
             Node {
-                scale: Qt.vector3d(framing.scale, framing.scale, framing.scale)
-                position: framing.center.times(-framing.scale)
-                // Hidden until measured: the first frame, which loads the mesh, would show it
-                // at the model's own size and place.
-                visible: framing.measured
+                position: Qt.vector3d(root.carOffset.x, 0, root.carOffset.y)
+                eulerRotation.y: -root.carTurn
 
-                Loader3D {
-                    id: loader
-                    source: root.source
-                    onLoaded: {
-                        framing.measured = false
-                        const paints = new Map()
-                        for (const m of framing.models()) {
-                            root.finish(m, paints)
-                            m.boundsChanged.connect(framing.measure)
+                Node {
+                    scale: Qt.vector3d(framing.scale, framing.scale, framing.scale)
+                    position: framing.center.times(-framing.scale)
+                    // Hidden until measured: the first frame, which loads the mesh, would show it
+                    // at the model's own size and place.
+                    visible: framing.measured
+
+                    Loader3D {
+                        id: loader
+                        source: root.source
+                        onLoaded: {
+                            framing.measured = false
+                            const paints = new Map()
+                            for (const m of framing.models()) {
+                                root.finish(m, paints)
+                                m.boundsChanged.connect(framing.measure)
+                            }
+                            Qt.callLater(framing.measure)
                         }
-                        Qt.callLater(framing.measure)
+                    }
+                }
+
+                // A soft shadow under the car in place of shadow mapping: a lit ground would cover
+                // the card behind, and a shadow map redrawn at every turn costs the Pi more.
+                Model {
+                    visible: framing.measured
+                    source: "#Rectangle"
+                    y: root.floorY + 0.005
+                    eulerRotation.x: -90
+                    scale: Qt.vector3d(framing.size.x * framing.scale * 1.25 / 100,
+                                       framing.size.z * framing.scale * 1.35 / 100, 1)
+                    materials: PrincipledMaterial {
+                        lighting: PrincipledMaterial.NoLighting
+                        alphaMode: PrincipledMaterial.Blend
+                        baseColorMap: Texture {
+                            sourceItem: Shape {
+                                width: 128
+                                height: 128
+                                ShapePath {
+                                    strokeWidth: -1
+                                    fillGradient: RadialGradient {
+                                        centerX: 64; centerY: 64; centerRadius: 64
+                                        focalX: 64; focalY: 64
+                                        GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.75) }
+                                        GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, 0.55) }
+                                        GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0) }
+                                    }
+                                    PathRectangle { width: 128; height: 128 }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -328,6 +377,7 @@ Item {
 
                     property real travelled: road.travelled
                     property real fade: root.drive * (1 - mapRoad.shown)
+                    property real reachScale: root.driveZoom / root.fadeZoom
                     property vector2d planeSize: Qt.vector2d(40, 160)
                     property real planeAhead: 60
 
@@ -363,10 +413,11 @@ Item {
                     reversing: root.roadSpeed < 0
                 }
                 materials: CustomMaterial {
-                    property vector2d carAt: mapRoads.carAt
-                    property real heading: mapRoads.heading
+                    property vector2d viewAt: mapRoads.viewAt
+                    property real viewHeading: mapRoads.viewHeading
                     property real inTunnel: mapRoads.inTunnel ? 1 : 0
                     property real fade: root.drive * mapRoad.shown
+                    property real reachScale: root.driveZoom / root.fadeZoom
 
                     shadingMode: CustomMaterial.Unshaded
                     sourceBlend: CustomMaterial.One
@@ -376,37 +427,6 @@ Item {
                 }
             }
 
-            // A soft shadow under the car in place of shadow mapping: a lit ground would cover
-            // the card behind, and a shadow map redrawn at every turn costs the Pi more.
-            Model {
-                visible: framing.measured
-                source: "#Rectangle"
-                y: root.floorY + 0.005
-                eulerRotation.x: -90
-                scale: Qt.vector3d(framing.size.x * framing.scale * 1.25 / 100,
-                                   framing.size.z * framing.scale * 1.35 / 100, 1)
-                materials: PrincipledMaterial {
-                    lighting: PrincipledMaterial.NoLighting
-                    alphaMode: PrincipledMaterial.Blend
-                    baseColorMap: Texture {
-                        sourceItem: Shape {
-                            width: 128
-                            height: 128
-                            ShapePath {
-                                strokeWidth: -1
-                                fillGradient: RadialGradient {
-                                    centerX: 64; centerY: 64; centerRadius: 64
-                                    focalX: 64; focalY: 64
-                                    GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.75) }
-                                    GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, 0.55) }
-                                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0) }
-                                }
-                                PathRectangle { width: 128; height: 128 }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 

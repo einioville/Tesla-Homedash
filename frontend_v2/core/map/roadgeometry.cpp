@@ -27,6 +27,18 @@ constexpr int kSettleMs = 2000;
 // at full speed, a jolt of its own.
 constexpr double kGlideRate = 6.0;
 constexpr double kTurnRate = 10.0;
+// The camera's heading trails the car's on a spring of kChaseTurnRate (1/s), nothing fed forward:
+// through a bend turning r degrees a second it is 2r / kChaseTurnRate behind — 13° round a
+// roundabout at 20 km/h — and never more than kChaseTurnDeg. Its place follows on a spring of
+// kChaseRate fed kChaseFeed of the car's speed, so the car runs 2(1 − kChaseFeed)/kChaseRate
+// seconds of road ahead of it — 1.4 m at 50 km/h — and never more than kChaseReachM; further
+// apart than kChaseLostM (the car put somewhere new), the camera starts over on it.
+constexpr double kChaseTurnRate = 3.0;
+constexpr double kChaseTurnDeg = 30.0;
+constexpr double kChaseRate = 3.0;
+constexpr double kChaseFeed = 0.85;
+constexpr double kChaseReachM = 5.0;
+constexpr double kChaseLostM = 30.0;
 
 // Pulls `offset` toward zero on a critically damped spring of `rate`, carrying its `velocity`.
 template <typename T>
@@ -161,7 +173,8 @@ QPointF RoadGeometry::local(double latitude, double longitude) const {
 
 void RoadGeometry::syncTicker() {
     const bool run = m_active && m_hasMesh && m_motion && m_motion->live() && m_track
-                     && (m_track->moving() || m_follower.settling() || !m_jump.isNull() || m_turnLeft != 0);
+                     && (m_track->moving() || m_follower.settling() || !m_jump.isNull() || m_turnLeft != 0
+                         || chasing());
     if (run && m_ticker->state() != QAbstractAnimation::Running)
         m_ticker->start();
     else if (!run && m_ticker->state() == QAbstractAnimation::Running)
@@ -199,9 +212,10 @@ void RoadGeometry::onBuilt() {
     m_mesh = built;
     m_hasMesh = true;
     m_follower.setMesh(&m_mesh, shift);
+    m_view += shift;
+    m_lastShown += shift;
     // The pose in the new mesh's metres with it, or the roads jump for a frame.
-    m_carAt = QVector2D(float(-m_shown.x()), float(m_shown.y()));
-    emit poseChanged();
+    expose();
     clear();
     setVertexData(m_mesh.vertices);
     setIndexData(m_mesh.indices);
@@ -248,6 +262,7 @@ void RoadGeometry::place() {
         mapped = roadmesh::snap(m_mesh, mapAt, facing, -1).mapped;
     }
     const bool predicted = pose.onRoad;
+    const bool fresh = m_fresh;
     if (m_fresh) {
         m_jump = m_jumpVelocity = QPointF();
         m_turnLeft = m_turnVelocity = 0;
@@ -267,10 +282,14 @@ void RoadGeometry::place() {
         m_turnLeft = m_turnVelocity = 0;
     m_facing = facing + m_turnLeft;
     m_shown = at + m_jump;
-
-    m_carAt = QVector2D(float(-m_shown.x()), float(m_shown.y()));
-    m_heading = float(qDegreesToRadians(m_facing));
-    emit poseChanged();
+    if (fresh) {
+        m_view = m_lastShown = m_shown;
+        m_viewVelocity = QPointF();
+        m_viewFacing = m_facing;
+        m_viewTurning = 0;
+    }
+    chase(dt);
+    expose();
     if (mapped != m_mapped) {
         m_mapped = mapped;
         emit mappedChanged();
@@ -279,4 +298,55 @@ void RoadGeometry::place() {
         m_inTunnel = tunnel;
         emit inTunnelChanged();
     }
+}
+
+void RoadGeometry::chase(double seconds) {
+    const QPointF carVelocity = seconds > 0 ? (m_shown - m_lastShown) / seconds : QPointF();
+    m_lastShown = m_shown;
+    if (std::hypot(m_shown.x() - m_view.x(), m_shown.y() - m_view.y()) > kChaseLostM) {
+        m_view = m_shown;
+        m_viewVelocity = carVelocity;
+        m_viewFacing = m_facing;
+        m_viewTurning = 0;
+        return;
+    }
+    constexpr double kStepS = 1.0 / 120.0;
+    for (double left = seconds; left > 1e-9;) {
+        const double h = std::min(left, kStepS);
+        left -= h;
+        m_viewVelocity += ((m_shown - m_view) * (kChaseRate * kChaseRate)
+                           + (carVelocity * kChaseFeed - m_viewVelocity) * (2 * kChaseRate)) * h;
+        m_view += m_viewVelocity * h;
+        const double behind = std::remainder(m_facing - m_viewFacing, 360.0);
+        m_viewTurning += (behind * kChaseTurnRate * kChaseTurnRate - m_viewTurning * 2 * kChaseTurnRate) * h;
+        m_viewFacing += m_viewTurning * h;
+    }
+    const QPointF ahead = m_shown - m_view;
+    const double apart = std::hypot(ahead.x(), ahead.y());
+    if (apart > kChaseReachM)
+        m_view = m_shown - ahead * (kChaseReachM / apart);
+    const double behind = std::remainder(m_facing - m_viewFacing, 360.0);
+    if (std::abs(behind) > kChaseTurnDeg)
+        m_viewFacing = m_facing - std::copysign(kChaseTurnDeg, behind);
+    m_viewFacing = std::fmod(m_viewFacing + 360.0, 360.0);
+}
+
+bool RoadGeometry::chasing() const {
+    return std::hypot(m_shown.x() - m_view.x(), m_shown.y() - m_view.y()) > 0.01
+           || std::hypot(m_viewVelocity.x(), m_viewVelocity.y()) > 0.01
+           || std::abs(std::remainder(m_facing - m_viewFacing, 360.0)) > 0.05 || std::abs(m_viewTurning) > 0.05;
+}
+
+void RoadGeometry::expose() {
+    m_viewAt = QVector2D(float(-m_view.x()), float(m_view.y()));
+    const double heading = qDegreesToRadians(m_viewFacing);
+    m_viewHeading = float(heading);
+    // As the shaders turn a point into the camera's frame (maproad.vert).
+    const double west = m_view.x() - m_shown.x();
+    const double north = m_shown.y() - m_view.y();
+    const double s = std::sin(heading);
+    const double c = std::cos(heading);
+    m_carOffset = QVector2D(float(west * c + north * s), float(-west * s + north * c));
+    m_carTurn = float(std::remainder(m_facing - m_viewFacing, 360.0));
+    emit poseChanged();
 }

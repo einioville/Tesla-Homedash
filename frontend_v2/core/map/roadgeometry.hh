@@ -32,6 +32,12 @@ class RoadNetwork;
  *  - **Off the roads, and reversing, it is where the maps show it**: the maps' car itself. A
  *    change between the two glides, on a spring (kGlideRate), as does any jump the RoadFollower
  *    makes.
+ *  - **The camera trails the car, as in a driving game**: its heading follows the car's on a
+ *    spring with nothing fed forward, so through a bend the car turns ahead of the camera and the
+ *    camera swings round after it; its place follows on a spring fed most of the car's speed, so
+ *    the car pulls a little ahead as it speeds up and settles back. The roads are drawn in the
+ *    camera's frame (`viewAt`, `viewHeading`), the car where it is in it (`carOffset`,
+ *    `carTurn`).
  */
 class RoadGeometry : public QQuick3DGeometry {
     Q_OBJECT
@@ -43,10 +49,14 @@ class RoadGeometry : public QQuick3DGeometry {
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
     // In R: shown where the maps show the car, not driven along a road.
     Q_PROPERTY(bool reversing READ reversing WRITE setReversing NOTIFY reversingChanged)
-    // Where the car is, in the mesh's coordinates: metres west and north of its origin.
-    Q_PROPERTY(QVector2D carAt READ carAt NOTIFY poseChanged)
-    // Radians clockwise from north.
-    Q_PROPERTY(float heading READ heading NOTIFY poseChanged)
+    // Where the camera's frame is — the point the roads are turned about, in the
+    // mesh's metres west and north of its origin — and its heading, radians clockwise from north.
+    Q_PROPERTY(QVector2D viewAt READ viewAt NOTIFY poseChanged)
+    Q_PROPERTY(float viewHeading READ viewHeading NOTIFY poseChanged)
+    // Where the car is in that frame: metres across (+ left) and along (+ ahead), and its turn
+    // from it, degrees clockwise.
+    Q_PROPERTY(QVector2D carOffset READ carOffset NOTIFY poseChanged)
+    Q_PROPERTY(float carTurn READ carTurn NOTIFY poseChanged)
     // The mesh holds the roads where the car is.
     Q_PROPERTY(bool mapped READ mapped NOTIFY mappedChanged)
     Q_PROPERTY(bool inTunnel READ inTunnel NOTIFY inTunnelChanged)
@@ -62,8 +72,10 @@ public:
     void setActive(bool active);
     bool reversing() const { return m_reversing; }
     void setReversing(bool reversing);
-    QVector2D carAt() const { return m_carAt; }
-    float heading() const { return m_heading; }
+    QVector2D viewAt() const { return m_viewAt; }
+    float viewHeading() const { return m_viewHeading; }
+    QVector2D carOffset() const { return m_carOffset; }
+    float carTurn() const { return m_carTurn; }
     bool mapped() const { return m_mapped; }
     bool inTunnel() const { return m_inTunnel; }
 
@@ -86,7 +98,11 @@ private:
     // Ground metres east and north of the mesh's origin.
     QPointF local(double latitude, double longitude) const;
     void place();
-    // Runs the ticker while the car or a glide moves on a live dashboard.
+    // The camera trailing the car (kChase*), and the poses QML reads.
+    void chase(double seconds);
+    void expose();
+    bool chasing() const;
+    // Runs the ticker while the car, a glide or the camera moves on a live dashboard.
     void syncTicker();
 
     QPointer<RoadNetwork> m_network;
@@ -118,8 +134,19 @@ private:
     bool m_fresh = true;
     double m_placedAt = -1;
 
-    QVector2D m_carAt;
-    float m_heading = 0;
+    // The camera's frame: where it is and its speed (ground metres east and north of the mesh's
+    // origin, a second), its heading and turning speed (degrees, a second); the car's place last
+    // frame, for its speed.
+    QPointF m_view;
+    QPointF m_viewVelocity;
+    double m_viewFacing = 0;
+    double m_viewTurning = 0;
+    QPointF m_lastShown;
+
+    QVector2D m_viewAt;
+    float m_viewHeading = 0;
+    QVector2D m_carOffset;
+    float m_carTurn = 0;
     bool m_mapped = false;
     bool m_inTunnel = false;
 };

@@ -358,6 +358,11 @@ the tiles.
   still meet it. The merged outline's corners get 3 m kerbs. The mesh also records each road's
   length along it and where another road meets one of its points (`along`, `links`), the graph
   `RoadFollower` drives on.
+- **The camera trails the car** (`chase()`): its heading follows the car's on a spring of 3/s with
+  nothing fed forward — 2r/3 behind through a bend turning r degrees a second, 30° at most — and
+  its place on a spring of 3/s fed 85 % of the car's speed, so the car runs 0.1 s of road ahead
+  of it, 5 m at most. `viewAt` and `viewHeading` are the frame the roads are drawn in;
+  `carOffset` and `carTurn` place the car in it. A jump of 30 m starts the camera over on the car.
 - **The car drives along its lane by `RoadFollower`** (`roadfollower.hh` has the load-bearing
   points): its path predicted from the roads, never its speed — it runs at the reported speed,
   at the moment `CarTrack` shows, held within a band of where the maps' car lies on the road, and
