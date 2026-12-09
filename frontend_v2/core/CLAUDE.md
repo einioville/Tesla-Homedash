@@ -318,7 +318,9 @@ the car has reached it (`fixAdded`, `reachedChanged`). More in `cartrack.hh`:
   placed at each arrival and nothing runs. Time is fractional milliseconds (`nsecsElapsed`):
   whole ones stepped the car 16 or 17 ms' worth per frame.
 - **`reportedSpeed(now)`** is the speed the car shown runs at then — the one reported 1.5 s
-  before — which `RoadFollower` runs the 3D car at.
+  before — which `RoadFollower` runs the 3D car at; 0 once neither a fix nor a speed has come for
+  5 s (`fresh`, `CarMotion.fresh` in QML), as the last speed heard from a feed that stopped would
+  run the 3D car, and its plain road, on for good.
 
 ## `CurrentDrive`, `PlaceNames`, `Basemap` — `trip/currentdrive.{hh,cpp}`, `map/placenames.{hh,cpp}`, `map/basemapstatus.{hh,cpp}`
 

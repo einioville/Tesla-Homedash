@@ -203,7 +203,9 @@ RoadFollower::Pose RoadFollower::advance(double nowS, QPointF mapAt, double mapH
             const double correction = std::clamp(beyond / kCorrectionS, -kMaxCorrection, kMaxCorrection);
             if (speed > 0)
                 m_offset = std::clamp(m_offset + gap / (kOffsetS * kOffsetS) * h, -kMaxOffset, kMaxOffset);
-            const double wanted = std::max(0.0, speed + m_offset + correction);
+            // The offset corrects the speedometer, so a car reporting no speed runs on the
+            // correction alone: with the offset, a stopped car would creep on and never rest.
+            const double wanted = std::max(0.0, (speed > 0 ? speed + m_offset : 0.0) + correction);
             m_pace += (wanted - m_pace) * (1.0 - std::exp(-h / kPaceEaseS));
             if (wanted < 0.05 && m_pace < 0.05)
                 m_pace = 0.0;

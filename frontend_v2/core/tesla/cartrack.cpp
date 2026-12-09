@@ -33,6 +33,10 @@ constexpr double kArrivedMetres = 0.05;
 constexpr int kKeptHeadings = 16;
 // Speeds are kept while they are this recent, and the newest older one.
 constexpr double kKeptSpeedsMs = 10000.0;
+// Neither a fix nor a speed for this long and the feed has stopped: a moving car's position
+// changes, so fixes come every second or two, and a crawl's speed changes. The speed last heard
+// is then no longer the car's.
+constexpr int kFeedLostMs = 5000;
 
 double metres(double lat1, double lon1, double lat2, double lon2) {
     constexpr double kMetresPerDegree = 111320.0;
@@ -56,6 +60,18 @@ double turn(double from, double to) {
 
 CarTrack::CarTrack(QObject *parent) : QObject(parent) {
     m_clock.start();
+    m_silence.setSingleShot(true);
+    m_silence.setInterval(kFeedLostMs);
+    connect(&m_silence, &QTimer::timeout, this, &CarTrack::freshChanged);
+}
+
+void CarTrack::heard(double nowMs) {
+    m_heardAt = nowMs;
+    const bool was = m_silence.isActive();
+    m_silence.start();
+    if (!was) {
+        emit freshChanged();
+    }
 }
 
 void CarTrack::addFix(double latitude, double longitude, qint64 carMs, double nowMs) {
@@ -73,6 +89,7 @@ void CarTrack::addFix(double latitude, double longitude, qint64 carMs, double no
         m_path.append({carMs, latitude, longitude,
                        last.distance + metres(last.latitude, last.longitude, latitude, longitude)});
     }
+    heard(nowMs);
     updateReached();
     emit fixAdded(latitude, longitude, carMs);
     emit changed();
@@ -89,9 +106,13 @@ void CarTrack::addHeading(double degrees, qint64 carMs) {
     emit changed();
 }
 
-void CarTrack::setSpeed(double kmh, double nowMs) {
+void CarTrack::setSpeed(double kmh, qint64 carMs, double nowMs) {
     advance(nowMs);
     m_speeds.append({nowMs, std::max(0.0, kmh / 3.6)});
+    if (carMs > m_speedCarMs) {
+        m_speedCarMs = carMs;
+        heard(nowMs);
+    }
     while (m_speeds.size() >= 2 && m_speeds.at(1).atMs < nowMs - kKeptSpeedsMs) {
         m_speeds.removeFirst();
     }
@@ -201,6 +222,9 @@ double CarTrack::headingAt(double carMs) const {
 }
 
 double CarTrack::reportedSpeed(double nowMs) const {
+    if (m_heardAt < 0.0 || nowMs - m_heardAt > kFeedLostMs) {
+        return 0.0;
+    }
     return speedAt(nowMs - kLagS * 1000.0);
 }
 

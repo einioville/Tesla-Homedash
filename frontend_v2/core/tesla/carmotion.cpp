@@ -16,12 +16,15 @@ void CarMotion::setSource(QObject *source) {
     }
     if (CarTrack *old = track()) {
         disconnect(old, &CarTrack::changed, this, &CarMotion::onTrackChanged);
+        disconnect(old, &CarTrack::freshChanged, this, &CarMotion::freshChanged);
     }
     m_source = tesla;
     if (CarTrack *now = track()) {
         connect(now, &CarTrack::changed, this, &CarMotion::onTrackChanged);
+        connect(now, &CarTrack::freshChanged, this, &CarMotion::freshChanged);
     }
     emit sourceChanged();
+    emit freshChanged();
     onTrackChanged();
 }
 
@@ -36,6 +39,11 @@ void CarMotion::setLive(bool live) {
     } else {
         m_ticker->stop();
     }
+}
+
+bool CarMotion::fresh() const {
+    const CarTrack *carTrack = track();
+    return carTrack && carTrack->fresh();
 }
 
 CarTrack *CarMotion::track() const {

@@ -25,7 +25,7 @@ TeslaData::TeslaData(ServerClient *server, QObject *parent)
     connect(this, &TeslaDataGen::gpsHeadingChanged, this,
             [this]() { m_track.addHeading(gpsHeading(), m_packetTime); });
     connect(this, &TeslaDataGen::vehicleSpeedChanged, this,
-            [this]() { m_track.setSpeed(vehicleSpeed(), m_track.now()); });
+            [this]() { m_track.setSpeed(vehicleSpeed(), m_packetTime, m_track.now()); });
 }
 
 void TeslaData::trackSleep() {

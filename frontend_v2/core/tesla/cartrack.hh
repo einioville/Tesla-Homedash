@@ -4,6 +4,7 @@
 #include <QElapsedTimer>
 #include <QList>
 #include <QObject>
+#include <QTimer>
 
 /**
  * CarTrack — where the maps draw the car: moved along the path of its fixes kLagS behind the
@@ -60,15 +61,21 @@ public:
     // reconnect's snapshot) and is dropped.
     void addFix(double latitude, double longitude, qint64 carMs, double nowMs);
     void addHeading(double degrees, qint64 carMs);
-    void setSpeed(double kmh, double nowMs);
+    // `carMs` is when the car sent it (epoch ms): one no newer than the last speed's is a
+    // reconnect's snapshot repeating it, kept but no sign that the feed still comes.
+    void setSpeed(double kmh, qint64 carMs, double nowMs);
     // Moves the car on to `nowMs` and answers where it is.
     State advance(double nowMs);
     // Whether advance() would still move the car: it has not reached the newest fix.
     bool moving() const;
     // The car time of the newest fix the car has reached; 0 before any.
     qint64 reachedMs() const { return m_reachedMs; }
-    // The speed the car shown at `nowMs` runs at, metres a second: the one reported kLagS before.
+    // The speed the car shown at `nowMs` runs at, metres a second: the one reported kLagS before,
+    // or 0 once neither a fix nor a speed has come for kFeedLostMs: the speed last heard from a
+    // feed that stopped would drive RoadFollower on past the newest fix.
     double reportedSpeed(double nowMs) const;
+    // Whether a fix or a speed has come within kFeedLostMs: the speed heard is still the car's.
+    bool fresh() const { return m_silence.isActive(); }
 
 signals:
     // A fix joined the path.
@@ -76,6 +83,7 @@ signals:
     // Anything arrived: a fix, a heading or a speed.
     void changed();
     void reachedChanged();
+    void freshChanged();
 
 private:
     struct Point {
@@ -96,6 +104,8 @@ private:
         double speed;
     };
 
+    // A fix or a speed has come at `nowMs`.
+    void heard(double nowMs);
     void step(double seconds, double atMs);
     void updateReached();
     double headingAt(double carMs) const;
@@ -112,6 +122,11 @@ private:
     // The speed shown, metres a second.
     double m_speed = 0.0;
     double m_advancedAt = 0.0;
+    // When a fix or a speed last came, on now()'s clock; -1 before any. m_silence runs out
+    // kFeedLostMs after it.
+    double m_heardAt = -1.0;
+    QTimer m_silence;
+    qint64 m_speedCarMs = 0;
     qint64 m_reachedMs = 0;
 };
 

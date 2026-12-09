@@ -27,6 +27,8 @@ class CarMotion : public QObject {
     Q_PROPERTY(double longitude READ longitude NOTIFY positionChanged)
     // Degrees clockwise from north, [0, 360).
     Q_PROPERTY(double heading READ heading NOTIFY headingChanged)
+    // Whether the car's position or speed has come within the last few seconds (CarTrack::fresh).
+    Q_PROPERTY(bool fresh READ fresh NOTIFY freshChanged)
 
 public:
     explicit CarMotion(QObject *parent = nullptr);
@@ -39,6 +41,7 @@ public:
     double latitude() const { return m_state.latitude; }
     double longitude() const { return m_state.longitude; }
     double heading() const { return m_state.heading; }
+    bool fresh() const;
     // The track this shows, or nullptr without a source.
     CarTrack *track() const;
 
@@ -48,6 +51,7 @@ signals:
     void validChanged();
     void positionChanged();
     void headingChanged();
+    void freshChanged();
 
 private:
     void onTrackChanged();
