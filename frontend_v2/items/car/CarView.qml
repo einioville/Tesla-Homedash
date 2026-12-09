@@ -21,17 +21,35 @@ Item {
     readonly property real minPitch: 2
     readonly property real maxPitch: 40
     property real pitch: homePitch
+    // How many times nearer than its rest distance the camera stands: above 1 zoomed in, below
+    // it out. Camera and pivot come in together, so the picture grows about the car — driving,
+    // the car keeps its place on the card — and the roads' fades and the weather's box keep
+    // theirs on screen.
+    property real zoom: 1
 
     // 0 parked, 1 driving: the camera pulled back and aimed down the road ahead, the floor's
     // pool and reflection gone and the road in their place. The pose that goes with it —
     // yaw at driveYaw, pitch at drivePitch — is the caller's to set, as CarCard animates both.
     property real drive: 0
     // Where the car is, which puts it on the map's roads; until they are there, the plain road
-    // runs back past it at roadSpeed, metres a second, negative while reversing.
+    // runs back past it at roadSpeed, metres a second, negative while reversing. In R the car is
+    // where the maps show it, not driven along a road (RoadGeometry.reversing): the gear's, as
+    // roadSpeed drops to 0 when the telemetry stops.
     property CarMotion motion
     property real roadSpeed: 0
-    // Whether the plain road may move; still, it renders nothing.
-    property bool roadLive: false
+    property bool reversing: false
+    // Whether the plain road and the weather may move; still, they render nothing.
+    property bool live: false
+    // The weather round the car (CarWeather.qml): what falls, the wind, the floor wet or under
+    // snow, fog and lightning.
+    required property CarWeather weather
+
+    // The weather's floor and air as shown, 0–1, eased with what falls (`Fade`, below): the floor
+    // wet, under snow, and the fog.
+    readonly property real wet: wetFade.shown
+    readonly property real snowCover: snowCoverFade.shown
+    readonly property real fog: fogFade.shown
+    readonly property color hazeColor: "#8a939b"
 
     // Where the car is and how it is turned in the camera's frame, which trails it on the map's
     // roads; nothing while parked or on the plain road, which is drawn in the car's own frame.
@@ -62,8 +80,10 @@ Item {
     readonly property real floorY: -framing.size.y * framing.scale / 2
 
     // The point the camera turns about, on the axis away from it: the car's centre parked,
-    // driveAhead in front of it driving.
-    readonly property real pivotZ: -driveAhead * drive
+    // driveAhead in front of it driving; and the camera's distance from it, in the turntable's
+    // fitted distances. Both scaled by the zoom.
+    readonly property real pivotZ: -driveAhead * drive / zoom
+    readonly property real distanceScale: (1 + (driveZoom - 1) * drive) / zoom
 
     // Where a point at height `y` under the car's centre is on screen, as a fraction of the
     // height down from the top, for the camera `distance` from its pivot looking down
@@ -239,7 +259,7 @@ Item {
     }
 
     FrameAnimation {
-        running: root.roadLive && root.drive > 0 && mapRoad.shown < 1
+        running: root.live && root.ready && root.drive > 0 && mapRoad.shown < 1
                  && (root.roadSpeed !== 0 || road.speed !== 0)
         onTriggered: {
             road.speed += (root.roadSpeed - road.speed) * (1 - Math.exp(-frameTime / 0.8))
@@ -287,6 +307,40 @@ Item {
                                 focalX: 128; focalY: 128
                                 GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) }
                                 GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0.6) }
+                                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
+                            }
+                            PathRectangle { width: 256; height: 256 }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Snow lying round the car while the station reports some: a soft white disc over the
+        // pool, under the shadow. Gone while driving, as the pool is; facing up, it stays out of
+        // the reflection, which snow all but takes away (`mirror`).
+        Model {
+            visible: framing.measured && root.drive < 1 && opacity > 0
+            source: "#Rectangle"
+            y: root.floorY + 0.0015
+            eulerRotation.x: -90
+            scale: Qt.vector3d(framing.carLength * 2.6 / 100, framing.carLength * 2.6 / 100, 1)
+            opacity: 0.8 * root.snowCover * (1 - root.drive)
+            materials: PrincipledMaterial {
+                lighting: PrincipledMaterial.NoLighting
+                alphaMode: PrincipledMaterial.Blend
+                baseColor: "#e8edf2"
+                baseColorMap: Texture {
+                    sourceItem: Shape {
+                        width: 256
+                        height: 256
+                        ShapePath {
+                            strokeWidth: -1
+                            fillGradient: RadialGradient {
+                                centerX: 128; centerY: 128; centerRadius: 128
+                                focalX: 128; focalY: 128
+                                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) }
+                                GradientStop { position: 0.6; color: Qt.rgba(1, 1, 1, 0.85) }
                                 GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
                             }
                             PathRectangle { width: 256; height: 256 }
@@ -362,12 +416,15 @@ Item {
             }
 
             // The plain road, in the car's frame, while the map has no roads where the car is:
-            // 160 m of it from 20 m behind, in metres since the car is 4.7 units long. A hair
-            // below the shadow, so it is drawn under it; facing up, it stays out of the
-            // reflection, which is gone by then anyway.
+            // in metres, since the car is 4.7 units long. Only where its lines can show, so
+            // the shader runs on few pixels that draw nothing: across them with a metre to
+            // spare, and from 20 m behind to 60 m ahead, past road.frag's fades at the
+            // farthest zoom. A hair below the shadow, so it is drawn under it; facing up, it
+            // stays out of the reflection, which is gone by then anyway.
             Model {
                 visible: framing.measured && root.drive > 0 && mapRoad.shown < 1
                 source: "#Rectangle"
+                x: roadMaterial.planeAcross
                 y: root.floorY + 0.002
                 z: roadMaterial.planeAhead
                 eulerRotation.x: -90
@@ -377,9 +434,10 @@ Item {
 
                     property real travelled: road.travelled
                     property real fade: root.drive * (1 - mapRoad.shown)
-                    property real reachScale: root.driveZoom / root.fadeZoom
-                    property vector2d planeSize: Qt.vector2d(40, 160)
-                    property real planeAhead: 60
+                    property real reachScale: root.driveZoom / root.zoom / root.fadeZoom
+                    property vector2d planeSize: Qt.vector2d(9.5, 80)
+                    property real planeAcross: 1.75
+                    property real planeAhead: 20
 
                     shadingMode: CustomMaterial.Unshaded
                     sourceBlend: CustomMaterial.One
@@ -399,6 +457,7 @@ Item {
                 // 0–1, crossing over from the plain road once the map has the car's roads.
                 property real shown: mapRoads.mapped ? 1 : 0
                 Behavior on shown {
+                    enabled: root.live
                     NumberAnimation { duration: 600 }
                 }
 
@@ -409,15 +468,17 @@ Item {
                     id: mapRoads
                     network: Roads
                     motion: root.motion
-                    active: root.drive > 0
-                    reversing: root.roadSpeed < 0
+                    // Not while the card is not live: the mesh would be built and placed for
+                    // no one, on a worker every 120 m of the drive.
+                    active: root.live && root.ready && root.drive > 0
+                    reversing: root.reversing
                 }
                 materials: CustomMaterial {
                     property vector2d viewAt: mapRoads.viewAt
                     property real viewHeading: mapRoads.viewHeading
                     property real inTunnel: mapRoads.inTunnel ? 1 : 0
                     property real fade: root.drive * mapRoad.shown
-                    property real reachScale: root.driveZoom / root.fadeZoom
+                    property real reachScale: root.driveZoom / root.zoom / root.fadeZoom
 
                     shadingMode: CustomMaterial.Unshaded
                     sourceBlend: CustomMaterial.One
@@ -430,11 +491,195 @@ Item {
         }
     }
 
+    // Lightning: now and then while a thunderstorm is reported, a flash and a fainter second
+    // one, lighting the card behind the car from above and the car itself (the studio's
+    // exposure, both views). A moment's animation; between flashes nothing moves.
+    property real flash: 0
+
+    Timer {
+        interval: 6000
+        repeat: true
+        running: root.live && root.ready && root.weather.thunder
+        onTriggered: {
+            flashing.restart()
+            interval = 4000 + Math.random() * 14000
+        }
+    }
+
+    SequentialAnimation {
+        id: flashing
+        NumberAnimation { target: root; property: "flash"; to: 1; duration: 40 }
+        NumberAnimation { target: root; property: "flash"; to: 0.15; duration: 110 }
+        NumberAnimation { target: root; property: "flash"; to: 0.7; duration: 50 }
+        NumberAnimation { target: root; property: "flash"; to: 0; duration: 600; easing.type: Easing.OutQuad }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        radius: Theme.cardRadius
+        visible: root.flash > 0
+        opacity: root.flash * 0.5
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "#e4eaff" }
+            GradientStop { position: 0.85; color: "transparent" }
+        }
+    }
+
+    // The weather round the car (WeatherEffects.qml) in two views of its own, seen by the car's
+    // camera: what the car may hide under the car's views, the rest over them (side 0 and 1,
+    // resources/car/weather.vert). In the car's views it would share their scene, and every view
+    // that imports a scene is redrawn whenever anything in either changes: every step would draw
+    // the car and its reflection again, and the reflection's layer, a frame late, a second frame.
+    component WeatherView: View3D {
+        id: weatherView
+
+        property int side
+
+        anchors.fill: parent
+        visible: framing.measured && root.weatherShown
+        camera: weatherCamera
+        environment: SceneEnvironment { backgroundMode: SceneEnvironment.Transparent }
+
+        Node {
+            z: root.pivotZ
+            eulerRotation.x: -root.pitch
+
+            // `view.camera`, not the `camera` id, which here is the View3D's own property.
+            PerspectiveCamera {
+                id: weatherCamera
+                fieldOfView: view.camera.fieldOfView
+                clipNear: view.camera.clipNear
+                clipFar: view.camera.clipFar
+                z: view.camera.z
+            }
+        }
+
+        Node {
+            eulerRotation.y: root.yaw + root.frontQuarter
+
+            Node {
+                position: Qt.vector3d(root.carOffset.x, 0, root.carOffset.y)
+                eulerRotation.y: -root.carTurn
+
+                WeatherEffects {
+                    side: weatherView.side
+                    weather: root.weather
+                    clock: root.weatherClock
+                    floorY: root.floorY
+                    carBox: Qt.vector3d(framing.size.x * framing.scale / 2, framing.size.y * framing.scale * 0.8,
+                                        framing.size.z * framing.scale / 2)
+                    // Never under the parked box, which has to hold the car.
+                    reach: Math.max(1, root.distanceScale)
+                    carSpeed: root.drive > 0 ? root.roadSpeed : 0
+                    rain: rainFade.shown
+                    ripples: ripplesFade.shown
+                    snow: snowFade.shown
+                    air: airFade.shown
+                }
+            }
+        }
+    }
+
+    // How much of each kind of weather is wanted, 0–1. Parked, two fifths of the streaks fill
+    // the box round the car: the card looks through a few metres of rain in front of the car and
+    // fifteen behind it, so in front fewer read as no rain at all. Driving, the box is reach²
+    // times as large and all of them show, thinner on the ground but larger, as is the box; the
+    // floor's ripples and the streaks of air are not shown, the road already moving.
+    readonly property bool weatherDriving: drive > 0.5
+    readonly property real rainWanted: weather.rain * (weatherDriving ? 1 : 0.4)
+    readonly property real ripplesWanted: weatherDriving ? 0 : weather.rain * 0.3
+    readonly property real snowWanted: weather.snow * (weatherDriving ? 1 : 0.25)
+    readonly property real airWanted: weather.airStreaks && !weatherDriving ? Math.min(1, (weather.wind - 3) / 8) : 0
+
+    // A weather value as shown, 0–1: from where it was toward `wanted`, linearly over
+    // Theme.carWeatherFadeDuration on the weather's own steps (step()) while `easing`, so a fade
+    // costs no frames of its own and what stops falling fades out still moving; set at once while
+    // not, as an animation would redraw the whole window at every frame.
+    component Fade: QtObject {
+        property real wanted
+        property bool easing
+        property real shown
+        property real from
+        property real progress: 1
+        readonly property bool settled: progress >= 1
+
+        function step(fraction) {
+            if (settled)
+                return
+            progress = Math.min(1, progress + fraction)
+            shown = from + (wanted - from) * progress
+        }
+        function set() {
+            progress = 1
+            shown = wanted
+        }
+        onWantedChanged: {
+            if (easing) {
+                from = shown
+                progress = 0
+            } else {
+                set()
+            }
+        }
+        onEasingChanged: if (!easing) set()
+        Component.onCompleted: set()
+    }
+
+    readonly property bool weatherEasing: live && ready
+    Fade { id: rainFade; wanted: root.rainWanted; easing: root.weatherEasing }
+    Fade { id: ripplesFade; wanted: root.ripplesWanted; easing: root.weatherEasing }
+    Fade { id: snowFade; wanted: root.snowWanted; easing: root.weatherEasing }
+    Fade { id: airFade; wanted: root.airWanted; easing: root.weatherEasing }
+    Fade { id: wetFade; wanted: root.weather.wet; easing: root.weatherEasing }
+    Fade { id: snowCoverFade; wanted: root.weather.snowCover; easing: root.weatherEasing }
+    Fade { id: fogFade; wanted: root.weather.fog; easing: root.weatherEasing }
+    readonly property var fades: [rainFade, ripplesFade, snowFade, airFade, wetFade, snowCoverFade, fogFade]
+    readonly property bool fadesSettled: fades.every(fade => fade.settled)
+    // The weather's views show while any of what falls or blows does.
+    readonly property bool weatherShown: rainFade.shown > 0 || ripplesFade.shown > 0 || snowFade.shown > 0
+                                         || airFade.shown > 0
+
+    // Off screen nothing moves: a flash under way ends (the fades are set by `easing`).
+    onLiveChanged: {
+        if (live)
+            return
+        flashing.stop()
+        flash = 0
+    }
+
+    // Seconds, stepped every Theme.carWeatherStepMs while the weather shows or fades and the car
+    // is live, rather than run by an animation, which would redraw the whole window at every
+    // vsync for as long as it rains (frontend_v2/CLAUDE.md, *Motion that keeps running*).
+    // Wrapped every two hours so the shader's sines keep their precision; the jump only places
+    // each particle somewhere new.
+    property real weatherClock: 0
+
+    Timer {
+        property double last: 0
+
+        interval: Theme.carWeatherStepMs
+        repeat: true
+        running: root.weatherEasing && (root.weatherShown || !root.fadesSettled)
+        onRunningChanged: last = Date.now()
+        onTriggered: {
+            const now = Date.now()
+            // A stall (a view switch, a slow frame) is not caught up all at once, and the clock
+            // set back is no step at all.
+            const ms = Math.max(0, Math.min(100, now - last))
+            root.weatherClock = (root.weatherClock + ms / 1000) % 7200
+            for (const fade of root.fades)
+                fade.step(ms / Theme.carWeatherFadeDuration)
+            last = now
+        }
+    }
+
+    WeatherView { side: 0 }
+
     // The car's reflection in a glossy floor, as in Tesla's own view: the same scene seen by
     // a camera mirrored below the floor, which turned upside down (carreflection.frag) is the
     // reflection the real camera would see, faded out below the wheels. It shares the car's
     // meshes and materials, so it costs a second draw of the car, at the view's full size and
-    // with its 4× MSAA: at half the size and without, the reflected wheels and sills came out
+    // with its MSAA: at half the size and without, the reflected wheels and sills came out
     // jagged and dotted. Like the car, it draws only while the car moves. Gone once driving:
     // a road is no mirror.
     View3D {
@@ -448,8 +693,9 @@ Item {
         layer.smooth: true
         layer.effect: ShaderEffect {
             property real floorLine: root.screenFraction(root.floorY, root.pitch, camera.z, -root.pivotZ)
-            property real reach: 0.3
-            property real strength: 0.55 * (1 - root.drive)
+            // Wet, the floor mirrors more and farther, as wet asphalt; under snow, hardly.
+            property real reach: 0.3 + 0.3 * root.wet
+            property real strength: (0.55 + 0.3 * root.wet) * (1 - 0.85 * root.snowCover) * (1 - root.drive)
             fragmentShader: "qrc:/resources/shaders/carreflection.frag.qsb"
         }
         environment: SceneEnvironment {
@@ -460,6 +706,7 @@ Item {
             lightProbe: studio
             probeExposure: view.environment.probeExposure
             probeOrientation: view.environment.probeOrientation
+            fog: view.environment.fog
         }
 
         Node {
@@ -495,7 +742,16 @@ Item {
             antialiasingQuality: SceneEnvironment.Medium
             tonemapMode: SceneEnvironment.TonemapModeFilmic
             lightProbe: studio
-            probeExposure: 2.4
+            probeExposure: 2.4 * (1 + 2.5 * root.flash)
+            // The car's far side fades into the fog, which `haze` carries on past the car.
+            fog: Fog {
+                enabled: root.fog > 0
+                color: root.hazeColor
+                density: 0.75 * root.fog
+                depthEnabled: true
+                depthNear: camera.z - 2
+                depthFar: camera.z + 6
+            }
             // The studio turns with the car, so its lights keep their place on the body: the
             // light overhead stays along the roof from every side.
             probeOrientation: Qt.vector3d(0, root.yaw + root.frontQuarter, 0)
@@ -509,6 +765,13 @@ Item {
                 id: camera
                 // A long lens, as cars are photographed: the near end swells less.
                 fieldOfView: 28
+                // A car imported with levels of detail (scripts/import-car-model.sh) is drawn
+                // in as much detail as its size on the card needs while driving, from 3.4 times
+                // as far: a fortieth of its triangles zoomed out. Parked, in full: the
+                // automatic choice there opens holes in the glass and dents the bonnet. The
+                // reflection, faded and seen from below, takes the automatic choice (the
+                // mirror camera's default bias): a seventh of the triangles, alike to the eye.
+                levelOfDetailBias: root.drive
                 clipNear: 0.5
                 // Past the far end of the road.
                 clipFar: 300
@@ -516,7 +779,7 @@ Item {
                 // height plus the footprint tilted into view fits down at maxPitch. One
                 // distance for every pitch: fitted to the pitch of the moment, the car
                 // shrank as it was tilted toward its roof. Driving, driveZoom times that.
-                z: (1 + (root.driveZoom - 1) * root.drive) * fitted
+                z: root.distanceScale * fitted
 
                 readonly property real fitted: {
                     const s = framing.scale
@@ -528,6 +791,28 @@ Item {
                     return Math.max(reach / Math.tan(hHalf), tall / Math.tan(vHalf)) * 1.04
                 }
             }
+        }
+    }
+
+    WeatherView { side: 1 }
+
+    // Fog round the car: a haze over the card's edges, clear where the car stands, which the
+    // car's own fog (`view`'s Fog) carries into its far side.
+    Shape {
+        anchors.fill: parent
+        visible: root.fog > 0
+        opacity: root.fog
+        ShapePath {
+            strokeWidth: -1
+            fillGradient: RadialGradient {
+                centerX: root.width / 2; centerY: root.height * 0.55
+                focalX: centerX; focalY: centerY
+                centerRadius: root.width * 0.55
+                GradientStop { position: 0.0; color: Qt.alpha(root.hazeColor, 0.12) }
+                GradientStop { position: 0.45; color: Qt.alpha(root.hazeColor, 0.18) }
+                GradientStop { position: 1.0; color: Qt.alpha(root.hazeColor, 0.6) }
+            }
+            PathRectangle { width: root.width; height: root.height; radius: Theme.cardRadius - 1 }
         }
     }
 }

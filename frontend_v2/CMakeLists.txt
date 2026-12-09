@@ -10,7 +10,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # meta-object symbols. CMP0100 (CMake 3.18+) opts .hh/.h++ into AUTOMOC.
 cmake_policy(SET CMP0100 NEW)
 
-find_package(Qt6 REQUIRED COMPONENTS Quick Quick3D Network Concurrent Svg Location Positioning QuickControls2 Core5Compat Graphs LabsFolderListModel VirtualKeyboard ShaderTools)
+find_package(Qt6 REQUIRED COMPONENTS Quick Quick3D Quick3DHelpers Network Concurrent Svg Location Positioning QuickControls2 Core5Compat Graphs LabsFolderListModel VirtualKeyboard ShaderTools)
 
 # 6.12: the kit every view is checked on, and the QML live preview's minimum (FRONTEND_V2_QML_PREVIEW).
 qt_standard_project_setup(REQUIRES 6.12)
@@ -244,6 +244,8 @@ qt_add_qml_module(appfrontend_v2
         items/car/BatteryBar.qml
         items/car/CarCard.qml
         items/car/CarView.qml
+        items/car/CarWeather.qml
+        items/car/WeatherEffects.qml
         items/tesla/Stat.qml
         items/tesla/TemperatureCard.qml
         items/tesla/ClimateStarter.qml
@@ -333,7 +335,7 @@ set_source_files_properties(core/appupdate.cpp PROPERTIES
     COMPILE_DEFINITIONS "FRONTEND_V2_BUILD_COMMIT=\"${FRONTEND_V2_BUILD_COMMIT}\"")
 
 target_link_libraries(appfrontend_v2
-    PRIVATE Qt6::Quick Qt6::Quick3D Qt6::Network Qt6::Concurrent Qt6::Svg Qt6::Location Qt6::Positioning
+    PRIVATE Qt6::Quick Qt6::Quick3D Qt6::Quick3DHelpers Qt6::Network Qt6::Concurrent Qt6::Svg Qt6::Location Qt6::Positioning
             Qt6::QuickControls2 Qt6::Core5Compat Qt6::Graphs Qt6::LabsFolderListModel
             Qt6::VirtualKeyboard
 )
@@ -426,6 +428,8 @@ qt_add_resources(appfrontend_v2 "app_resources"
         resources/car/paint.frag
         resources/car/glass.vert
         resources/car/glass.frag
+        resources/car/weather.vert
+        resources/car/weather.frag
         config/map-providers/satellite
 )
 

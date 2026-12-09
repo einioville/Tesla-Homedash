@@ -111,7 +111,7 @@ Item {
     Timer {
         interval: Theme.carChargeStepMs
         repeat: true
-        running: bar.charging && bar.active
+        running: bar.charging && bar.active && bar.limitX > bar.fillWidth
         onTriggered: bar.phase = (bar.phase + 0.5) % bar.chevronPitch
     }
 }

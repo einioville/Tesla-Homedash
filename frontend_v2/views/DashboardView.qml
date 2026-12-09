@@ -133,7 +133,9 @@ Rectangle {
         CarCard {
             x: view.cellX(8); y: view.cellY(0)
             width: view.spanW(8); height: view.spanH(6)
-            isCurrent: view.isCurrent
+            // Not while the screensaver hides the views or the panel is off: current all the
+            // same, the card would step its weather and chevrons for hours, a charge all night.
+            isCurrent: view.isCurrent && view.visible && !Display.off
         }
 
         MediaPlayerCard {

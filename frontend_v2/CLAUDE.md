@@ -15,7 +15,7 @@ core/           # C++: ServerClient, protocol.hh, Logger, AppConfig, dotenv, the
   tesla/ media/ weather/ charging/ trip/ map/ notification/   # per-domain data models
 items/          # QML components by domain (car charging history luna media settings tesla trip util weather)
 views/          # one screen per view: Dashboard Map Weather Media History Trips Charging Settings
-resources/      # fonts, icons, styles, Luna, car (the 3D car's studio light, paint, glass and road materials), shaders (ShaderEffect .frag, LightningLayer's material; qt_add_shaders)
+resources/      # fonts, icons, styles, Luna, car (the 3D car's studio light, paint, glass, road and weather materials), shaders (ShaderEffect .frag, LightningLayer's material; qt_add_shaders)
 ```
 
 ## Icons
@@ -331,9 +331,13 @@ scrolls, once every `marqueeRestDuration` while the music plays. A radar loop's 
 a step, none between. The car on a map (`CarMotion`, `core/CLAUDE.md`) steps on an animation while
 it moves, so a drive renders every frame on the view whose map is current; it stops once the car
 has reached its newest fix, so a parked car keeps no frames coming. The 3D car on the dashboard
-(`items/car/`) renders while a finger turns it, a flick spins it or it turns back to the front, and
+(`items/car/`) renders while a finger turns or zooms it, a flick spins it or it turns back to the front, and
 every frame while it drives with the dashboard current, and not while it stands; its battery bar's chevrons step 20 times a second while the car charges and the
-dashboard is current.
+dashboard is current, and the weather round it 30 times a second while rain, snow or a wind of
+4 m/s or more is reported near the home and the dashboard is current. Under the screensaver and
+with the panel off, the card counts as not current (`items/car/CLAUDE.md`, *What it costs the
+Pi*): a hidden view's `View3D` asks for a frame at each step all the same — 30 a second in rain
+with the view host hidden, measured.
 
 **A Timer's step inside an item hidden as an effect's source** (`visible: false` with
 `layer.enabled`, as `RoundedImage` hides its picture) **schedules no frame**: it shows only when

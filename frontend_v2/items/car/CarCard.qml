@@ -3,11 +3,15 @@ import frontend_v2
 import "../../app/Format.js" as Format
 
 // The car in 3D on the dashboard, turned under the finger as in the car's own screen:
-// a sideways drag turns it, an upward or downward one looks at it from higher or lower,
-// and a flick spins it on. A double tap, or `Theme.carIdleReturnMs` untouched, turns it
-// back to the front three-quarter view. In D or R the camera swings behind it over
+// a sideways drag turns it, an upward or downward one looks at it from higher or lower
+// (a drag does the one it starts out as, both from a diagonal start or once it heads
+// clearly the other way), and a
+// sideways flick spins it on. Two fingers pinch the camera nearer or farther, as does the
+// wheel. A double tap, or `Theme.carIdleReturnMs` untouched, turns it back to the front
+// three-quarter view and the zoom back. In D or R the camera swings behind it over
 // `Theme.carDriveDuration` and the roads round it pass under it, as in the car's driving
-// view; turned by hand then, it comes back to behind the car the same ways. The model is not in git (CLAUDE.md beside this
+// view; turned or zoomed by hand then, it comes back to behind the car the same ways, after
+// `Theme.carDriveIdleReturnMs`. The model is not in git (CLAUDE.md beside this
 // file); without one the card says where it goes.
 //
 // Round the car, as in the car: the speed top left, the lock top right, the battery
@@ -22,18 +26,36 @@ Card {
 
     // Degrees the car turns per pixel dragged.
     readonly property real degPerPx: 0.45
+    // A drag that starts within this many degrees of sideways only turns the car, one within
+    // it of upright only tilts it, and one in between does both, as a scroll view's
+    // directional lock: a finger swiping sideways rises or falls a little, which would tilt
+    // the car all through the turn. A drag that later heads within that angle of the other way
+    // moves both from there on, so one drag can turn the car and then tilt it: its way is that of
+    // its last `axisFreePx` or so, each pixel weighing less the farther back it lies, so a turn
+    // of the finger shows after about that much movement and a swipe's slow drift never does.
+    readonly property real axisLockDeg: 30
+    readonly property real axisFreePx: 24
 
     readonly property bool driving: Tesla.gear === "ShiftStateD" || Tesla.gear === "ShiftStateR"
+
+    // How near the pinch and the wheel may bring the camera, as `car.zoom`: at the nearest it
+    // stays clear of the car at every turn and tilt. Parked never farther than the rest view,
+    // which already holds the whole car; driving farther out, to see more of the roads.
+    readonly property real maxZoom: 2.5
+    readonly property real minZoom: driving ? 0.6 : 1
+    function zoomTo(zoom) { car.zoom = Math.max(minZoom, Math.min(maxZoom, zoom)) }
 
     // Where the car rests when no one turns it: the front three-quarter view, or from behind
     // while driving. Functions, not bindings: onDrivingChanged runs before a binding on
     // `driving` has caught up, and a stale rest pose left the car facing forward on the road.
     function restYaw() { return driving ? car.driveYaw : 0 }
     function restPitch() { return driving ? car.drivePitch : car.homePitch }
-    function atRest() { return car.pitch === restPitch() && (car.yaw - restYaw()) % 360 === 0 }
+    function atRest() {
+        return car.pitch === restPitch() && (car.yaw - restYaw()) % 360 === 0 && car.zoom === 1
+    }
 
-    // To `yaw`, `pitch` and `drive` the short way round, over `duration`. Off screen it
-    // jumps, since a running animation redraws the whole window every frame.
+    // To `yaw`, `pitch` and `drive` the short way round and the zoom back, over `duration`.
+    // Off screen it jumps, since a running animation redraws the whole window every frame.
     function settle(yaw, pitch, drive, duration) {
         spin.stop()
         idleReturn.stop()
@@ -44,6 +66,7 @@ Card {
             car.yaw = yaw
             car.pitch = pitch
             car.drive = drive
+            car.zoom = 1
             return
         }
         settleYaw.to = yaw
@@ -58,7 +81,10 @@ Card {
     }
 
     // Back to where the car rests: the front three-quarter view, or behind it while driving.
+    // Already there, nothing is started: a running animation redraws the whole window.
     function goHome() {
+        if (atRest() && car.drive === (driving ? 1 : 0) && !driveSwing.running && !spin.running)
+            return
         const shifting = (car.drive > 0) !== driving || driveSwing.running
         settle(restYaw(), restPitch(), driving ? 1 : 0, shifting ? Theme.carDriveDuration : Theme.carHomeDuration)
     }
@@ -218,8 +244,12 @@ Card {
         anchors.margins: 1
         source: CarModel.source
         motion: carMotion
-        roadSpeed: (Tesla.gear === "ShiftStateR" ? -1 : 1) * Tesla.vehicleSpeed / 3.6
-        roadLive: card.isCurrent
+        reversing: Tesla.gear === "ShiftStateR"
+        // None once the car's telemetry stops coming: the last speed heard would run the road on
+        // for good.
+        roadSpeed: carMotion.fresh ? (car.reversing ? -1 : 1) * Tesla.vehicleSpeed / 3.6 : 0
+        live: card.isCurrent
+        weather: CarWeather {}
     }
 
     Text {
@@ -262,6 +292,10 @@ Card {
             target: car; property: "pitch"
             duration: settling.duration; easing.type: Easing.InOutCubic
         }
+        NumberAnimation {
+            target: car; property: "zoom"; to: 1
+            duration: settling.duration; easing.type: Easing.InOutCubic
+        }
     }
 
     // The camera's swing out to the road and back, apart from the turn: a finger that takes
@@ -275,7 +309,7 @@ Card {
 
     Timer {
         id: idleReturn
-        interval: Theme.carIdleReturnMs
+        interval: card.driving ? Theme.carDriveIdleReturnMs : Theme.carIdleReturnMs
         onTriggered: if (!card.atRest()) card.goHome()
     }
 
@@ -288,6 +322,12 @@ Card {
 
         property real startYaw
         property real startPitch
+        // Which of the two this drag moves, from the way it started (`card.axisLockDeg`); and
+        // the way it is heading of late (`card.axisFreePx`), from its last point.
+        property bool turns
+        property bool tilts
+        property vector2d heading
+        property point last
 
         onActiveChanged: {
             if (active) {
@@ -296,10 +336,18 @@ Card {
                 idleReturn.stop()
                 startYaw = car.yaw
                 startPitch = car.pitch
+                // Press to take-hold: the drag threshold's way, the finger's first direction.
+                const way = Math.atan2(Math.abs(centroid.sceneGrabPosition.y - centroid.scenePressPosition.y),
+                                       Math.abs(centroid.sceneGrabPosition.x - centroid.scenePressPosition.x))
+                            * 180 / Math.PI
+                turns = way < 90 - card.axisLockDeg
+                tilts = way > card.axisLockDeg
+                heading = Qt.vector2d(0, 0)
+                last = centroid.scenePosition
                 velocity.start(centroid.position.x)
                 return
             }
-            const v = velocity.release(centroid.position.x)
+            const v = turns ? velocity.release(centroid.position.x) : 0
             if (Math.abs(v) < 50) {
                 idleReturn.restart()
                 return
@@ -308,13 +356,69 @@ Card {
             spin.to = car.yaw + v * card.degPerPx * Theme.carSpinDuration / 3000
             spin.restart()
         }
+        // Counted from where the drag took hold, not from the press as activeTranslation is:
+        // that includes the drag threshold, and the car would jump by it as each drag begins.
         onActiveTranslationChanged: {
             if (!active)
                 return
-            car.yaw = startYaw + activeTranslation.x * card.degPerPx
-            car.pitch = Math.max(car.minPitch, Math.min(car.maxPitch,
-                                 startPitch + activeTranslation.y * card.degPerPx))
+            const at = centroid.scenePosition
+            const step = Qt.vector2d(at.x - last.x, at.y - last.y)
+            heading = heading.times(Math.exp(-step.length() / card.axisFreePx)).plus(step)
+            last = at
+            if (!(turns && tilts) && heading.length() >= card.axisFreePx / 2) {
+                const way = Math.atan2(Math.abs(heading.y), Math.abs(heading.x)) * 180 / Math.PI
+                // Taken up from where the car is, so it does not jump by the way just moved.
+                if (!turns && way < card.axisLockDeg) {
+                    turns = true
+                    startYaw = car.yaw - (at.x - centroid.sceneGrabPosition.x) * card.degPerPx
+                }
+                if (!tilts && way > 90 - card.axisLockDeg) {
+                    tilts = true
+                    startPitch = car.pitch - (at.y - centroid.sceneGrabPosition.y) * card.degPerPx
+                }
+            }
+            if (turns)
+                car.yaw = startYaw + (centroid.scenePosition.x - centroid.sceneGrabPosition.x) * card.degPerPx
+            if (tilts)
+                car.pitch = Math.max(car.minPitch, Math.min(car.maxPitch,
+                                     startPitch + (centroid.scenePosition.y - centroid.sceneGrabPosition.y)
+                                                  * card.degPerPx))
             velocity.move(centroid.position.x)
+        }
+    }
+
+    // Two fingers take over from the drag's one (a handler of another kind may), and the
+    // camera moves in or out with their spread.
+    PinchHandler {
+        target: null
+        enabled: car.ready
+
+        property real startZoom: 1
+
+        onActiveChanged: {
+            if (active) {
+                // A drag cut short by the second finger may have just set the car spinning.
+                spin.stop()
+                settling.stop()
+                idleReturn.stop()
+                startZoom = car.zoom
+            } else {
+                idleReturn.restart()
+            }
+        }
+        onActiveScaleChanged: if (active) card.zoomTo(startZoom * activeScale)
+    }
+
+    // A notch of the wheel 20 % nearer or farther, for the dev box's mouse.
+    WheelHandler {
+        target: null
+        enabled: car.ready
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: (event) => {
+            spin.stop()
+            settling.stop()
+            card.zoomTo(car.zoom * Math.pow(1.2, event.angleDelta.y / 120))
+            idleReturn.restart()
         }
     }
 

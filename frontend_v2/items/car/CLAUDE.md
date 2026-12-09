@@ -2,8 +2,9 @@
 
 `CarCard.qml` is the dashboard's card (the right of the top row, where the map ends) holding the
 car, turned under the finger: its gestures and timings are in its header. `CarView.qml` is the
-scene: the car and its studio, the framing, the turntable, the floor's reflection and the road
-it drives on. `BatteryBar.qml` is the bar at the top of the card.
+scene: the car and its studio, the framing, the turntable, the floor's reflection, the road it
+drives on and the weather round it (`CarWeather.qml`, `WeatherEffects.qml`). `BatteryBar.qml` is
+the bar at the top of the card.
 
 ## The stats round the car
 
@@ -35,6 +36,19 @@ all times. Both read 0 until the car reports them, shown "—". The line opens a
 charge over `Theme.carChargeStatsDuration`, animated only while the dashboard is current; with no
 charge the column is the bar, 9 px, and the range and charge.
 
+## The zoom
+
+**Two fingers, or the mouse wheel, bring the camera nearer or farther** (`CarView.zoom`, how many
+times nearer than the rest distance): parked 1–2.5, never farther than the rest view, which
+already holds the whole car; driving 0.6–2.5, out to see more road. The way home and the idle
+return take it back to 1 with the pose. It moves the camera *and* its pivot (`pivotZ`,
+`distanceScale`), so the picture grows about the car, not about the point the camera looks at:
+driving, the car keeps its place on the card. The roads' `reachScale` and the weather's `reach`
+divide by it too, which keeps their fades and box where they are on screen; zoomed out, more road
+comes into the same window. The weather's box never shrinks below the parked one, which must
+hold the car. At 2.5 the camera stays outside the car at every turn and tilt, checked on the
+dashboard's card; a card of another shape needs checking again.
+
 ## Driving: the road under the car
 
 **In D or R the card becomes the car's own driving view.** `CarCard.driving` follows `Tesla.gear`
@@ -42,9 +56,9 @@ charge the column is the bar, 9 px, and the range and charge.
 `settle()` swings the car over `Theme.carDriveDuration` to `CarView.driveYaw` (straight from
 behind), `drivePitch` and `drive` 1, and back to the front three-quarter view when it ends — the
 yaw the short way round, and a jump when the dashboard is not current. Driving, the car turns
-under the finger as when parked, the roads with it, and a double tap or `carIdleReturnMs`
-untouched brings it back to behind (`restYaw()`, `restPitch()` — functions, not bindings: why is
-beside them). `drive` has an animation of its own
+under the finger as when parked, the roads with it, and a double tap or `carDriveIdleReturnMs`
+(10 s, a third of the parked wait: driving, the card is for the road) untouched brings it back to
+behind (`restYaw()`, `restPitch()` — functions, not bindings: why is beside them). `drive` has an animation of its own
 (`driveSwing`), so a finger that takes the car mid-swing stops the turn but not the camera's way
 out to the road.
 
@@ -62,7 +76,9 @@ out to the road.
 - **The roads are lines only, as Tesla draws them**, white at 60 %: edges and dashed lane lines,
   3 m of line to 9 m of gap as Finnish roads are marked, in unshaded `CustomMaterial`s — the map's
   as ribbons whose middles `resources/car/maproad.frag` draws, the plain road as one flat quad
-  whose lines `road.frag` works out per pixel. Both fade out before the battery bar ahead and the
+  whose lines `road.frag` works out per pixel, the quad only as wide and as long as its lines can
+  show (an eighth of the 40 × 160 m it would take to fill the view), since every pixel it covers
+  runs the shader. Both fade out before the battery bar ahead and the
   bottom stats behind, at distances fitted to this camera at `fadeZoom` (2.1) and scaled by the
   zoom (`reachScale`): from farther away, looking farther ahead in step, the picture is the same
   one larger. A change to `drivePitch`, or to `driveAhead` out of step with the zoom, needs them
@@ -93,11 +109,16 @@ out to the road.
 - **The plain road stands in until the map's roads are there** — the first drive into an area
   whose tiles have not come, or off any mapped road: a straight two-lane road whose markings run
   past at the car's speed (`roadSpeed`, from `VehicleSpeed`, backwards in R) on a
-  `FrameAnimation`, eased toward each report over about a second. The two cross over in 600 ms.
+  `FrameAnimation`, eased toward each report over about a second, and to a stop once the car's
+  telemetry stops coming (`CarMotion.fresh`). The two cross over in 600 ms.
 - **Cost**: a mesh of the roads within 300 m, built on a worker every 120 m of driving — along two
   logged drives 1–7 ms on the dev box, 100 ms at the densest, 2 000–10 000 vertices; the rounded
   corners made it about five times slower, since merging the edges grows with their points —
-  and between builds only two of the material's uniforms change. A car standing at a light renders nothing, as parked. Moving, the 3D
+  and between builds only two of the material's uniforms change. Nothing is built or placed
+  while the card is not live (`RoadGeometry.active`); back on the dashboard mid-drive, the plain
+  road stands in for the one build. A car standing at a light renders nothing, as parked —
+  the car shown stops with the speed reported, and with a feed that stops coming
+  (`core/CLAUDE.md`, `reportedSpeed`). Moving, the 3D
   view draws every frame: under 1 ms a whole frame on the dev box; the Pi is not measured. On a
   real drive the dashboard's map car keeps the window redrawing every frame anyway
   (`frontend_v2/CLAUDE.md`, *Motion that keeps running*), so the cost is the 3D view's own draw.
@@ -107,6 +128,70 @@ out to the road.
   write premultiplied colour, blended One / OneMinusSrcAlpha. The map's mesh lies in metres round
   where it was built, nowhere near the car, so its Model's bounds would sort it anywhere among the
   floor's see-through quads: a `depthBias` sorts it farthest, drawn first, under the shadow.
+
+## The weather round the car
+
+**It rains, snows and blows round the car as FMI reports it at the home** — `CarWeather.qml`
+reads the Weather view's document (`Weather.view.now`: observed where a station says, the
+forecast's hour otherwise, `backend/src/weather_service/CLAUDE.md`) and gives the card rain and
+snow 0–1, the wind and its gusts against the car's heading, thunder, fog, a wet floor and snow
+lying. **Only while the car is within `nearKm` (5 km) of the place the document is for**
+(`meta.lat`/`lon`, the home or the weather place): it is that place's weather, not the car's, so
+away the card stays clear. What falls is the station's 10-minute rate, else the last hour's, else
+the forecast's; its kind is the present-weather code's, else the forecast's (sleet is both at
+0.6). Thunder is a station's 90s code or the symbol's thunder; fog its 30s code (mist, 10, half),
+else the symbol's.
+
+- **Rain** falls as streaks from 6 m up at 8 m/s and ripples the floor within 4.5 m of the car;
+  **snow** drifts down at 1.1 m/s, fluttering, a wind past 2 m/s smearing each flake along its way
+  as a camera would; **a dry wind of 4 m/s or more** shows as faint streaks of air (not while
+  driving, where the road already moves). The wind swings between its mean and its gusts over tens
+  of seconds; driving, what falls passes the car at its speed, and the box it fills grows with the
+  camera's distance. The floor is wetter (`mirror`'s reflection stronger and longer), white under
+  snow (a disc over the pool, the reflection almost gone), and fog is Qt's `Fog` on the car — its
+  far side fades — carried past it by a haze over the card's edges. Lightning flashes now and then:
+  a glow from the top of the card and the studio's exposure up for a moment.
+- **Every particle is placed and moved in the vertex shader** (`resources/car/weather.vert`) from
+  its instance's index and the clock alone: one instanced quad per kind (`RandomInstancing`, only
+  for its count), so a step changes one uniform and the CPU does nothing per particle. Only the
+  share shown is drawn (`instanceCountOverride`, which Qt applies without making or uploading the
+  table again): light rain parked draws a few hundred of the 6 000 rather than all of them with
+  most dropped in the shader, and both views draw each. Each pass
+  falls somewhere new, and the box round the car is wrapped as the wind carries things across it,
+  faded toward its edges so nothing pops in sight. Not `QtQuick3D.Particles3D`, which simulates
+  every particle on the GUI thread and draws a second frame after each step for its own update.
+  - **`RandomInstancing` needs a `position` range**, even unused: without one Qt 6.12 finds "no
+    free cell" and truncates the table to nothing, with only a warning.
+- **The weather is in two views of its own, under and over the car's** (`WeatherView` in
+  `CarView`), never in the car's scene: **every view that imports a scene redraws when anything in
+  either changes**, so in the car's view each step would draw the car and its reflection again,
+  and the reflection's view, drawn through a layer, is a frame behind: a second frame for every
+  change. On its own, a step is one frame of two small views. What the car might hide goes under the car's
+  views and the rest over them: in the shader, whether the line from the camera to the particle
+  (to the whole of a ripple) passes through the car's box (`behindCar`). Under the car it is hidden
+  only where the car is drawn, so a doubtful case goes there. What falls into the box is gone, as if
+  it struck the car.
+- **Stepped every `Theme.carWeatherStepMs` (33 ms) on a Timer while `live` and something shows or
+  fades**, as the battery's chevrons are: 30 frames a second while it rains, snows or blows,
+  measured; none in fog alone, with snow lying, or when clear — nor in a dry wind while driving,
+  whose streaks of air are not shown. Every weather value as shown — what falls and blows, the
+  wet floor, the snow lying, the fog — is a `Fade` stepped on those steps, from where it was to
+  what is wanted over `Theme.carWeatherFadeDuration`: a fade of what falls adds no frames to the
+  steps, the floor's or the fog's alone steps 30 times a second for its 3 s where an animation
+  would draw 60, and what stops falling fades out still moving; while the card is not live, each
+  is set at once. The clock wraps every two hours, so the shader's
+  sines keep their precision. The Pi's cost is not measured.
+- **The weather's frame is handed to the shader** (`carToWorld`, WeatherEffects' `sceneTransform`):
+  for an instanced model Qt gives `MODEL_MATRIX` only the model's own local turn, and the car's
+  turn and place above it go to the instances; read from it, the box round the car and the wind
+  would stay put while the car turns. Turned and moved, never scaled, so its inverse is the turn
+  transposed.
+- **Inside an inline `View3D` component, `camera` is the view's own property**, not the scene's
+  `camera` id: `WeatherView`'s camera reads `view.camera`. As `camera.z` it binds to itself and
+  stands at the car's middle, where nothing shows.
+
+The car's own views take two frames per change for the same reason — the reflection's layer, a
+frame behind — so a drag or a turn of the car redraws twice what it moves.
 
 ## The model comes from outside git — never commit it
 
@@ -178,6 +263,19 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
   --optimizeGraph`): the source's 693 parts would be 693 draw calls, the merged car is 19 (176 k
   triangles, 8 MB). It also merges the node tree, so a part that should move on its own (a door,
   the charge port) needs `--optimizeGraph` dropped and that part kept as a named object.
+- **The import adds levels of detail** (`--generateMeshLevelsOfDetail`, 17 MB), which Qt picks
+  by the car's size on screen, each camera with its `levelOfDetailBias`. Counted on the dashboard's
+  card (indices drawn, three to a triangle): the full car 529 593; driving 20 313, zoomed out
+  13 164, zoomed in to 2.5 about 100 000; the reflection 72 264 parked. **Parked the main camera
+  takes the full car** (bias 0, rising with `drive`): the automatic choice there, 72 264, opens
+  holes in the windscreen and dents the bonnet. Driving and in the reflection the two look alike
+  (the driving view's car sparkles less, its sub-pixel triangles gone). An import made before
+  this has none and is drawn in full everywhere; importing again undoes the hand edits below, so
+  for an edited `Car.qml` convert into a scratch folder (`--output`) and copy only its `meshes/`
+  over the car's.
+- **The card is live only while it is seen**: the dashboard current, the views not under the
+  screensaver and the panel not off (`DashboardView`). Hidden but live, its weather steps draw the
+  whole window 30 times a second (measured), and the charging chevrons would step all night.
 - **A still car renders nothing.** The `View3D`s draw into their textures only when the scene changes,
   so frames come while a finger turns the car, through a flick's spin and the turn back to the
   front, and while the road runs past it (*Driving*), and stop with them (`frontend_v2/CLAUDE.md`, *Motion that keeps running*). Leaving the
@@ -248,8 +346,9 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
   below the floor: turned upside down by `resources/shaders/carreflection.frag` it is the reflection
   the real camera would see, faded out below the wheels (`floorLine`, worked out from the pitch
   rather than asked of the view, whose camera transform can be a step behind). It shares the car's
-  meshes and materials — a second draw of the car, at the view's full size and with its 4× MSAA,
-  as half the size without MSAA drew the reflected wheels and sills jagged — at 55 % strength,
+  meshes and materials — a second draw of the car, at the view's full size and with its MSAA, as
+  half the size without MSAA drew the reflected wheels and sills jagged; in the car's lesser
+  detail, though (levels of detail, above) — at 55 % strength,
   fading out over 30 % of the view's height below the wheels, and renders, as the car does, only
   while the car moves.
   - **The scene is a node of its own (`stage`) that both views import**, Qt's way of sharing one
@@ -263,4 +362,5 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
   under it, and it faces up, so the mirror's camera culls it out of the reflection.
 - **A soft shadow from a textured quad** under the car, turning with it, instead of a shadow map:
   a lit ground would hide the card behind, and a shadow map is redrawn at every turn.
-- **4× MSAA** (`antialiasingQuality: Medium`), which the Pi's V3D does in its tile memory.
+- **MSAA**, `antialiasingQuality: Medium`, which asks for 2 samples; Mesa's V3D driver
+  multisamples only at 4, which the Pi therefore draws, in its tile memory.
