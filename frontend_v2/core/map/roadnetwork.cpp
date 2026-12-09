@@ -8,6 +8,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -17,6 +18,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
 #include <cmath>
@@ -140,6 +142,9 @@ void RoadNetwork::want(double latitude, double longitude) {
                 if (std::max(std::abs(dx), std::abs(dy)) != ring)
                     continue;
                 const quint64 k = tileKey(kZoom, cx + dx, cy + dy);
+                // Being fetched or decoded: queued again, it would be fetched twice.
+                if (m_inFlight.contains(k))
+                    continue;
                 Tile *tile = loaded(k);
                 if (!tile) {
                     missing.append(k);
@@ -226,57 +231,88 @@ void RoadNetwork::pump() {
     }
 }
 
+namespace {
+struct Decoded {
+    bool ok = false;
+    double extent = 0;
+    QList<Road> roads;
+    qint64 fetchedMs = 0;
+};
+
+// The roads of a fetched tile (empty for 204, open sea), cut to the tile itself — its neighbour
+// holds the rest, and a line in both would be drawn twice — and written to the cache at `path`.
+Decoded decode(const QByteArray &body, bool empty, const QString &path) {
+    Decoded out;
+    out.ok = true;
+    const vectortile::Layer layer = empty ? vectortile::Layer{} : vectortile::readLayer(body, kLayer, &out.ok);
+    if (!out.ok)
+        return out;
+    out.extent = layer.extent;
+    const QRectF inside(0, 0, layer.extent, layer.extent);
+    for (const vectortile::Feature &feature : layer.features) {
+        Road road;
+        if (!roadmesh::fromFeature(feature, &road))
+            continue;
+        for (const QPolygonF &part : feature.parts) {
+            for (QPolygonF &piece : roadmesh::clip(part, inside)) {
+                Road r = road;
+                r.points = std::move(piece);
+                out.roads.append(std::move(r));
+            }
+        }
+    }
+    out.fetchedMs = QDateTime::currentMSecsSinceEpoch();
+    QSaveFile file(path);
+    if (file.open(QIODevice::WriteOnly)) {
+        QDataStream stream(&file);
+        stream.setVersion(QDataStream::Qt_6_0);
+        stream.setFloatingPointPrecision(QDataStream::SinglePrecision);
+        stream << kMagic << out.fetchedMs << layer.extent << qint32(out.roads.size());
+        for (const Road &road : std::as_const(out.roads))
+            stream << road.kind << road.oneway << road.flags << road.layer << road.points;
+        if (!file.commit())
+            logger.warning(QStringLiteral("Could not write %1").arg(file.fileName()));
+    }
+    return out;
+}
+}  // namespace
+
 void RoadNetwork::onTile(QNetworkReply *reply, quint64 tileKey) {
     reply->deleteLater();
-    m_inFlight.remove(tileKey);
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-
-    if (reply->error() == QNetworkReply::NoError && (status == 200 || status == 204)) {
-        bool ok = true;
-        // 204: a tile with nothing in it, open sea.
-        const vectortile::Layer layer = status == 204 ? vectortile::Layer{}
-                                                      : vectortile::readLayer(reply->readAll(), kLayer, &ok);
-        if (ok) {
-            const QRectF inside(0, 0, layer.extent, layer.extent);
-            QList<Road> roads;
-            for (const vectortile::Feature &feature : layer.features) {
-                Road road;
-                if (!roadmesh::fromFeature(feature, &road))
-                    continue;
-                // Cut to the tile itself: its neighbour holds the rest, and a line in both
-                // would be drawn twice.
-                for (const QPolygonF &part : feature.parts) {
-                    for (QPolygonF &piece : roadmesh::clip(part, inside)) {
-                        Road r = road;
-                        r.points = std::move(piece);
-                        roads.append(std::move(r));
-                    }
-                }
-            }
-            const qint64 now = QDateTime::currentMSecsSinceEpoch();
-            QSaveFile file(cachePath(tileKey));
-            if (file.open(QIODevice::WriteOnly)) {
-                QDataStream out(&file);
-                out.setVersion(QDataStream::Qt_6_0);
-                out.setFloatingPointPrecision(QDataStream::SinglePrecision);
-                out << kMagic << now << layer.extent << qint32(roads.size());
-                for (const Road &road : std::as_const(roads))
-                    out << road.kind << road.oneway << road.flags << road.layer << road.points;
-                if (!file.commit())
-                    logger.warning(QStringLiteral("Could not write %1").arg(file.fileName()));
-            }
-            m_tiles.insert(tileKey, tileFrom(tileKey, layer.extent, roads, now));
-            m_notOnDisk.remove(tileKey);
-            m_backoffMs = 0;
-            logger.info(QStringLiteral("Roads fetched | tile=%1 roads=%2").arg(tileName(tileKey)).arg(roads.size()));
-            ++m_revision;
-            emit revisionChanged();
-            pump();
-            return;
-        }
-        logger.warning(QStringLiteral("Unreadable road tile %1").arg(tileName(tileKey)));
+    if (reply->error() != QNetworkReply::NoError || (status != 200 && status != 204)) {
+        m_inFlight.remove(tileKey);
+        failed(tileKey, status, reply->errorString());
+        return;
     }
+    // Decoded and written on a worker, and in flight until then: on the GUI thread the Pi spent
+    // the drive view's frames on it, the cache write waiting on the SD card.
+    auto *watcher = new QFutureWatcher<Decoded>(this);
+    connect(watcher, &QFutureWatcher<Decoded>::finished, this, [this, watcher, tileKey]() {
+        watcher->deleteLater();
+        const Decoded tile = watcher->result();
+        onDecoded(tileKey, tile.ok, tile.extent, tile.roads, tile.fetchedMs);
+    });
+    watcher->setFuture(QtConcurrent::run(decode, reply->readAll(), status == 204, cachePath(tileKey)));
+}
 
+void RoadNetwork::onDecoded(quint64 tileKey, bool ok, double extent, const QList<Road> &roads, qint64 fetchedMs) {
+    m_inFlight.remove(tileKey);
+    if (!ok) {
+        logger.warning(QStringLiteral("Unreadable road tile %1").arg(tileName(tileKey)));
+        failed(tileKey, 200, QString());
+        return;
+    }
+    m_tiles.insert(tileKey, tileFrom(tileKey, extent, roads, fetchedMs));
+    m_notOnDisk.remove(tileKey);
+    m_backoffMs = 0;
+    logger.info(QStringLiteral("Roads fetched | tile=%1 roads=%2").arg(tileName(tileKey)).arg(roads.size()));
+    ++m_revision;
+    emit revisionChanged();
+    pump();
+}
+
+void RoadNetwork::failed(quint64 tileKey, int status, const QString &error) {
     m_queue.prepend(tileKey);
     // The data's version in the URL is retired weekly: a tile gone means asking the index again.
     if ((status == 404 || status == 410)
@@ -288,7 +324,7 @@ void RoadNetwork::onTile(QNetworkReply *reply, quint64 tileKey) {
         return;
     }
     logger.warning(QStringLiteral("Roads for tile %1 failed (HTTP %2: %3)")
-                       .arg(tileName(tileKey), QString::number(status), reply->errorString()));
+                       .arg(tileName(tileKey), QString::number(status), error));
     retryLater();
 }
 

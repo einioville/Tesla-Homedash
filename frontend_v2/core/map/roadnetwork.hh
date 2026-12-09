@@ -65,6 +65,10 @@ private:
     void fetchIndex();
     void pump();
     void onTile(QNetworkReply *reply, quint64 tileKey);
+    // A tile's roads, decoded on a worker; `ok` false when the tile could not be read.
+    void onDecoded(quint64 tileKey, bool ok, double extent, const QList<roadmesh::Road> &roads, qint64 fetchedMs);
+    // Fetches the tile again later, or asks the index again when its version is gone.
+    void failed(quint64 tileKey, int status, const QString &error);
     void retryLater();
     void forgetUnwanted();
     // The tile's roads in projected metres from its roads in tile units.
