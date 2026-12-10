@@ -249,9 +249,9 @@ Panel power-down (#35), a step beyond the screensaver, which keeps the backlight
 **It runs no process**: this side owns only the countdown, being the only side that sees touch; the
 `wlopm` call is `display_service`'s (`backend/src/display_service/CLAUDE.md`). `off` and `available`
 are *reported* by the backend over `DISPLAY_POWER_STATE`, never assumed, so a host with no wlopm
-answers `available=false` and the toggle has nothing to drive. It hangs off
-**`IdleWatcher::activity()`** rather than a second event filter, so both timeouts share one
-definition of "the user is here". Its settings are pushed from `Main.qml` (`Binding` on
+answers `available=false` and the toggle has nothing to drive. Activity reaches it through
+**`IdleWatcher::activity()`**, so both timeouts share one definition of "the user is here"; its own
+filter on the window only swallows (below). Its settings are pushed from `Main.qml` (`Binding` on
 `Display.enabled` / `.timeoutMs`), as the screensaver timeout is for `Idle`, which makes them live.
 
 - **`DISPLAY_POWER_STATE`'s second byte is `on`**, the opposite sense of `m_off` — read the other way
@@ -263,6 +263,19 @@ definition of "the user is here". Its settings are pushed from `Main.qml` (`Bind
 - **`fault`** mirrors the backend's third state byte (a two-byte payload reads as none); while it is
   `OUTPUT_LOST` the countdown requests no power-off, and `items/settings/ScreenPowerStatus.qml`
   explains it in the Näytönsäästäjä card.
+- **A dark panel passes no input on** (#95): the tap that wakes it would also press whatever lies
+  under the finger — at night, with the screensaver set aside, a media skip. An overlay
+  `MouseArea` cannot stop that: once an item accepts a press, Qt still hands it to the pointer
+  handlers beneath (`qquickdeliveryagent.cpp`, `handlersOnly`), and the cover's swipe and the car's
+  drag are handlers. So `guardInput()` puts an event filter on the window that swallows each
+  stroke — press to last release, touch, mouse or pen, plus wheel and hover — begun while the
+  panel is reported off, to its end even once it lights under the finger; a stroke begun lit is
+  never cut off. Qt runs the application's filters before an object's own, so `IdleWatcher` has
+  counted the tap as activity — the wake, and the screensaver's dismissal — before it is dropped.
+  Only while connected: across a lost connection `off` is the word of a backend that may since have
+  lit the panel at its start, and a panel swallowing every touch could not be logged in to again.
+  Probed offscreen against a fake backend: touch, mouse, an 800 ms hold through the wake, a cover
+  swipe and a tap on the screensaver each reached the backend as the wake alone.
 
 ## `System` — `systemstatus.{hh,cpp}`
 

@@ -1,5 +1,8 @@
 #include "screenpower.hh"
 
+#include <QMouseEvent>
+#include <QWindow>
+
 #include "logger.hh"
 #include "protocol.hh"
 #include "serverclient.hh"
@@ -14,6 +17,39 @@ constexpr int kMinTimeoutMs = 30 * 1000;
 // A wake that works is answered in milliseconds and ends the retries, so this
 // only ever bites while waking keeps failing.
 constexpr int kWakeRetryMs = 2000;
+
+// Where a pointer event falls in a stroke: the first contact, the last release,
+// or anything else pointed (moves, a wheel, a hover).
+enum class Phase { NotPointer, Begin, Other, End };
+
+Phase phaseOf(const QEvent *event) {
+    switch (event->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick: {
+            // A mouse stroke begins with its first button and ends with its last.
+            const auto *mouse = static_cast<const QMouseEvent *>(event);
+            return mouse->buttons() == mouse->button() ? Phase::Begin : Phase::Other;
+        }
+        case QEvent::TouchBegin:
+        case QEvent::TabletPress:
+            return Phase::Begin;
+        case QEvent::MouseButtonRelease:
+            return static_cast<const QMouseEvent *>(event)->buttons() == Qt::NoButton
+                       ? Phase::End
+                       : Phase::Other;
+        case QEvent::TouchEnd:
+        case QEvent::TouchCancel:
+        case QEvent::TabletRelease:
+            return Phase::End;
+        case QEvent::MouseMove:
+        case QEvent::TouchUpdate:
+        case QEvent::TabletMove:
+        case QEvent::Wheel:
+            return Phase::Other;
+        default:
+            return Phase::NotPointer;
+    }
+}
 }  // namespace
 
 ScreenPower::ScreenPower(QObject *parent) : QObject(parent) {
@@ -27,6 +63,36 @@ void ScreenPower::attachServer(ServerClient *client) {
     connect(client, &ServerClient::packetReceived, this, &ScreenPower::onPacket);
     // The backend snapshots DISPLAY_POWER_STATE to every new client, so there is
     // nothing to request on connect — `available` simply arrives.
+}
+
+void ScreenPower::guardInput(QWindow *window) {
+    window->installEventFilter(this);
+}
+
+bool ScreenPower::dark() const {
+    return m_off && m_server != nullptr && m_server->connected();
+}
+
+bool ScreenPower::eventFilter(QObject *watched, QEvent *event) {
+    const Phase phase = phaseOf(event);
+    if (phase == Phase::NotPointer) {
+        return QObject::eventFilter(watched, event);
+    }
+    // Decided afresh at every first contact, so a release that never came (a
+    // drag let go outside the window) cannot pass a dark tap on.
+    if (phase == Phase::Begin) {
+        m_stroke = dark() ? Stroke::Dark : Stroke::Lit;
+    }
+    const bool swallow = m_stroke == Stroke::Dark || (m_stroke == Stroke::None && dark());
+    if (phase == Phase::End) {
+        m_stroke = Stroke::None;
+    }
+    if (!swallow) {
+        return QObject::eventFilter(watched, event);
+    }
+    // Accepted, so Qt makes no mouse press of a touch nothing took.
+    event->accept();
+    return true;
 }
 
 void ScreenPower::setEnabled(bool enabled) {
@@ -62,10 +128,7 @@ void ScreenPower::setTimeoutMs(int timeoutMs) {
 
 void ScreenPower::onActivity() {
     if (m_off && (!m_lastWake.isValid() || m_lastWake.hasExpired(kWakeRetryMs))) {
-        // The tap that wakes the panel is NOT swallowed — this is a passive
-        // observer, like IdleWatcher. In the normal setup the screensaver overlay
-        // is already up and consumes it as its dismiss tap; with the screensaver
-        // off, the tap also lands on whatever is under the finger.
+        // The tap that wakes the panel goes no further: eventFilter() swallows it.
         m_lastWake.start();
         request(false);
     }

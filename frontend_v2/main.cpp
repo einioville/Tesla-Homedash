@@ -344,10 +344,13 @@ int main(int argc, char* argv[]) {
         []() { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
     engine.loadFromModule("frontend_v2", "Main");
 
-    // What draws the window, logged once, with a warning when it is the CPU: Mesa
-    // falls back to llvmpipe without a word, and every animation then stutters. On
-    // the render thread, where the scene graph's GL context is current.
     if (auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0))) {
+        // The tap that wakes a dark panel presses nothing under it (#95).
+        screenPower.guardInput(window);
+
+        // What draws the window, logged once, with a warning when it is the CPU: Mesa
+        // falls back to llvmpipe without a word, and every animation then stutters. On
+        // the render thread, where the scene graph's GL context is current.
         QObject::connect(
             window, &QQuickWindow::sceneGraphInitialized, window,
             [window] {

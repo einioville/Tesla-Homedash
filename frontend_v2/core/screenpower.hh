@@ -6,6 +6,8 @@
 #include <QObject>
 #include <QTimer>
 
+class QEvent;
+class QWindow;
 class ServerClient;
 
 /**
@@ -26,8 +28,15 @@ class ServerClient;
  * has nothing to drive. While disconnected no request can be sent, so the panel
  * simply stays as it is.
  *
- * Activity comes from IdleWatcher::activity() rather than a second event filter,
- * so both timeouts share one definition of "the user is here".
+ * Activity comes from IdleWatcher::activity(), so both timeouts share one
+ * definition of "the user is here".
+ *
+ * A dark panel passes no input on (#95): the tap that wakes it must not also press
+ * the control under the finger, and a pointer handler there would still see a press
+ * that an overlay's MouseArea had accepted. So this filters the window's own input
+ * and swallows each stroke that begins while the panel is reported off, to its end.
+ * Qt runs the application's filters before an object's own, so IdleWatcher has
+ * seen the tap — the wake — before it is dropped here.
  *
  * Registered with the QML engine as the singleton `Display` (see main.cpp).
  * Not named `Screen`: QtQuick already attaches a `Screen` type to every Item.
@@ -67,6 +76,10 @@ public:
     // own wiring: this object is built before the socket is.
     void attachServer(ServerClient *client);
 
+    // Swallows the window's input while the panel is dark. Called once the
+    // window exists.
+    void guardInput(QWindow *window);
+
 public slots:
     // Restarts the countdown, and asks for the panel back if it is asleep.
     // Connected to IdleWatcher::activity() in main.cpp.
@@ -81,7 +94,19 @@ signals:
     void timeoutMsChanged();
     void stateChanged();
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
+    // Where the stroke under way began: a press, a touch or a pen, from its
+    // first contact to its last release.
+    enum class Stroke { None, Lit, Dark };
+
+    // Off as the backend last reported it, and only while it is there to ask:
+    // across a lost connection that is the word of a backend that may since have
+    // lit the panel at its start, and a lit panel swallowing every touch could not
+    // even be logged in to again.
+    bool dark() const;
     void onTimeout();
     void request(bool off);
     void onPacket(quint8 type, const QByteArray &payload);
@@ -91,6 +116,9 @@ private:
     // event (every touch move), so while a wake is failing — wlopm blocked by a
     // VNC server, say — an unthrottled retry would spawn a process per event.
     QElapsedTimer m_lastWake;
+    // A stroke that began dark is swallowed to its end, though the panel lights
+    // under the finger; one that began lit is never cut off.
+    Stroke m_stroke = Stroke::None;
     ServerClient *m_server = nullptr;
     int m_timeoutMs = 60 * 60 * 1000;
     bool m_enabled = false;
