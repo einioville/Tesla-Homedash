@@ -57,6 +57,7 @@ scripts/                 # ★ build-frontend.{sh,ps1,cmd}, import-car-model.sh;
 tools/protoboard/        # submodule: the UI prototype review window (`--protoboard` builds), its own README + CLAUDE.md
 docs/                    # wsl-dev-environment.md (WSL2 bootstrap), images/ (README screenshots)
 .claude/                 # settings.json (permissions + edit hook), hooks/check-edit.py (§7.3), skills/
+.protoboard/             # gitignored: prototype review rounds (the ui-prototyping skill)
 config_template.json     # copy to config.json (gitignored; real values) and fill in
 ```
 
@@ -262,11 +263,11 @@ example in `backend/CLAUDE.md`.
 on the user's next manual build. Use the platform's build script (§8) after frontend changes; it is
 incremental and compiler-cached, so a rebuild after a small edit is cheap. Report build failures with
 the compiler output. Running the built binary is still the user's call (it needs the 1280×800 display
-and a live backend), so report what to look for at runtime rather than launching it.
-**For visual QML work — layout, sizes, colours, states, motion — offer the QML live preview**: Qt's
-QmlPreview MCP server patches saved QML into the running app with no rebuild, with the user watching
-(`frontend_v2/CLAUDE.md`, *QML live preview*). It launches the app, so it is offered and started only
-on a yes.
+and a live backend), so report what to look for at runtime rather than launching it; a protoboard
+review, which the user asked for, is the exception.
+**For visual QML work — layout, sizes, colours, states, motion — follow the `ui-prototyping` skill**:
+protoboard rounds to choose a design with the user, then Qt's QML live preview to tune it with the
+user watching, offered and started only on a yes (`frontend_v2/CLAUDE.md`, *QML live preview*).
 **Ignore clangd "file not found" / "unknown type" diagnostics on Qt headers** in the editor — the real
 CMake build resolves them. For the backend: don't start long-running services; `python -m compileall
 backend/src` is the syntax check and the user runs the live stack.
