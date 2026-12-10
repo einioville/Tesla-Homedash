@@ -51,10 +51,15 @@ Item {
 
     // The shared switch, compact; the press area reaches past it for a finger.
     component MiniSwitch: ToggleSwitch {
+        // Dimmed by this, not by `enabled`, which a view only shown turns off too
+        // (frontend_v2/CLAUDE.md, *View switching*).
+        property bool available: true
+
         trackWidth: 44
         trackHeight: 24
         touchMargin: 8
-        opacity: enabled ? 1.0 : 0.35
+        enabled: available
+        opacity: available ? 1.0 : 0.35
     }
 
     // One half of the step | linear toggle.
@@ -251,7 +256,7 @@ Item {
                             checked: !entry.isHeader && entry.modelData.log
                             // A field another view reads back cannot stop being
                             // saved; the subtitle names the view.
-                            enabled: !entry.locked
+                            available: !entry.locked
                             onToggled: TeslaFields.setField(entry.modelData.id, "log",
                                                             !entry.modelData.log)
                         }
@@ -263,7 +268,7 @@ Item {
                         leftPadding: (width - 2 * 70 - spacing) / 2
                         spacing: 4
                         enabled: entry.graphable
-                        opacity: enabled ? 1.0 : 0.35
+                        opacity: entry.graphable ? 1.0 : 0.35   // as MiniSwitch's
 
                         ModeButton {
                             anchors.verticalCenter: parent.verticalCenter
@@ -286,7 +291,7 @@ Item {
                         MiniSwitch {
                             anchors.centerIn: parent
                             checked: !entry.isHeader && entry.modelData.zero_based
-                            enabled: entry.graphable
+                            available: entry.graphable
                             onToggled: TeslaFields.setField(entry.modelData.id, "zero_based",
                                                             !entry.modelData.zero_based)
                         }

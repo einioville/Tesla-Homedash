@@ -263,14 +263,22 @@ invisible) a switch is instant and an open menu closes.
   what it does on being left (Settings closes its dialogs and any Spotify device scan). A pick
   makes the picked view live at once. The live view still renders through its layer, which
   redraws whenever the view changes.
-- **Backed away (or warming), a view only shows.** No input reaches it, hover included — a graph would draw
-  its inspect line, a touch would start one. Presses are stopped by a gate round each view: press
-  delivery skips a clipping item, children and all, whose shape (`containmentMask`) contains no
-  point — the menu's `MouseArea` alone is not enough, since pointer handlers beneath an item that
-  accepted a press still see it. Hover delivery tests only an item's bounds, so a blocking
-  `HoverHandler` above the views stops it. `enabled: false` would block both, but restyle the
-  controls that follow it (sliders, text fields, History's LIVE button). Checked: the History
-  graph's hover and touch handlers stay off in the menu and come back after it.
+- **Backed away (or warming), a view only shows.** No input reaches it, hover included — a graph
+  would draw its inspect line, a touch would start one, and a tap on the current view would reach
+  the view warming beneath it. Only the view on screen while the views are still is enabled
+  (`interactive`): press delivery skips a disabled item, children and all, pointer handlers
+  included. The menu's `MouseArea` alone is not enough, since pointer handlers beneath an item that
+  accepted a press still see it; nor is a clipping item whose `containmentMask` contains no point,
+  as Qt 6.12 skips a clipping item's children only for a point outside its rectangle. Hover passes
+  disabled items and a `HoverHandler` still reacts on one, so a blocking `HoverHandler` over each
+  gated view stops it — over the view, not the host, since a warming view lies beneath the current
+  one. Checked offscreen with touch, mouse and hover: the 3D car's and the History graph's handlers
+  get nothing in the menu, mid-turn or warming, and get it again once the view is current.
+- **A control greyed out while unavailable binds its look to its own condition, never to
+  `enabled`**, which the gate turns off for every control in a view: it would dim in the menu and
+  brighten as the view comes forward. History's LIVE button, the Tesla fields table and
+  `HomeLocationPopup`'s *Tallenna* do so, and `TripComboBox` holds the Basic style's arrow, which
+  fades with `enabled`, at full opacity.
 - **The frame** — rounded corners and a light edge — grows in over the first backing away, so a
   full-screen view stays square. The corners are covered, not masked: a ring in the space's colour
   (black) whose inner edge is the rounded frame, so the layer stays a plain texture and nothing
@@ -286,8 +294,8 @@ invisible) a switch is instant and an open menu closes.
   after start on the dev box). A view needed meanwhile finishes at once (`Loader.asynchronous` turned
   off), and until a view is built it shows its icon. Building runs what a view does on
   construction: Trips requests this week's trips (as opening it does) and the radar fetches its
-  frame list from FMI. Warming views stay frozen (`isCurrent` false) and behind the input
-  gate below.
+  frame list from FMI. Warming views stay frozen (`isCurrent` false) and take no input
+  (above).
 - **Another view is opened with `Navigation.open(key)`** (`app/Navigation.qml`, a singleton), the
   key from `Main.viewModel`: the dashboard's weather card and a map's radar minimap open the Weather
   view so, and Spotify taking playback over opens the Media view (`items/util/CLAUDE.md`).

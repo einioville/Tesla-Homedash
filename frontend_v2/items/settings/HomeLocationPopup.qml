@@ -387,7 +387,9 @@ ModalDialog {
             DialogButton {
                 primary: true
                 enabled: popup.chosen !== null
-                opacity: enabled ? 1 : 0.4
+                // Not `enabled ?`: a view only shown is disabled whole
+                // (frontend_v2/CLAUDE.md, *View switching*).
+                opacity: popup.chosen !== null ? 1 : 0.4
                 label: qsTr("Tallenna")
                 onActivated: popup.save()
             }
