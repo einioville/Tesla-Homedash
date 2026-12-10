@@ -352,6 +352,17 @@ endif()
 # Static resources (font + icons) exposed at :/resources/..., so QML references
 # qrc:/resources/icons/... and main.cpp loads the application font from there.
 # Kept out of the QML module so the prefix stays /resources rather than
+# protoboard's review window (`appfrontend_v2 --protoboard <round dir>`), where UI prototypes
+# are reviewed: it loads arbitrary QML files, so it is a development-only opt-in like the
+# live preview, and never in a build for the Pi.
+option(FRONTEND_V2_PROTOBOARD "Build the protoboard prototype review window (development only)" OFF)
+set(PROTOBOARD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../tools/protoboard" CACHE PATH "protoboard checkout")
+if(FRONTEND_V2_PROTOBOARD)
+    add_subdirectory(${PROTOBOARD_DIR} ${CMAKE_CURRENT_BINARY_DIR}/protoboard)
+    target_link_libraries(appfrontend_v2 PRIVATE Protoboard::Protoboard)
+    target_compile_definitions(appfrontend_v2 PRIVATE FRONTEND_V2_PROTOBOARD)
+endif()
+
 # /qt/qml/frontend_v2.
 #
 # FMI's SmartSymbol icon set (MIT, see its LICENCE.md); the file names are the

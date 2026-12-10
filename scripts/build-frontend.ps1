@@ -30,6 +30,10 @@
     Build for QML live preview (QT_QML_DEBUG; development only, never for the Pi).
     Off unless given, every time.
 
+.PARAMETER Protoboard
+    Build in protoboard's prototype review window (appfrontend_v2 --protoboard
+    <round dir>; development only, never for the Pi). Off unless given, every time.
+
 .EXAMPLE
     .\scripts\build-frontend.ps1 -Run
 .EXAMPLE
@@ -43,7 +47,8 @@ param(
     [switch]$Run,
     [switch]$Fullscreen,
     [switch]$Clean,
-    [switch]$QmlPreview
+    [switch]$QmlPreview,
+    [switch]$Protoboard
 )
 
 $ErrorActionPreference = 'Stop'
@@ -101,7 +106,8 @@ if ($Clean -and (Test-Path $build)) {
 # --- Configure (CMake no-ops if already configured and unchanged) ---
 $cfgArgs = @('-S', $src, '-B', $build, '-G', 'Ninja',
              "-DCMAKE_PREFIX_PATH=$QtPrefix", "-DCMAKE_BUILD_TYPE=$Config",
-             "-DFRONTEND_V2_QML_PREVIEW=$(if ($QmlPreview) { 'ON' } else { 'OFF' })")
+             "-DFRONTEND_V2_QML_PREVIEW=$(if ($QmlPreview) { 'ON' } else { 'OFF' })",
+             "-DFRONTEND_V2_PROTOBOARD=$(if ($Protoboard) { 'ON' } else { 'OFF' })")
 if (Test-Path $ninja) { $cfgArgs += "-DCMAKE_MAKE_PROGRAM=$ninja" }
 Write-Host "Configuring ($Config) ..." -ForegroundColor Cyan
 & $cmake @cfgArgs

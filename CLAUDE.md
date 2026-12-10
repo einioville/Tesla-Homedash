@@ -54,6 +54,7 @@ frontend_v2/             # ★ the Qt Quick/QML frontend (Main.qml, main.cpp)
   views/                 # one screen per view on the switcher
   resources/             # fonts, icons, styles, Luna, car (the 3D car's studio, paint, glass, road and weather), shaders (compiled by qt_add_shaders)
 scripts/                 # ★ build-frontend.{sh,ps1,cmd}, import-car-model.sh; Windows-only new-/finish-session
+tools/protoboard/        # submodule: the UI prototype review window (`--protoboard` builds), its own README + CLAUDE.md
 docs/                    # wsl-dev-environment.md (WSL2 bootstrap), images/ (README screenshots)
 .claude/                 # settings.json (permissions + edit hook), hooks/check-edit.py (§7.3), skills/
 config_template.json     # copy to config.json (gitignored; real values) and fill in

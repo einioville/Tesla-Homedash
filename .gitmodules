@@ -1,0 +1,3 @@
+[submodule "tools/protoboard"]
+	path = tools/protoboard
+	url = https://github.com/einioville/protoboard

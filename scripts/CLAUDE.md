@@ -16,6 +16,8 @@
 - **`--qml-preview` (`-QmlPreview`) is passed to CMake on every configure, ON or OFF**, never left to
   the cache: it builds in the QML debug service for the live preview (`frontend_v2/CLAUDE.md`,
   *QML live preview*), which must not survive into a later plain build — least of all on the Pi.
+- **`--protoboard` (`-Protoboard`) is passed the same way**: it builds in protoboard's prototype
+  review window (`frontend_v2/CLAUDE.md`, *Prototype reviews*), which loads arbitrary QML files.
 - **It wipes the build directory when the generator or the Qt kit changed** since the last
   configure (`CMAKE_GENERATOR`, `Qt6_DIR` in the cache): CMake refuses a new generator outright, and
   a new kit would otherwise go on building against the cached old one. A box that installs a newer

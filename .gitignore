@@ -194,3 +194,6 @@ frontend_v2/resources/Luna/stationary_high_res.png
 *.mtl
 *.stl
 *.mesh
+
+# protoboard review rounds (tools/protoboard): prototypes and feedback, never committed
+/.protoboard/

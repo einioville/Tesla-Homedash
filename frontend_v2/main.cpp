@@ -51,6 +51,12 @@
 #include "core/weather/lightninglayer.hh"
 #include "core/weather/weatherdata.hh"
 
+#ifdef FRONTEND_V2_PROTOBOARD
+#include <QtQml/QQmlExtensionPlugin>
+#include <protoboard.hh>
+Q_IMPORT_QML_PLUGIN(ProtoboardPlugin)
+#endif
+
 namespace {
 
 QString graphicsApiName(QSGRendererInterface::GraphicsApi api) {
@@ -119,7 +125,21 @@ int main(int argc, char* argv[]) {
     // (labwc#2926). Forced rather than defaulted, because an inherited
     // QT_IM_MODULE would silently leave the text fields untypeable on the device.
     // Read when the application is constructed, so it must be set before that.
-    qputenv("QT_IM_MODULE", QByteArrayLiteral("qtvirtualkeyboard"));
+    // Not for a protoboard review: typed on the desktop's own keyboard, in a window
+    // with no InputPanel, where the virtual keyboard would open a window of its own
+    // and take the focus from every note field.
+#ifdef FRONTEND_V2_PROTOBOARD
+    QStringList arguments;
+    for (int i = 0; i < argc; ++i) {
+        arguments << QString::fromLocal8Bit(argv[i]);
+    }
+    const QString reviewRound = protoboard::roundDir(arguments);
+#else
+    const QString reviewRound;
+#endif
+    if (reviewRound.isEmpty()) {
+        qputenv("QT_IM_MODULE", QByteArrayLiteral("qtvirtualkeyboard"));
+    }
 
     // 8 bits per colour channel. Asked for nothing, the Pi's EGL picks an RGB565
     // config, and the fullscreen window is scanned out in it as is: the backdrop's
@@ -129,6 +149,13 @@ int main(int argc, char* argv[]) {
     surfaceFormat.setRedBufferSize(8);
     surfaceFormat.setGreenBufferSize(8);
     surfaceFormat.setBlueBufferSize(8);
+    // A review runs on a dev box, and protoboard's check of a round offscreen, where
+    // Mesa's GLX gives an OpenGL 2.0 compatibility context unless asked for a core one:
+    // too old for Qt Quick 3D, and the ES fallback below then brings the app down.
+    if (!reviewRound.isEmpty()) {
+        surfaceFormat.setVersion(4, 1);
+        surfaceFormat.setProfile(QSurfaceFormat::CoreProfile);
+    }
     QSurfaceFormat::setDefaultFormat(surfaceFormat);
 
     QGuiApplication app(argc, argv);
@@ -342,6 +369,14 @@ int main(int argc, char* argv[]) {
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         []() { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
+#ifdef FRONTEND_V2_PROTOBOARD
+    // A prototype review instead of the dashboard (tools/protoboard): the review window in
+    // this engine, so prototypes use the app's own components and singletons, fed by the
+    // round's scenarios. No backend: its packets would overwrite the scenarios' data.
+    if (!reviewRound.isEmpty()) {
+        return protoboard::open(engine, reviewRound) ? QCoreApplication::exec() : 1;
+    }
+#endif
     engine.loadFromModule("frontend_v2", "Main");
 
     if (auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0))) {

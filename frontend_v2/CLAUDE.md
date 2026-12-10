@@ -168,6 +168,21 @@ relaunch, no finding the view again. Qt's `qt-qml` agent skill knows the workflo
   past startup, for no reason found. Through the server it works: a title edited in
   `WeatherHourlyCard.qml` showed in the running app within seconds, compiled QML module and all.
 
+## Prototype reviews — protoboard
+
+`appfrontend_v2 --protoboard <round dir>` opens protoboard's review window (`tools/protoboard`, a
+submodule) instead of `Main`, in the same engine, so prototypes use the real components, `Theme` and
+singletons; the workflow is the `ui-prototyping` skill. Only a build with `FRONTEND_V2_PROTOBOARD`
+(`--protoboard` / `-Protoboard`) has it, and a build for the Pi never does: the window loads
+arbitrary QML files. A review run differs from the app's own in three ways, all in `main.cpp`:
+
+- **No backend connection.** Its packets would overwrite the scenarios' fake data, which reach the
+  singletons through `Server.packetReceived` as the backend's would.
+- **No forced `QT_IM_MODULE`.** The review window has no `InputPanel`, and Qt Virtual Keyboard then
+  opens a window of its own that takes the focus from every note field.
+- **A core OpenGL 4.1 context.** protoboard's check of a round runs offscreen, where Mesa's GLX
+  otherwise gives OpenGL 2.0: too old for Qt Quick 3D, and the ES fallback then brings the app down.
+
 ## `app/Theme.qml` — the settings façade
 
 Tokens that are user-tunable are bound (`readonly property bool

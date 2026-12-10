@@ -18,6 +18,9 @@
 #       --clean             Delete the build directory first (full reconfigure)
 #       --qml-preview       Build for QML live preview (QT_QML_DEBUG; development
 #                           only, never for the Pi). Off unless given, every time.
+#       --protoboard        Build in protoboard's prototype review window
+#                           (`appfrontend_v2 --protoboard <round dir>`; development
+#                           only, never for the Pi). Off unless given, every time.
 #   -h, --help              Show this help
 #
 # Examples:
@@ -30,6 +33,7 @@ RUN=0
 FULLSCREEN=0
 CLEAN=0
 QML_PREVIEW=OFF
+PROTOBOARD=OFF
 QT_PREFIX=""
 
 # The comment block at the top, from its third line to the first line of code.
@@ -43,6 +47,7 @@ while [[ $# -gt 0 ]]; do
         -f|--fullscreen) FULLSCREEN=1; shift ;;
         --clean)         CLEAN=1; shift ;;
         --qml-preview)   QML_PREVIEW=ON; shift ;;
+        --protoboard)    PROTOBOARD=ON; shift ;;
         -h|--help)       usage; exit 0 ;;
         *) echo "unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
@@ -150,7 +155,8 @@ fi
 cmake -S "$SRC" -B "$BUILD" "${GENERATOR[@]}" \
       -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
       -DCMAKE_BUILD_TYPE="$CONFIG" \
-      -DFRONTEND_V2_QML_PREVIEW="$QML_PREVIEW"
+      -DFRONTEND_V2_QML_PREVIEW="$QML_PREVIEW" \
+      -DFRONTEND_V2_PROTOBOARD="$PROTOBOARD"
 # A job count, not a bare --parallel. Ninja ignores the flag (it picks its own
 # default), but on the Makefiles path CMake turns it into `make -j` with NO
 # limit — one compiler per ready target at once. A Qt Quick translation unit
