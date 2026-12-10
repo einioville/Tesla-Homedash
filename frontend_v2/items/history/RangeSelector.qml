@@ -82,7 +82,9 @@ RowLayout {
         implicitHeight: 40
         radius: 8
         enabled: root.activeCode !== 3
-        opacity: enabled ? 1.0 : 0.4
+        // Not `enabled ?`: a view only shown is disabled whole (frontend_v2/CLAUDE.md,
+        // *View switching*).
+        opacity: root.activeCode !== 3 ? 1.0 : 0.4
         color: root.live ? Theme.accent
                          : (liveTap.pressed ? "#3a4150" : "#2a2f3a")
 

@@ -391,15 +391,6 @@ Item {
         onFinished: host.glideDone()
     }
 
-    // A shape that contains no point: the views' input gate (in the Repeater).
-    QtObject {
-        id: noPoint
-
-        function contains(point: point): bool {
-            return false
-        }
-    }
-
     // The space round the views once they back away. The corner covers below
     // are this colour.
     Rectangle {
@@ -431,6 +422,9 @@ Item {
             readonly property bool warming: index === host.warmIndex && built
             readonly property bool shown: host.moving ? pose !== null && pose.onScreen
                                                       : index === host.shownIndex || warming
+            // Moving or warming, a view only shows: input reaches only the view
+            // on screen while the views are still.
+            readonly property bool interactive: !host.moving && index === host.shownIndex
             // The frame grows in over the first backing away.
             readonly property real framing: host.moving ? Math.min(1, host.zoom) : 0
             readonly property real corner: host.cornerRadius * framing
@@ -439,7 +433,11 @@ Item {
             height: host.height
             z: pose ? -Math.abs(position) : (index === host.shownIndex ? 0 : -1)
             visible: shown
-            enabled: shown
+            // The press gate. Press delivery skips a disabled item, children and
+            // all; pointer handlers beneath an item that took the press (the
+            // menu's MouseArea, the view over a warming one) would otherwise still
+            // see it. Hover passes it (the hover gate, below).
+            enabled: interactive
 
             transform: Matrix4x4 {
                 matrix: panel.pose ? panel.pose.matrix : Qt.matrix4x4()
@@ -458,63 +456,48 @@ Item {
                 layer.mipmap: true
                 layer.sourceRect: Qt.rect(-2, -2, width + 4, height + 4)
 
-                // Moving or warming, a view only shows: no press reaches it, not even the
-                // ones its pointer handlers would still see under the menu's
-                // MouseArea (a graph's touch inspect would come on). Press
-                // delivery skips a clipping item, children and all, when its
-                // shape does not contain the point; hover delivery tests only
-                // the bounds, so hover is stopped above the views instead
-                // (`hoverBlock`). `enabled: false` would block both, but restyle
-                // the controls that follow it — sliders, text fields, History's
-                // LIVE button.
-                Item {
+                Loader {
+                    id: viewLoader
                     anchors.fill: parent
-                    clip: host.moving || panel.warming
-                    containmentMask: host.moving || panel.warming ? noPoint : null
+                    sourceComponent: panel.modelData.component
 
-                    Loader {
-                        id: viewLoader
-                        anchors.fill: parent
-                        sourceComponent: panel.modelData.component
+                    // Load when selected, as a turn's target or in the background,
+                    // then stay loaded (state kept in memory). `keep` follows
+                    // `wanted`, not `active`: set from onActiveChanged it would be
+                    // written while `active` itself is, a binding loop.
+                    readonly property bool needed: panel.current || panel.live
+                                                   || host.moving && panel.index === host.targetIndex
+                    readonly property bool wanted: needed || panel.index === host.warmIndex
+                    property bool keep: false
+                    onWantedChanged: if (wanted) keep = true
+                    Component.onCompleted: keep = wanted
+                    active: wanted || keep
+                    // A background build spreads over frames; turning it off
+                    // finishes one in progress at once, for a view needed now.
+                    asynchronous: !needed
+                    onLoaded: if (panel.index === host.warmIndex)
+                                  prebuildHoldTimer.restart()
 
-                        // Load when selected, as a turn's target or in the background,
-                        // then stay loaded (state kept in memory). `keep` follows
-                        // `wanted`, not `active`: set from onActiveChanged it would be
-                        // written while `active` itself is, a binding loop.
-                        readonly property bool needed: panel.current || panel.live
-                                                       || host.moving && panel.index === host.targetIndex
-                        readonly property bool wanted: needed || panel.index === host.warmIndex
-                        property bool keep: false
-                        onWantedChanged: if (wanted) keep = true
-                        Component.onCompleted: keep = wanted
-                        active: wanted || keep
-                        // A background build spreads over frames; turning it off
-                        // finishes one in progress at once, for a view needed now.
-                        asynchronous: !needed
-                        onLoaded: if (panel.index === host.warmIndex)
-                                      prebuildHoldTimer.restart()
-
-                        Binding {
-                            target: viewLoader.item
-                            property: "isCurrent"
-                            value: panel.live
-                            when: viewLoader.status === Loader.Ready
-                        }
+                    Binding {
+                        target: viewLoader.item
+                        property: "isCurrent"
+                        value: panel.live
+                        when: viewLoader.status === Loader.Ready
                     }
+                }
 
-                    // A view not built yet (the background builds take a few seconds
-                    // after startup): its icon. The menu names it below.
-                    Rectangle {
-                        anchors.fill: parent
-                        visible: viewLoader.status !== Loader.Ready
-                        color: Theme.dashboardBackground
+                // A view not built yet (the background builds take a few seconds
+                // after startup): its icon. The menu names it below.
+                Rectangle {
+                    anchors.fill: parent
+                    visible: viewLoader.status !== Loader.Ready
+                    color: Theme.dashboardBackground
 
-                        TintedIcon {
-                            anchors.centerIn: parent
-                            source: panel.modelData.icon
-                            iconSize: 160
-                            tint: Theme.viewLabel
-                        }
+                    TintedIcon {
+                        anchors.centerIn: parent
+                        source: panel.modelData.icon
+                        iconSize: 160
+                        tint: Theme.viewLabel
                     }
                 }
             }
@@ -569,19 +552,20 @@ Item {
                 opacity: host.labelOpacity
                 visible: opacity > 0
             }
-        }
-    }
 
-    // Moving, no hover reaches the views (see the input gate in the panels): a
-    // graph under the pointer would draw its inspect line.
-    Item {
-        anchors.fill: parent
-        z: 1
+            // The hover gate: hover delivery passes disabled items and a
+            // HoverHandler still reacts on one (a graph under the pointer would
+            // draw its inspect line), so a blocking one over the view stops it.
+            // Over each panel, not the host: a warming view lies beneath the
+            // current one, which keeps its hover.
+            Item {
+                anchors.fill: parent
 
-        HoverHandler {
-            id: hoverBlock
-            enabled: host.moving
-            blocking: true
+                HoverHandler {
+                    enabled: !panel.interactive
+                    blocking: true
+                }
+            }
         }
     }
 

@@ -27,6 +27,9 @@ ComboBox {
     // Tall enough for two lines: the trip/week labels are long, so both the field and
     // the popup rows wrap onto a second line.
     implicitHeight: 52
+    // The Basic style fades its arrow with `enabled`, which a view only shown turns
+    // off too (frontend_v2/CLAUDE.md, *View switching*).
+    indicator.opacity: 1
 
     background: Rectangle {
         radius: 8
