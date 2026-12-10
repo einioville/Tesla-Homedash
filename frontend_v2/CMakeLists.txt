@@ -361,6 +361,12 @@ if(FRONTEND_V2_PROTOBOARD)
     add_subdirectory(${PROTOBOARD_DIR} ${CMAKE_CURRENT_BINARY_DIR}/protoboard)
     target_link_libraries(appfrontend_v2 PRIVATE Protoboard::Protoboard)
     target_compile_definitions(appfrontend_v2 PRIVATE FRONTEND_V2_PROTOBOARD)
+    target_sources(appfrontend_v2 PRIVATE core/reviewsources.hh core/reviewsources.cpp)
+    # Field names to stream ids for the `car` source, which the app itself never needs.
+    qt_add_resources(appfrontend_v2 "review_sources"
+        PREFIX "/review"
+        BASE core/tesla
+        FILES core/tesla/tesla_properties.json)
 endif()
 
 # Static resources (font + icons) exposed at :/resources/..., so QML references

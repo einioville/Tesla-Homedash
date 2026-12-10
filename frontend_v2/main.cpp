@@ -52,6 +52,7 @@
 #include "core/weather/weatherdata.hh"
 
 #ifdef FRONTEND_V2_PROTOBOARD
+#include "core/reviewsources.hh"
 #include <QtQml/QQmlExtensionPlugin>
 #include <protoboard.hh>
 Q_IMPORT_QML_PLUGIN(ProtoboardPlugin)
@@ -374,7 +375,12 @@ int main(int argc, char* argv[]) {
     // this engine, so prototypes use the app's own components and singletons, fed by the
     // round's scenarios. No backend: its packets would overwrite the scenarios' data.
     if (!reviewRound.isEmpty()) {
-        return protoboard::open(engine, reviewRound) ? QCoreApplication::exec() : 1;
+        const bool opened = protoboard::open(engine, reviewRound, {
+            new CarSource(&serverClient, &engine),
+            new ChargerSource(&serverClient, &engine),
+            new GridPhasesSource(&serverClient, &chargingData, &engine),
+        });
+        return opened ? QCoreApplication::exec() : 1;
     }
 #endif
     engine.loadFromModule("frontend_v2", "Main");

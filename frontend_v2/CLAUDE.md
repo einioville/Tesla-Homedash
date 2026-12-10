@@ -177,7 +177,8 @@ singletons; the workflow is the `ui-prototyping` skill. Only a build with `FRONT
 arbitrary QML files. A review run differs from the app's own in three ways, all in `main.cpp`:
 
 - **No backend connection.** Its packets would overwrite the scenarios' fake data, which reach the
-  singletons through `Server.packetReceived` as the backend's would.
+  singletons through `Server.packetReceived` as the backend's would: from the data sources declared
+  in `core/reviewsources.{hh,cpp}`, which the `ui-prototyping` skill lists.
 - **No forced `QT_IM_MODULE`.** The review window has no `InputPanel`, and Qt Virtual Keyboard then
   opens a window of its own that takes the focus from every note field.
 - **A core OpenGL 4.1 context.** protoboard's check of a round runs offscreen, where Mesa's GLX
