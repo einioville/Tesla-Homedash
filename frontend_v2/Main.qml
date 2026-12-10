@@ -92,7 +92,7 @@ Window {
     Timer {
         id: homeReturnTimer
         interval: Theme.homeReturnMs
-        running: Theme.homeReturnEnabled && window.currentView !== 0
+        running: Theme.homeReturnEnabled && window.currentView !== 0 && !window.mediaHold
         onTriggered: window.currentView = 0
     }
     Connections {
@@ -133,6 +133,30 @@ Window {
             if (Server.connected)
                 connectionSettling.restart()
         }
+    }
+
+    // Spotify playing on the Media view holds the screen as it is (#96): no
+    // screensaver, no power-off, night mode's included, and no home return, so the
+    // panel stays a now-playing display. The radio, which plays for hours, never
+    // holds it. Only a screen in sight is held: music that starts under the
+    // screensaver or on a dark panel (the takeover opens the Media view there too)
+    // wakes nothing, and the hold begins with the tap that brings the screen back.
+    // The screensaver's `visible`, which lasts through its fade-out, and not its
+    // `active`, which the hold itself sets: reading that would be a binding loop.
+    readonly property bool mediaOnScreen: spotifyActive && Media.isPlaying
+                                          && viewModel[currentView].key === "media"
+    readonly property bool mediaHoldWanted: mediaOnScreen && !screenSaver.visible
+                                            && !Display.off
+    // What the screensaver, Display and the home return obey, set after the poke:
+    // IdleWatcher counted on under the hold, and a screensaver that saw the hold go
+    // before the poke would come up at once. The poke makes the timeouts count
+    // from the release, as the night window's end does (NightSchedule) — but not on
+    // a panel something else has powered off, which it would wake.
+    property bool mediaHold: false
+    onMediaHoldWantedChanged: {
+        if (!mediaHoldWanted && !Display.off)
+            Idle.poke()
+        mediaHold = mediaHoldWanted
     }
 
     // Night mode (Yleinen > Yötila). Decides only; the screensaver's `inhibited`
@@ -266,6 +290,7 @@ Window {
         // only where the panel CAN be powered off: on a host without wlopm the
         // screensaver is all there is, and night mode leaves it running.
         inhibited: Updater.busy || (nightSchedule.active && Display.available)
+                   || window.mediaHold
         // Waking to a keyboard still up over a half-typed field is a trap.
         onActiveChanged: if (active) window.dismissKeyboard()
     }
@@ -349,9 +374,10 @@ Window {
         // Night mode arms it too, with the short night wake time, whether or
         // not the daytime power-off is on. ScreenPower restarts its countdown
         // on a timeout change, so the panel goes dark that long after the
-        // window opens, not at once.
+        // window opens, not at once. Disarmed under the media hold as well, and
+        // re-armed with the full timeout when it ends.
         value: (Settings.values.screenOffEnabled || nightSchedule.active)
-               && !Updater.busy
+               && !Updater.busy && !window.mediaHold
     }
     Binding {
         target: Display

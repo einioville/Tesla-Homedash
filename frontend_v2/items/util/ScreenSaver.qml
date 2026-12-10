@@ -27,7 +27,7 @@ Item {
     // so the photo pile would fade in over a live rebuild and the backlight would
     // follow it off — leaving a black screen mid-flash, which is exactly when a
     // user reaches for the power. Night mode, which powers the panel off
-    // instead, is the other.
+    // instead, is another, and Spotify playing on the Media view (Main.qml) a third.
     property bool inhibited: false
 
     // No photos, no screensaver.

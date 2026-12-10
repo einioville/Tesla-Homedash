@@ -108,7 +108,9 @@ void ScreenPower::setEnabled(bool enabled) {
     } else {
         m_timer.stop();
         // Turning the feature off with the panel dark would strand it.
-        request(false);
+        if (m_off) {
+            request(false);
+        }
         logger.info(QStringLiteral("Display power-off disabled"));
     }
 }

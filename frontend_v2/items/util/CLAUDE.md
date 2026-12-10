@@ -19,7 +19,8 @@ silently skips every `DSC_0042.JPG` a camera writes (measured: 2 of 5 files matc
 images with it and a second copy would vouch for photos the screensaver never shows.
 
 `ScreenSaver.inhibited` is held while `Updater.busy`, so the photos never fade in over a live
-update (`../../core/CLAUDE.md`, under `Updater`).
+update (`../../core/CLAUDE.md`, under `Updater`), in night mode (below) and under the Media view's
+hold (*Spotify on the Media view holds the screen*, below).
 
 ## `NightSchedule.qml` — night mode (Yleinen > Yötila)
 
@@ -55,7 +56,24 @@ music plays stays left. It holds back in three cases:
 - **The snapshot a (re)connection brings** (3 s from `Server.connected`): it shows a takeover that
   happened earlier, and a backend restart would otherwise turn every display to the Media view.
 
-With home return on as well, the dashboard comes back after its delay like after any other view.
+With home return on as well, the dashboard comes back after its delay like after any other view,
+once the music stops (next).
+
+**Spotify on the Media view holds the screen** (#96, `Main.qml`'s `mediaHold`): while Spotify plays
+and the Media view is current, there is no screensaver, no power-off — night mode's included, its
+short wake time being no reason to blank a now-playing screen — and no home return, so the panel
+stays a now-playing display. The radio, which plays for hours, never holds it.
+- **Only a screen in sight is held.** Music that starts under the screensaver or on a dark panel —
+  the takeover opens the Media view there too — wakes nothing; the hold begins with the tap that
+  brings the screen back, once the screensaver has faded (`visible`, not `active`, which the hold
+  itself sets: reading that would be a binding loop).
+- **A release counts as a touch** (`Idle.poke()`), as the night window's end does, so the
+  screensaver, the power-off and the home return each wait their full time from the pause, the
+  view switch or the hand-back to the radio. `IdleWatcher` counted on under the hold, and without
+  the poke the screensaver would come up at once. The screensaver and `Display` obey `mediaHold`,
+  which is set after the poke, so the screensaver never sees the hold gone while `Idle` still says
+  idle. No poke when the panel is already off — something else powered it down, and a poke would
+  wake it.
 
 ## `HoldRepeatArea.qml` — tap to step, hold to repeat
 

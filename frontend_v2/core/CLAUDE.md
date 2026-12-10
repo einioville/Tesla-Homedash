@@ -276,6 +276,8 @@ filter on the window only swallows (below). Its settings are pushed from `Main.q
   lit the panel at its start, and a panel swallowing every touch could not be logged in to again.
   Probed offscreen against a fake backend: touch, mouse, an 800 ms hold through the wake, a cover
   swipe and a tap on the screensaver each reached the backend as the wake alone.
+- **Disarming (`enabled` false) wakes only a dark panel**: the Media view's hold (`Main.qml`,
+  `../items/util/CLAUDE.md`) disarms and re-arms it at every pause and play.
 
 ## `System` — `systemstatus.{hh,cpp}`
 
