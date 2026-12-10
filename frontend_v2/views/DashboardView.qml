@@ -2,7 +2,8 @@ import QtQuick
 import frontend_v2
 
 // The dashboard: a 10×16 grid (10px margins, 10px gaps) holding the map, the car
-// in 3D, the media card, the weather panel and the climate panel, over
+// in 3D (or, swiped to, the grid's phases), the media card, the weather panel and the
+// climate panel, over
 // a backdrop in the playing cover's colours (MediaBackdrop) that the climate
 // switch's wave runs across (ClimateWave).
 Rectangle {
@@ -130,12 +131,25 @@ Rectangle {
             ]
         }
 
-        CarCard {
+        // The car, or the grid's phases: swiped between along the card's bottom.
+        PagedCard {
+            id: homeCard
             x: view.cellX(8); y: view.cellY(0)
             width: view.spanW(8); height: view.spanH(6)
             // Not while the screensaver hides the views or the panel is off: current all the
-            // same, the card would step its weather and chevrons for hours, a charge all night.
+            // same, the car would step its weather and chevrons for hours, a charge all night.
             isCurrent: view.isCurrent && view.visible && !Display.off
+            stripHeight: carCard.footerHeight
+
+            CarCard {
+                id: carCard
+                isCurrent: homeCard.isCurrent && homeCard.page === 0
+            }
+            GridPhaseGraph {
+                isCurrent: homeCard.isCurrent && homeCard.page === 1
+                inputBottomInset: homeCard.stripHeight
+                labelsKeepClear: homeCard.dotsRect
+            }
         }
 
         MediaPlayerCard {

@@ -321,6 +321,8 @@ other graph changes:
   `Qt.point`s), traced by `GraphSeries` and drawn as Shapes beneath the main line, so they move with
   its transforms and the draw-in uncovers them with it. They join the y-fit, get a dot each when
   inspecting, and a multi-line readout lists every line. Dashed is `ShapePath.DashLine`, `[2, 1.5]`.
+  They are joined as the graph's `lineMode` says — straight here, these graphs being `"linear"` — and
+  `glow` gives one a glow of its own (the dashboard's phase graph, `../util/CLAUDE.md`).
 - **`lineColor`** / **`seriesLabel`**, **`fixedMinY` / `fixedMaxY`** in place of the fit,
   **`formatValue`** for the readout, and **`wheelZoom`** — off here, since the section scrolls and
   the wheel belongs to the page.

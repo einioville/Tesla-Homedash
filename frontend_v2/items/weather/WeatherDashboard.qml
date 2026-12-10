@@ -588,21 +588,13 @@ Item {
         readonly property real hi: days.length ? Math.max.apply(null, days.map(d => d.max)) : 1
 
         // Where the three shown days sit in the list.
-        Row {
+        PageDots {
             anchors.right: parent.right
             anchors.rightMargin: 14
             y: 15
-            spacing: 4
-            Repeater {
-                model: daysCard.days.length
-                Rectangle {
-                    required property int index
-                    readonly property bool shown: index >= dayList.first && index < dayList.first + daysCard.perPage
-                    width: shown ? 10 : 5; height: 5; radius: 2.5
-                    color: shown ? "#d0ffffff" : "#40ffffff"
-                    Behavior on width { NumberAnimation { duration: 150 } }
-                }
-            }
+            count: daysCard.days.length
+            first: dayList.first
+            shown: daysCard.perPage
         }
 
         ListView {

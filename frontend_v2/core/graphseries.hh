@@ -20,8 +20,12 @@
  *  - `points` is bound to the data source; `snapshot()` takes what the graph draws
  *    and answers for, on a load or a live tick (an implicitly shared copy).
  *  - `extraPoints` holds the further lines over the same axes (a list of point
- *    lists), drawn point to point with no decimation; trace() traces them with the
- *    main line, `extraPaths` holding one QPolygonF each.
+ *    lists), joined per lineMode with no decimation and never held past their own
+ *    readings; trace() traces them with the main line, `extraPaths` holding one QPolygonF each, and with the glow
+ *    `extraGlowPaths`, each closed down as the main glow is.
+ *  - `holdEnds` (default true) holds the main line's first and last values out to the
+ *    window's edges; off, every line spans its own readings only, and the lookups are
+ *    NaN outside them — for sampled data where nothing is known before the first reading.
  *  - `revision` changes whenever what valueAt() / extraValueAt() / fitY() answer
  *    from does: an invokable registers no binding dependency, so a binding that
  *    calls one reads `revision` too.
@@ -30,10 +34,12 @@ class GraphSeries : public QObject {
     Q_OBJECT
     Q_PROPERTY(QList<QPointF> points READ points WRITE setPoints NOTIFY pointsChanged)
     Q_PROPERTY(QString lineMode READ lineMode WRITE setLineMode NOTIFY lineModeChanged)
+    Q_PROPERTY(bool holdEnds READ holdEnds WRITE setHoldEnds NOTIFY holdEndsChanged)
     Q_PROPERTY(QVariantList extraPoints READ extraPoints WRITE setExtraPoints NOTIFY extraPointsChanged)
     Q_PROPERTY(QPolygonF linePath READ linePath NOTIFY linePathChanged)
     Q_PROPERTY(QPolygonF glowPath READ glowPath NOTIFY glowPathChanged)
     Q_PROPERTY(QVariantList extraPaths READ extraPaths NOTIFY extraPathsChanged)
+    Q_PROPERTY(QVariantList extraGlowPaths READ extraGlowPaths NOTIFY extraGlowPathsChanged)
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
 
 public:
@@ -43,11 +49,14 @@ public:
     void setPoints(const QList<QPointF> &points);
     QString lineMode() const { return m_lineMode; }
     void setLineMode(const QString &mode);
+    bool holdEnds() const { return m_holdEnds; }
+    void setHoldEnds(bool hold);
     QVariantList extraPoints() const { return m_extraPoints; }
     void setExtraPoints(const QVariantList &lines);
     QPolygonF linePath() const { return m_linePath; }
     QPolygonF glowPath() const { return m_glowPath; }
     QVariantList extraPaths() const { return m_extraPaths; }
+    QVariantList extraGlowPaths() const { return m_extraGlowPaths; }
     int revision() const { return m_revision; }
 
     // Takes `points` as the series drawn and answered for.
@@ -60,14 +69,14 @@ public:
                              double plotWidth, double bucketsPerPx);
     // Traces the built path, and the extra lines, into plot pixels for these axes
     // (x0 and yTop at the plot's top-left, w × h px): the line, and with `glow` the
-    // glow — the line closed down to two floor points far below the plot. False,
+    // glows — each line closed down to two floor points far below the plot. False,
     // with the paths cleared, when there is nothing to trace.
     Q_INVOKABLE bool trace(double x0, double xSpan, double yTop, double ySpan,
                            double w, double h, bool glow);
     // The snapshot's value at x: held from the last reading ("step") or
-    // interpolated ("linear"); NaN when empty.
+    // interpolated ("linear"); NaN when empty, or outside the readings without holdEnds.
     Q_INVOKABLE double valueAt(double x) const;
-    // Extra line `line` interpolated at x; NaN when it has no points.
+    // Extra line `line` at x, as valueAt() answers the main line.
     Q_INVOKABLE double extraValueAt(int line, double x) const;
     // The y envelope over [tMin, tMax] as (min, max), held edge values and extra
     // lines included; (0, 1) while nothing is built, (fallbackMin, fallbackMax)
@@ -78,20 +87,27 @@ public:
 signals:
     void pointsChanged();
     void lineModeChanged();
+    void holdEndsChanged();
     void extraPointsChanged();
     void linePathChanged();
     void glowPathChanged();
     void extraPathsChanged();
+    void extraGlowPathsChanged();
     void revisionChanged();
 
 private:
     QList<QPointF> decimate(double windowStart, double windowEnd, double viewSpan,
                             double plotWidth, double bucketsPerPx) const;
     QList<QPointF> stepped(const QList<QPointF> &points, double lo, double hi) const;
+    // A line's value at x as the inspect readout and the fit see it, per lineMode: held
+    // from the last reading or interpolated; held at its ends, or NaN outside its
+    // readings without holdEnds.
+    double lineAt(const QList<QPointF> &pts, double x) const;
     void bump();
 
     QList<QPointF> m_points;
     QString m_lineMode = QStringLiteral("step");
+    bool m_holdEnds = true;
     QVariantList m_extraPoints;
 
     QList<QPointF> m_raw;
@@ -102,6 +118,7 @@ private:
     QPolygonF m_linePath;
     QPolygonF m_glowPath;
     QVariantList m_extraPaths;
+    QVariantList m_extraGlowPaths;
     int m_revision = 0;
 };
 

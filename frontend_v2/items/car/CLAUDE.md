@@ -1,7 +1,9 @@
 # `items/car/` — the car in 3D on the dashboard
 
 `CarCard.qml` is the dashboard's card (the right of the top row, where the map ends) holding the
-car, turned under the finger: its gestures and timings are in its header. `CarView.qml` is the
+car, turned under the finger: its gestures and timings are in its header. It is the first page of a
+`PagedCard` (`../util/CLAUDE.md`, *PagedCard*), the grid's phases the second: the height of the
+bottom stats (`footerHeight`) is the card's swipe strip, and the car's handlers stop above it. `CarView.qml` is the
 scene: the car and its studio, the framing, the turntable, the floor's reflection, the road it
 drives on and the weather round it (`CarWeather.qml`, `WeatherEffects.qml`). `BatteryBar.qml` is
 the bar at the top of the card.

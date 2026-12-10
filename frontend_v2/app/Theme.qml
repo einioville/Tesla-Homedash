@@ -110,6 +110,8 @@ QtObject {
     // ElasticFlickable: how long content dragged or flicked past an end takes to
     // come back.
     readonly property int reboundDuration: 320
+    // PagedCard: a page let go mid-swipe slides the rest of the way to where it lands.
+    readonly property int pageSlideDuration: 320
     // View switch (ViewController): the view backs away until its neighbours
     // show, the carousel turns (viewTurnDuration for one step, 40 % of it for
     // each step more), the new view comes forward. Each phase starts
@@ -177,6 +179,11 @@ QtObject {
     readonly property color carBatteryCharging: "#3ccf6e"
     readonly property color carBatteryEmpty: "#ff453a"
     readonly property color carCaution: "#f0a030"
+    // The dashboard's grid phase graph, L1 first: red, green and blue brightened to read on the
+    // dark card (pure blue has a contrast of 1.8 on it, under the 3 a line needs). The green
+    // stays well lighter than the red, which keeps the two apart under red-green
+    // colour-blindness: at one lightness they look the same.
+    readonly property var gridPhaseColors: ["#ff3b4e", "#2bea6a", "#2f8bff"]
     readonly property int carBatteryLowPercent: 20
     readonly property int carBatteryEmptyPercent: 10
     // The media card's drop shadow; it alone keeps one, under its cover-coloured fill.

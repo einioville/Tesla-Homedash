@@ -56,12 +56,14 @@ Item {
 
     // --- Further lines over the same axes ---------------------------------------
     // Every graph in the app is this one. The Järjestelmän tila graphs draw several
-    // lines (CPU per core, disk read / write, network down / up): the main series is
-    // the first, these the rest — each { points: [Qt.point(x, y)] ascending, color,
-    // label, dashed }. Plain point-to-point lines with no glow or decimation: they are
-    // the small rolling series. Traced with the main line and drawn under it, moved by
-    // its transforms and uncovered by its draw-in. Inspecting puts a dot on each and
-    // lists them all in the readout. Empty for every single-line graph.
+    // lines (CPU per core, disk read / write, network down / up), the dashboard's phase
+    // graph one per grid phase: the main series is the first, these the rest — each
+    // { points: [Qt.point(x, y)] ascending (or a QList<QPointF> as a model hands it),
+    // color, label, dashed, glow }. Joined as `lineMode` says, with no decimation: they are
+    // the small rolling series; `glow` gives one the main line's glow in its own colour. Traced
+    // with the main line and drawn under it, moved by its transforms and uncovered by its
+    // draw-in. Inspecting puts a dot on each and lists them all in the readout. Empty for
+    // every single-line graph.
     property var extraSeries: []
     // The main line's colour (the glow follows it unless set apart) and its name in
     // a multi-line readout.
@@ -75,6 +77,23 @@ Item {
     // Whether the mouse wheel zooms. Off inside a scrolling page, where the wheel
     // belongs to the page (a left-drag still pans, a pinch still zooms).
     property bool wheelZoom: true
+    // The axes drawn inside the plot, for a card too small to give them room of their own
+    // (the dashboard's phase graph): Qt Graphs' axes are off, so the plot takes all but the
+    // plotMargin*s, and the axis lines run along its left and bottom edges with ticks across
+    // them, each label just inside — a value level with its tick, right of it, a time
+    // above the x-axis over its tick, in the readout's format. 0, where the axes meet, gets
+    // no label, and a label that would crowd another, leave the plot or cover
+    // `labelsKeepClear` (in the graph's coordinates; the paged card's dots) is left out.
+    property bool axesInside: false
+    property rect labelsKeepClear: Qt.rect(0, 0, 0, 0)
+    // The main line's first and last readings held out to the window's edges, as a value
+    // held until now. Off for sampled readings, where nothing is known before the first:
+    // every line then spans its own readings, as the extra lines always do, and inspecting
+    // outside them shows nothing.
+    property bool holdEnds: true
+    // A band along the bottom that takes no input: the inspect line, the pinch and the
+    // pan start above it. The dashboard's phase graph keeps its card's swipe strip so.
+    property real inputBottomInset: 0
 
     function formatReadout(v) {
         if (isNaN(v))
@@ -287,6 +306,112 @@ Item {
         border.color: Theme.tripCardBorder
     }
 
+    // The axes inside the plot (axesInside), under the lines and their glow.
+    readonly property real insideAxisY: graph.plotArea.y + graph.plotArea.height
+    // ~4 values at a 1-2-2.5-5 step above the axis's 0, and the time ticks the outside
+    // axis would have.
+    readonly property var insideYTicks: {
+        if (!root.axesInside || !(yAxis.max > yAxis.min))
+            return []
+        const raw = (yAxis.max - yAxis.min) / 4
+        const magnitude = Math.pow(10, Math.floor(Math.log10(raw)))
+        const step = [1, 2, 2.5, 5, 10].find(f => f * magnitude >= raw) * magnitude
+        const ticks = []
+        for (let i = Math.floor(yAxis.min / step) + 1; i * step <= yAxis.max; ++i)
+            ticks.push(i * step)
+        return ticks
+    }
+    // Written by showWindow, never bound: between its two writes a binding would see one end
+    // of the old window and one of the new, and a graph turning empty (0–1) would freeze
+    // the app over three million ticks from 1970 to now.
+    property var insideXTicks: []
+    // Whether a label at r keeps clear of the axis corner, the plot's edges and
+    // labelsKeepClear (6 px round it).
+    function insideLabelFits(r) {
+        const a = graph.plotArea
+        const k = root.labelsKeepClear
+        const clearOfKeep = k.width <= 0 || r.x + r.width < k.x - 6 || r.x > k.x + k.width + 6
+                            || r.y + r.height < k.y - 6 || r.y > k.y + k.height + 6
+        return r.x >= a.x + 4 && r.x + r.width <= a.x + a.width - 2 && r.y >= a.y && clearOfKeep
+    }
+
+    Item {
+        anchors.fill: graph
+        visible: root.axesInside && root.dataCount > 0
+
+        Rectangle {
+            x: graph.plotArea.x
+            y: graph.plotArea.y
+            width: 1
+            height: graph.plotArea.height
+            color: root.gridLineColor
+        }
+        Rectangle {
+            x: graph.plotArea.x
+            y: root.insideAxisY
+            width: graph.plotArea.width
+            height: 1
+            color: root.gridLineColor
+        }
+
+        Repeater {
+            model: root.insideYTicks
+
+            Item {
+                id: yTick
+                required property real modelData
+                readonly property real at: Math.round(root.valueToPixel(modelData))
+
+                Rectangle {
+                    x: graph.plotArea.x - 4
+                    y: yTick.at
+                    width: 9
+                    height: 1
+                    color: root.gridLineColor
+                }
+                Text {
+                    x: graph.plotArea.x + 11
+                    y: yTick.at - height / 2
+                    // Clear of the time labels along the bottom.
+                    visible: y + height < root.insideAxisY - 18
+                             // The top tick's may reach half its height above the plot.
+                             && root.insideLabelFits(Qt.rect(x, Math.max(y, graph.plotArea.y), width, height))
+                    text: root.formatReadout(yTick.modelData)
+                    color: Theme.cardTitle
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                }
+            }
+        }
+
+        Repeater {
+            model: root.insideXTicks
+
+            Item {
+                id: xTick
+                required property real modelData
+                readonly property real at: Math.round(root.timeToPixel(modelData))
+
+                Rectangle {
+                    x: xTick.at
+                    y: root.insideAxisY - 4
+                    width: 1
+                    height: 9
+                    color: root.gridLineColor
+                }
+                Text {
+                    x: xTick.at - width / 2
+                    y: root.insideAxisY - height - 3
+                    visible: root.insideLabelFits(Qt.rect(x, y, width, height))
+                    text: root.formatTimeTick(xTick.modelData, root.xTickStep)
+                    color: Theme.cardTitle
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                }
+            }
+        }
+    }
+
     // Gradient glow under the line, drawn as ONE clean filled Shape rather than a QtGraphs
     // AreaSeries — the area renderer triangulates our stepped path (points share x on every
     // vertical jump) into visible diagonal streaks. glowClip is pinned to the plot area and
@@ -327,6 +452,38 @@ Item {
                 PathPolyline { path: series.glowPath }
             }
         }
+
+        // The extra lines' glows, each as the main one in its own colour.
+        Repeater {
+            model: root.extraSeries.length
+
+            Shape {
+                id: extraGlow
+                required property int index
+                readonly property var entry: root.extraSeries[index]
+                readonly property color tint: entry !== undefined ? entry.color : "transparent"
+                visible: entry !== undefined && entry.glow === true
+                width: graph.plotArea.width
+                height: graph.plotArea.height
+                preferredRendererType: Shape.CurveRenderer
+                transform: [glowScale, glowShift]
+
+                ShapePath {
+                    strokeWidth: 0
+                    strokeColor: "transparent"
+                    fillGradient: LinearGradient {
+                        x1: 0
+                        y1: -root.glowTransform.ty / root.glowTransform.sy
+                        x2: 0
+                        y2: (glowClip.height - root.glowTransform.ty) / root.glowTransform.sy
+                        GradientStop { position: 0.0; color: Qt.rgba(extraGlow.tint.r, extraGlow.tint.g, extraGlow.tint.b, root.glowOpacity) }
+                        GradientStop { position: 0.55; color: Qt.rgba(extraGlow.tint.r, extraGlow.tint.g, extraGlow.tint.b, root.glowOpacity * 0.22) }
+                        GradientStop { position: 1.0; color: Qt.rgba(extraGlow.tint.r, extraGlow.tint.g, extraGlow.tint.b, 0.0) }
+                    }
+                    PathPolyline { path: series.extraGlowPaths[extraGlow.index] ?? [] }
+                }
+            }
+        }
     }
 
     GraphsView {
@@ -361,6 +518,9 @@ Item {
             // each tick (no hand-placed overlay to misalign). labelFormat emits the raw
             // epoch-ms as a plain full-precision integer ("%.0f") that the delegate reparses
             // and formats as a time or date per the step — so labels never duplicate.
+            // Hidden, an axis gives up its labels' room but still draws its line.
+            visible: !root.axesInside
+            lineVisible: !root.axesInside
             labelsVisible: true
             labelFormat: "%.0f"
             gridVisible: false     // no vertical gridlines (only the Y axis's faint horizontals)
@@ -391,7 +551,9 @@ Item {
             // Faint horizontal gridlines aligned with the value labels (colour from the
             // theme's grid.mainColor above); the X axis keeps its grid off so only
             // horizontals show. No minor gridlines.
-            gridVisible: true
+            visible: !root.axesInside
+            lineVisible: !root.axesInside
+            gridVisible: !root.axesInside
             subGridVisible: false
         }
     }
@@ -461,6 +623,7 @@ Item {
         id: series
         points: History.points
         lineMode: root.lineMode
+        holdEnds: root.holdEnds
         extraPoints: root.extraSeries.map(entry => entry.points)
     }
 
@@ -525,10 +688,12 @@ Item {
     }
 
     // Interactive overlay: pointer handlers for inspect + pan/zoom. Sized to the
-    // GraphsView so handler positions share the plotArea coordinate space.
+    // GraphsView so handler positions share the plotArea coordinate space (the input
+    // inset only shortens it, from the bottom).
     Item {
         id: overlay
         anchors.fill: graph
+        anchors.bottomMargin: root.inputBottomInset
 
         readonly property bool inspecting:
             root.dataCount > 0 && !pinch.active && !mousePan.active
@@ -860,6 +1025,7 @@ Item {
         xAxis.max = max
         xAxis.tickInterval = root.xTickStep
         xLabelsStale = true
+        insideXTicks = root.axesInside && max > min ? timeTicks(min, max, root.xTickStep) : []
     }
 
     // The same measurement offsets the x labels from the first tick, scaled by the tick
@@ -1060,6 +1226,14 @@ Item {
         const d = new Date(t)
         d.setHours(0, 0, 0, 0)
         return d.getTime()
+    }
+    // The clock boundaries `step` apart within [min, max].
+    function timeTicks(min, max, step) {
+        const anchor = localMidnight(min)
+        const ticks = []
+        for (let t = anchor + Math.ceil((min - anchor) / step) * step; t <= max; t += step)
+            ticks.push(t)
+        return ticks
     }
     // Label for one tick, chosen by the step: day-scale steps read as a date, minute/hour
     // steps as a time, second steps as a time with seconds. Format follows the step, so

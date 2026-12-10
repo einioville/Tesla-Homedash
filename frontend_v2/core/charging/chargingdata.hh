@@ -3,9 +3,14 @@
 
 #include <QByteArray>
 #include <QList>
+#include <QVariantList>
 #include <QObject>
 #include <QPointF>
 #include <QVariantMap>
+
+#include <QtNumeric>
+
+#include <array>
 
 class ServerClient;
 
@@ -22,6 +27,10 @@ class ServerClient;
  *    contract TeslaHistory's live mode uses, but sourced from the stream instead of a
  *    polled value. stopLive() freezes the graph buffers while the view is hidden.
  *  - Month-to-date stats: requestMonth() -> CHARGING_MONTH -> the `monthSummary` map.
+ *  - The household's grid power per phase (the dashboard's phase graph): startPhases()
+ *    seeds a rolling 1 h series per phase from CHARGER_HISTORY (GridPowerL1…) and the
+ *    stream's CHARGER_GRID_PHASES extends them, on their own ready + tick signals, so
+ *    the dashboard and the Charging view start and stop theirs apart.
  *
  * Parsing runs on the GUI thread (the bound properties are not thread-safe). A short
  * spot-price, month or history header drops the frame; a history reply cut inside its
@@ -53,6 +62,12 @@ class ChargingData : public QObject {
     Q_PROPERTY(QVariantMap chargeSeries READ chargeSeries NOTIFY chargeChanged)
     Q_PROPERTY(bool historyLoading READ historyLoading NOTIFY historyLoadingChanged)
 
+    // Past-hour grid power per phase, L1 first: a series map each (as gridSeries) plus
+    // `label` ("L1") and `phase` (0-based). Holds the phases the stream reports, and any
+    // that history has points for.
+    Q_PROPERTY(QVariantList phaseSeries READ phaseSeries NOTIFY phasesChanged)
+    Q_PROPERTY(bool phasesLoading READ phasesLoading NOTIFY phasesLoadingChanged)
+
 public:
     explicit ChargingData(ServerClient *server, QObject *parent = nullptr);
 
@@ -66,6 +81,8 @@ public:
     QVariantMap gridSeries() const { return seriesMap(m_grid); }
     QVariantMap chargeSeries() const { return seriesMap(m_charge); }
     bool historyLoading() const { return m_historyLoading; }
+    QVariantList phaseSeries() const;
+    bool phasesLoading() const { return m_phasesLoading; }
 
     // Begin/refresh the live past-hour graphs: seed both series from history and let the
     // live stream extend them. Call when the view becomes current.
@@ -75,6 +92,10 @@ public:
     Q_INVOKABLE void stopLive();
     // Ask the backend for the month-to-date aggregate (the stats grid).
     Q_INVOKABLE void requestMonth();
+    // Seed the phase series from history and extend them from the stream (the phase
+    // graph is shown), or stop extending them (it is not).
+    Q_INVOKABLE void startPhases();
+    Q_INVOKABLE void stopPhases();
 
 signals:
     void liveStateChanged();
@@ -88,6 +109,10 @@ signals:
     void chargeReady();
     void chargeTick();
     void historyLoadingChanged();
+    void phasesChanged();
+    void phasesReady();  // every phase seeded -> HistoryGraph.reloadFull()
+    void phasesTick();   // live append -> HistoryGraph.advanceLive()
+    void phasesLoadingChanged();
 
 private slots:
     void onPacket(quint8 type, const QByteArray &payload);
@@ -115,13 +140,15 @@ private:
     void rollBounds(Series &s, qint64 nowMs);
     static QVariantMap seriesMap(const Series &s);
     void setHistoryLoading(bool loading);
+    void requestPhaseHistory();
+    void appendPhases(qint64 nowMs);
 
     ServerClient *m_server;
 
     // Live charger state.
     int m_status = 0;
     double m_chargePowerW = 0.0;
-    double m_gridPowerW = 0.0;
+    double m_gridPowerW = qQNaN();  // none before the first frame
     double m_sessionEnergyKwh = 0.0;
 
     // Live spot price (SPOT_PRICE_STREAM).
@@ -137,6 +164,16 @@ private:
     Series m_charge;
     bool m_graphLive = false;
     bool m_historyLoading = false;
+
+    // Grid power per phase: the latest frame's readings, the rolling series, and how many
+    // phases the stream reports (the grid CTs; up to kPhases).
+    static constexpr int kPhases = 3;
+    std::array<double, kPhases> m_phaseW{};
+    int m_phaseCount = 0;
+    std::array<Series, kPhases> m_phases;
+    bool m_phasesLive = false;
+    int m_phasesPending = 0;  // history replies still to come
+    bool m_phasesLoading = false;
 
     static constexpr qint64 kWindowMs = 60LL * 60 * 1000;  // 1 h past-hour window
 };

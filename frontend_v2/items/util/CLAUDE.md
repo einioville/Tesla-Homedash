@@ -132,6 +132,55 @@ Five pieces exist so every future control moves and responds the same way. Their
   events arrive in bursts whose 1 ms gaps are spikes of thousands of px/s. The view switch's three
   gestures use it (`../../CLAUDE.md`, *View switching*).
 
+## `PagedCard.qml` — a card swiped between pages
+
+The dashboard's top-right card: the 3D car (`../car/CarCard.qml`) and the household's grid power,
+now and per phase over the past hour (`../charging/GridPhaseGraph.qml`). The pages are its children, each laid over the whole card;
+a sideways drag along the bottom strip (`stripHeight`, the car's bottom stats' height) moves them under
+the finger, a flick or a release past halfway lands on the next, and the ends give at a third of the
+finger's way. `PageDots` in the strip say which page shows — the Weather view's days card uses the
+same dots for its three days shown. `page` is set as the drag is let go, so a page's `isCurrent`
+(the host binds it to `page`) turns off as it slides out: the car stops its timers and the phase
+graph stops taking the stream. Only the shown page, and while they move its neighbour, are visible.
+
+- **Each page keeps its own input above the strip** — CarCard's handlers sit in an item that stops at
+  its footer, and the phase graph passes `inputBottomInset` to `HistoryGraph`, whose inspect overlay
+  ends there. Otherwise a page's handler sees the press too and takes the drag over: the car's
+  DragHandler did, the strip's DragHandler approving the take-over. **The card cannot gate it**: on Qt
+  6.12 a clipping item's `containmentMask` does not keep presses from its children — delivery skips
+  them by the item's rectangle ("outside rectangular bounds" in `qt.quick.pointer.localization`).
+  Checked standalone: a MouseArea inside a `clip` item whose mask contains no point was pressed by
+  touch and by the mouse.
+- **The phase graph is `HistoryGraph` with `axesInside`**: Qt Graphs' axes are hidden — a hidden
+  axis gives up its labels' room but still draws its line, so `lineVisible` goes with it — and the
+  graph draws its own along the plot's left and bottom edges, ticks crossing them and each label just
+  inside — a value level with its tick, a time over its own — so the plot keeps the card but for its
+  title, the power now and 10 px for the ticks. A label that
+  would crowd the corner, leave the plot or land on the dots (`labelsKeepClear`, bound to the card's
+  `dotsRect`) is left out, its tick kept. Three lines, each with its glow (`extraSeries` entries with
+  `glow`, traced by `GraphSeries` as the main glow is) at a lower `glowOpacity`, since they overlap.
+  **`holdEnds` is off**: the main line is not held from its first reading back to the window's left
+  edge, as a value held until now would be — the Zappi's readings are samples, and a line drawn over
+  the time before the first showed readings nobody took, the main line flat across the hour while
+  the extra lines drew nothing from one reading. Each line spans its own readings, and one reading
+  draws no line until the next. **The lines are steps** (`lineMode: "step"`, which the extra lines
+  follow too): a reading holds until the next poll's, a minute later — what the power did between
+  two polls is unknown, and a straight line would claim it ramped. The colours
+  (`Theme.gridPhaseColors`) are red, green and blue brightened to read on the dark card, every pair
+  told apart under colour-blindness (checked with a palette validator; `Theme` says why the green is
+  the lightest), and follow the phase, never its place in the list. `live` stays off: the pulsing now-dot is an endless
+  animation, which would redraw the whole dashboard every frame; idle, the page draws no frames
+  (measured, 0 in 4 s). The y-axis rests on 0 (`zeroBased`) and its top fits what is in view.
+- **The power now is the last poll's**: the large total is the grid power the Zappi itself reports
+  (`Charging.gridPowerW`), not the phases' sum. Every value reads "—" once its reading is older than
+  three polls (`myenergi.pollIntervalSeconds`, up to 15 minutes, so never a fixed age), which a 15 s
+  `Timer` checks while the page shows: with the charger or the backend gone nothing else would
+  change, and the last numbers would stand as the power now.
+- **The data is `Charging`'s** (`../../core/charging/chargingdata.hh`): `startPhases()` asks for the
+  past hour of `GridPowerL1`…`L3` (`CHARGER_GET_HISTORY`) and extends each phase from the stream's
+  `CHARGER_GRID_PHASES` (`backend/src/myenergi_service/CLAUDE.md`), a point a poll, kept even when
+  unchanged: a line ends at its last reading and would stop short of now.
+
 ## `MarqueeText.qml` — a line too long for its place
 
 The media title and artists on the dashboard card and the Media view. A line that fits stands

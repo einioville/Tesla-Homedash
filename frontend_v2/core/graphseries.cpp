@@ -70,6 +70,35 @@ QPolygonF tracePoints(const QList<QPointF> &pts, double x0, double xSpan, double
     return out;
 }
 
+// A traced line closed down to two floor points far below the plot: the glow's fill.
+QPolygonF closedToFloor(const QPolygonF &line) {
+    QPolygonF fill;
+    if (line.isEmpty()) {
+        return fill;
+    }
+    fill.reserve(line.size() + 2);
+    fill.append(QPointF(line.first().x(), kPathLimit));
+    fill.append(line);
+    fill.append(QPointF(line.last().x(), kPathLimit));
+    return fill;
+}
+
+// An extra line's readings as its path: as they are joined straight, or held each to the
+// next and then stepped to it.
+QList<QPointF> extraPath(const QList<QPointF> &pts, bool step) {
+    if (!step || pts.size() < 2) {
+        return pts;
+    }
+    QList<QPointF> out;
+    out.reserve(2 * pts.size() - 1);
+    out.append(pts.first());
+    for (qsizetype i = 1; i < pts.size(); ++i) {
+        out.append(QPointF(pts.at(i).x(), pts.at(i - 1).y()));
+        out.append(pts.at(i));
+    }
+    return out;
+}
+
 QList<QPointF> toPoints(const QVariant &value) {
     if (value.metaType() == QMetaType::fromType<QList<QPointF>>()) {
         return value.value<QList<QPointF>>();
@@ -98,6 +127,15 @@ void GraphSeries::setLineMode(const QString &mode) {
     }
     m_lineMode = mode;
     emit lineModeChanged();
+    bump();
+}
+
+void GraphSeries::setHoldEnds(bool hold) {
+    if (m_holdEnds == hold) {
+        return;
+    }
+    m_holdEnds = hold;
+    emit holdEndsChanged();
     bump();
 }
 
@@ -232,17 +270,26 @@ QList<QPointF> GraphSeries::stepped(const QList<QPointF> &pts, double lo, double
         return {};
     }
     QList<QPointF> out;
+    // Without holdEnds an edge lying outside the readings gets no point: the line starts
+    // at the first reading inside the window and ends at the last.
+    const auto edgeInside = [&](double x) {
+        return m_holdEnds || (x >= pts.first().x() && x <= pts.last().x());
+    };
     if (m_lineMode == QStringLiteral("linear")) {
         // An interpolated point at each edge (held at the ends when the edge lies outside
         // the data, as valueAt() does), every reading strictly inside between them.
         out.reserve(n + 2);
-        out.append(QPointF(lo, interpAt(pts, lo)));
+        if (edgeInside(lo)) {
+            out.append(QPointF(lo, interpAt(pts, lo)));
+        }
         for (const QPointF &p : pts) {
             if (p.x() > lo && p.x() < hi) {
                 out.append(p);
             }
         }
-        out.append(QPointF(hi, interpAt(pts, hi)));
+        if (edgeInside(hi)) {
+            out.append(QPointF(hi, interpAt(pts, hi)));
+        }
         return out;
     }
     // "step": the held value out to the next reading, then a vertical jump to the new
@@ -257,13 +304,19 @@ QList<QPointF> GraphSeries::stepped(const QList<QPointF> &pts, double lo, double
         heldY = pts.at(i).y();
         ++i;
     }
-    out.append(QPointF(lo, heldY));
+    if (edgeInside(lo)) {
+        out.append(QPointF(lo, heldY));
+    }
     for (; i < n && pts.at(i).x() <= hi; ++i) {
-        out.append(QPointF(pts.at(i).x(), heldY));
+        if (!out.isEmpty()) {
+            out.append(QPointF(pts.at(i).x(), heldY));
+        }
         out.append(pts.at(i));
         heldY = pts.at(i).y();
     }
-    out.append(QPointF(hi, heldY));
+    if (edgeInside(hi) && !out.isEmpty()) {
+        out.append(QPointF(hi, heldY));
+    }
     return out;
 }
 
@@ -276,50 +329,59 @@ bool GraphSeries::trace(double x0, double xSpan, double yTop, double ySpan, doub
         emit extraPathsChanged();
         if (glow) {
             m_glowPath.clear();
+            m_extraGlowPaths.clear();
             emit glowPathChanged();
+            emit extraGlowPathsChanged();
         }
         return false;
     }
     m_linePath = tracePoints(m_stepped, x0, xSpan, yTop, ySpan, w, h);
     m_extraPaths.clear();
+    const bool step = m_lineMode != QStringLiteral("linear");
     for (const QList<QPointF> &extra : std::as_const(m_extras)) {
-        m_extraPaths.append(QVariant::fromValue(tracePoints(extra, x0, xSpan, yTop, ySpan, w, h)));
+        m_extraPaths.append(QVariant::fromValue(
+            tracePoints(extraPath(extra, step), x0, xSpan, yTop, ySpan, w, h)));
     }
     emit linePathChanged();
     emit extraPathsChanged();
     if (glow) {
-        m_glowPath.clear();
-        m_glowPath.reserve(m_linePath.size() + 2);
-        m_glowPath.append(QPointF(m_linePath.first().x(), kPathLimit));
-        m_glowPath.append(m_linePath);
-        m_glowPath.append(QPointF(m_linePath.last().x(), kPathLimit));
+        m_glowPath = closedToFloor(m_linePath);
+        m_extraGlowPaths.clear();
+        for (const QVariant &extra : std::as_const(m_extraPaths)) {
+            m_extraGlowPaths.append(QVariant::fromValue(closedToFloor(extra.value<QPolygonF>())));
+        }
         emit glowPathChanged();
+        emit extraGlowPathsChanged();
     }
     return true;
 }
 
 double GraphSeries::valueAt(double x) const {
-    const qsizetype n = m_raw.size();
-    if (n == 0) {
-        return qQNaN();
-    }
-    if (m_lineMode == QStringLiteral("linear")) {
-        return interpAt(m_raw, x);
-    }
-    if (x <= m_raw.first().x()) {
-        return m_raw.first().y();
-    }
-    if (x >= m_raw.last().x()) {
-        return m_raw.last().y();
-    }
-    return m_raw.at(lastAtOrBefore(m_raw, x)).y();
+    return lineAt(m_raw, x);
 }
 
 double GraphSeries::extraValueAt(int line, double x) const {
     if (line < 0 || line >= m_extras.size()) {
         return qQNaN();
     }
-    return interpAt(m_extras.at(line), x);
+    return lineAt(m_extras.at(line), x);
+}
+
+double GraphSeries::lineAt(const QList<QPointF> &pts, double x) const {
+    const qsizetype n = pts.size();
+    if (n == 0 || (!m_holdEnds && (x < pts.first().x() || x > pts.last().x()))) {
+        return qQNaN();
+    }
+    if (m_lineMode == QStringLiteral("linear")) {
+        return interpAt(pts, x);
+    }
+    if (x <= pts.first().x()) {
+        return pts.first().y();
+    }
+    if (x >= pts.last().x()) {
+        return pts.last().y();
+    }
+    return pts.at(lastAtOrBefore(pts, x)).y();
 }
 
 // Scans the DECIMATED set's visible slice: M4 keeps each bucket's true min-y and max-y,
@@ -350,8 +412,8 @@ QPointF GraphSeries::fitY(double tMin, double tMax, double fallbackMin,
     }
     foldEdge(valueAt(tMax));
     for (const QList<QPointF> &extra : m_extras) {
-        foldEdge(interpAt(extra, tMin));
-        foldEdge(interpAt(extra, tMax));
+        foldEdge(lineAt(extra, tMin));
+        foldEdge(lineAt(extra, tMax));
         for (const QPointF &p : extra) {
             if (p.x() >= tMin && p.x() <= tMax) {
                 fold(p.y());

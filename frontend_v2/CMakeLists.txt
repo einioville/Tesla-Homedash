@@ -216,6 +216,7 @@ qt_add_qml_module(appfrontend_v2
         items/charging/ChargingGraphCard.qml
         items/charging/ChargingStatsGrid.qml
         items/charging/ChargingLiveCard.qml
+        items/charging/GridPhaseGraph.qml
         items/history/PropertySelector.qml
         items/history/RangeSelector.qml
         items/history/DateTimePicker.qml
@@ -226,6 +227,8 @@ qt_add_qml_module(appfrontend_v2
         items/util/TextButton.qml
         items/util/MarqueeText.qml
         items/util/Card.qml
+        items/util/PagedCard.qml
+        items/util/PageDots.qml
         items/util/GlowBorder.qml
         items/util/TintedIcon.qml
         items/util/GlowIcon.qml
@@ -349,9 +352,6 @@ if(FRONTEND_V2_QML_PREVIEW)
     target_compile_definitions(appfrontend_v2 PRIVATE QT_QML_DEBUG)
 endif()
 
-# Static resources (font + icons) exposed at :/resources/..., so QML references
-# qrc:/resources/icons/... and main.cpp loads the application font from there.
-# Kept out of the QML module so the prefix stays /resources rather than
 # protoboard's review window (`appfrontend_v2 --protoboard <round dir>`), where UI prototypes
 # are reviewed: it loads arbitrary QML files, so it is a development-only opt-in like the
 # live preview, and never in a build for the Pi.
@@ -363,6 +363,9 @@ if(FRONTEND_V2_PROTOBOARD)
     target_compile_definitions(appfrontend_v2 PRIVATE FRONTEND_V2_PROTOBOARD)
 endif()
 
+# Static resources (font + icons) exposed at :/resources/..., so QML references
+# qrc:/resources/icons/... and main.cpp loads the application font from there.
+# Kept out of the QML module so the prefix stays /resources rather than
 # /qt/qml/frontend_v2.
 #
 # FMI's SmartSymbol icon set (MIT, see its LICENCE.md); the file names are the

@@ -360,7 +360,8 @@ Four kinds of debris do not belong in this codebase; review your own diff for th
     (its geometry is `core/trip/routebands.hh`), `core/seriesbounds.hh` for graph bounds, `TeslaData::qmlName` for a
     registry id's property name, `app/Format.js` for displayed values ("—" for a missing one),
     `items/tesla/Stat.qml` for a value with its unit and a caption, `items/util/Card.qml` for a card (the dashboard's and the Weather view's look; its colours
-    are `Theme`'s *card* tokens), `items/util/GlowBorder.qml` for a card's rim lit from inside,
+    are `Theme`'s *card* tokens), `items/util/PagedCard.qml` for a card swiped between pages and
+    `items/util/PageDots.qml` for page dots, `items/util/GlowBorder.qml` for a card's rim lit from inside,
     `items/util/GlassPanel.qml` for frosted glass, its frost from an `items/util/FrostLayer.qml`
     beside the backdrop (never a capture or blur of its own),
     `items/settings/ModalDialog.qml` for a dialog, `SettingDetails.qml` for a status line with its

@@ -49,6 +49,7 @@ void ChargingData::parseStream(const QByteArray &payload) {
     // NOT all one byte wide, so an UNKNOWN sub-id can't be skipped safely (its width is
     // unknown) — stop parsing at one instead of desyncing. All current sub-ids are known
     // and CHARGER_RAW_JSON is last, so version skew only drops trailing new fields.
+    bool sawPhases = false;
     while (device->bytesAvailable() >= 1) {
         quint8 subId;
         stream >> subId;
@@ -83,6 +84,22 @@ void ChargingData::parseStream(const QByteArray &payload) {
                 if (device->bytesAvailable() < 8) { stop = true; break; }
                 { double v; stream >> v; m_gridPowerW = v; }
                 break;
+            case protocol::CHARGER_GRID_PHASES: {
+                quint8 count = 0;
+                if (device->bytesAvailable() < 1) { stop = true; break; }
+                stream >> count;
+                if (device->bytesAvailable() < 8 * count) { stop = true; break; }
+                for (int i = 0; i < count; ++i) {
+                    double v;
+                    stream >> v;
+                    if (i < kPhases) {
+                        m_phaseW[i] = v;
+                    }
+                }
+                m_phaseCount = qMin<int>(count, kPhases);
+                sawPhases = true;
+                break;
+            }
             case protocol::CHARGER_RAW_JSON:
                 // The last field, so nothing after it needs reaching.
                 stop = true;
@@ -107,6 +124,22 @@ void ChargingData::parseStream(const QByteArray &payload) {
         appendLive(m_charge, m_chargePowerW, now);
         emit chargeChanged();
         emit chargeTick();
+    }
+    if (m_phasesLive && sawPhases) {
+        appendPhases(QDateTime::currentMSecsSinceEpoch());
+        emit phasesChanged();
+        emit phasesTick();
+    }
+}
+
+void ChargingData::appendPhases(qint64 nowMs) {
+    // Every reading, not only changes as appendLive keeps: the phase graph draws a line
+    // only up to its last reading, so a phase held steady would stop short of now.
+    for (int i = 0; i < kPhases; ++i) {
+        if (i < m_phaseCount) {
+            m_phases[i].points.append(QPointF(static_cast<double>(nowMs), m_phaseW[i]));
+        }
+        rollBounds(m_phases[i], nowMs);
     }
 }
 
@@ -215,6 +248,29 @@ void ChargingData::parseChargerHistory(const QByteArray &payload) {
         seedSeries(m_charge, points, now);
         emit chargeChanged();
         emit chargeReady();
+    } else if (id.startsWith(QStringLiteral("GridPowerL"))) {
+        bool ok = false;
+        const int phase = id.mid(10).toInt(&ok) - 1;
+        if (!ok || phase < 0 || phase >= kPhases) {
+            return;
+        }
+        seedSeries(m_phases[phase], points, now);
+        if (m_phasesPending > 0) {
+            --m_phasesPending;
+        }
+        if (m_phasesPending == 0) {
+            if (m_phasesLoading) {
+                m_phasesLoading = false;
+                emit phasesLoadingChanged();
+            }
+            emit phasesChanged();
+            emit phasesReady();
+        }
+        logger.debug(QStringLiteral("Grid phase history applied | id=%1 points=%2 status=%3")
+                         .arg(id)
+                         .arg(points.size())
+                         .arg(status));
+        return;
     } else {
         return;  // a series this view doesn't graph
     }
@@ -252,6 +308,20 @@ void ChargingData::rollBounds(Series &s, qint64 nowMs) {
     s.maxY = bounds.maxY;
 }
 
+QVariantList ChargingData::phaseSeries() const {
+    QVariantList list;
+    for (int i = 0; i < kPhases; ++i) {
+        if (i >= m_phaseCount && m_phases[i].points.isEmpty()) {
+            continue;
+        }
+        QVariantMap m = seriesMap(m_phases[i]);
+        m.insert(QStringLiteral("label"), QStringLiteral("L%1").arg(i + 1));
+        m.insert(QStringLiteral("phase"), i);
+        list.append(m);
+    }
+    return list;
+}
+
 QVariantMap ChargingData::seriesMap(const Series &s) {
     QVariantMap m;
     m.insert(QStringLiteral("points"), QVariant::fromValue(s.points));
@@ -281,6 +351,27 @@ void ChargingData::stopLive() {
     m_graphLive = false;
 }
 
+void ChargingData::startPhases() {
+    m_phasesLive = true;
+    requestPhaseHistory();
+}
+
+void ChargingData::stopPhases() {
+    m_phasesLive = false;
+}
+
+void ChargingData::requestPhaseHistory() {
+    m_phasesPending = kPhases;
+    if (!m_phasesLoading) {
+        m_phasesLoading = true;
+        emit phasesLoadingChanged();
+    }
+    for (int i = 1; i <= kPhases; ++i) {
+        sendHistoryRequest(QStringLiteral("GridPowerL%1").arg(i));
+    }
+    logger.info(QStringLiteral("Grid phase history requested"));
+}
+
 void ChargingData::requestMonth() {
     m_monthRequested = true;
     m_server->sendPacket(protocol::frame(protocol::CHARGING_GET_MONTH));
@@ -296,6 +387,9 @@ void ChargingData::onConnectedChanged() {
         setHistoryLoading(true);
         sendHistoryRequest(QStringLiteral("GridPower"));
         sendHistoryRequest(QStringLiteral("ChargePower"));
+    }
+    if (m_phasesLive) {
+        requestPhaseHistory();
     }
     if (m_monthRequested) {
         logger.info(QStringLiteral("Reconnected — re-requesting month charging summary"));

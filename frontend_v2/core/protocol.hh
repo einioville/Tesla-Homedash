@@ -100,8 +100,9 @@ inline constexpr quint8 TRIP_GET_CURRENT = 0x7E;  // F->B: (empty)
 inline constexpr quint8 TRIP_CURRENT = 0x7F;      // B->F: TRIP_DETAIL's body
 
 // MyEnergi (Zappi) charger live stream (backend -> frontend broadcast). A sequence of
-// (sub_id(1B) + value) pairs; each fixed-width sub_id implies its value width. The one
-// variable-width sub_id, CHARGER_RAW_JSON, is length-prefixed (4B).
+// (sub_id(1B) + value) pairs; each fixed-width sub_id implies its value width. The
+// variable-width ones carry their own count (CHARGER_GRID_PHASES, 1B) or length
+// (CHARGER_RAW_JSON, 4B).
 inline constexpr quint8 CHARGER_STREAM = 0x50;
 inline constexpr quint8 CHARGER_STATUS = 0x51;            // uint8 (CHARGER_STATUS_*)
 inline constexpr quint8 CHARGER_PLUG_STATUS = 0x52;       // uint8 (CHARGER_PLUG_*)
@@ -113,6 +114,7 @@ inline constexpr quint8 CHARGER_GRID_POWER = 0x57;        // float64 W (+import/
 inline constexpr quint8 CHARGER_GENERATED_POWER = 0x58;   // float64 W (solar/PV)
 inline constexpr quint8 CHARGER_SUPPLY_FREQUENCY = 0x59;  // float64 Hz
 inline constexpr quint8 CHARGER_L1_PHASE = 0x5A;          // uint8
+inline constexpr quint8 CHARGER_GRID_PHASES = 0x5B;       // count(1B) + count*float64 W, L1 first
 inline constexpr quint8 CHARGER_RAW_JSON = 0x5F;          // len(4B) + UTF-8 JSON (full raw Zappi payload)
 
 // CHARGER_STATUS enum (maps pymyenergi Zappi.status)
