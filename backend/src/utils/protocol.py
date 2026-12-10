@@ -113,8 +113,9 @@ TRIP_CURRENT = 0x7F      # B->F: trip_id/start_ms(8B) + live(1B) + status(1B) + 
 # frame, a CHARGER_STREAM packet is a sequence of (sub_id(1B) + value) pairs; each
 # fixed-width sub_id implies its value width, so fields can be added without a format
 # bump, and a field absent from a given frame just keeps its last value on the
-# frontend. The one variable-width sub_id, CHARGER_RAW_JSON, is length-prefixed (4B)
-# so it stays self-delimiting. The service polls the myenergi cloud (pymyenergi) and
+# frontend. The variable-width sub_ids carry their own count or length
+# (CHARGER_GRID_PHASES a 1-byte count, CHARGER_RAW_JSON a 4-byte length), so they stay
+# self-delimiting. The service polls the myenergi cloud (pymyenergi) and
 # broadcasts this; a new client gets the last frame replayed via stream_everything.
 CHARGER_STREAM = 0x50
 CHARGER_STATUS = 0x51           # uint8: see CHARGER_STATUS_* below
@@ -127,6 +128,9 @@ CHARGER_GRID_POWER = 0x57       # float64: net grid power (W); + import from gri
 CHARGER_GENERATED_POWER = 0x58  # float64: local generation power (W), e.g. solar / PV
 CHARGER_SUPPLY_FREQUENCY = 0x59 # float64: supply frequency (Hz)
 CHARGER_L1_PHASE = 0x5A         # uint8: which phase L1 is wired to (pymyenergi Zappi.l1_phase)
+CHARGER_GRID_PHASES = 0x5B      # count(1B) + count*float64: the household's grid power per
+                                #   phase (W), L1 first; + import / - export. One per grid CT
+                                #   (myenergi_service._grid_phases); count 0 without any.
 CHARGER_RAW_JSON = 0x5F         # length(4B) + UTF-8 JSON: the complete raw pymyenergi
                                 #   Zappi.data payload — every field the myenergi API
                                 #   returned this poll (most never used). Lets new fields

@@ -64,6 +64,13 @@ _MODE_MAP = {
 _CHARGE_ADDED_ID = "ChargeAdded"
 _CHARGE_POWER_ID = "ChargePower"
 _GRID_POWER_ID = "GridPower"
+# Each grid phase's power (W), "GridPowerL1" first, read back by the dashboard's phase
+# graph through CHARGER_GET_HISTORY. Their sum is GridPower.
+_GRID_PHASE_ID = "GridPowerL{}"
+
+# The CT inputs a Zappi reports (ectt1…ectt6 / ectp1…ectp6): its own three and three
+# more through a harvi or the vHub.
+_CT_COUNT = 6
 
 # When a poll fails the myenergi cloud has almost always throttled us (429) or hiccuped
 # (5xx), and every failure also flips pymyenergi's do_query_asn back on, so the *next*
@@ -73,6 +80,23 @@ _GRID_POWER_ID = "GridPower"
 # cadence on the first poll that succeeds.
 _BACKOFF_FACTOR_CAP = 4         # cap the multiplier at 2**4 = 16x the base interval
 _BACKOFF_MAX_INTERVAL_S = 300   # ...and never back off slower than once every 5 minutes
+
+
+def _grid_phases(zappi: Zappi) -> list[tuple[int, float]]:
+    '''
+    The household's grid power per phase, L1 first, as (CT number, W) for each CT the
+    myenergi setup names "Grid" — one per phase on a three-phase supply, summing to
+    the Zappi's grid power. A CT's phase is its ect<n>p field when every grid CT has
+    one; otherwise the CTs' own order, which is what a supply wired CT by phase gives
+    (the dev install's CT4–CT6 carry no phase field).
+    Arguments:
+        zappi (Zappi): The refreshed Zappi.
+    '''
+    cts = [(n, getattr(zappi, f"ct{n}")) for n in range(1, _CT_COUNT + 1)]
+    grid = [(n, ct) for n, ct in cts if ct.is_grid]
+    if grid and all(isinstance(ct.phase, int) for _, ct in grid):
+        grid.sort(key=lambda entry: entry[1].phase)
+    return [(n, float(ct.power or 0.0)) for n, ct in grid]
 
 
 def _describe_exception(e: Exception) -> str:
@@ -139,6 +163,8 @@ class MyEnergiService:
         self.__consecutive_failures = 0
         # Epoch ms of the last successful poll, for the status card.
         self.__last_ok_ms: int | None = None
+        # The grid CTs' numbers, L1 first, as the last poll found them (status card).
+        self.__grid_cts: list[int] = []
 
         # Most recent framed CHARGER_STREAM packet, replayed verbatim to a newly
         # connecting client (same idea as WeatherService.__last_view).
@@ -163,9 +189,15 @@ class MyEnergiService:
         logger.info("Performing initial charger poll")
         await self.__poll()
         self.__scheduler.start()
+        # A tick that wakes late still polls, once: with APScheduler's default 1 s grace
+        # every tick is dropped as a misfire on a host whose wall clock runs ahead of the
+        # event loop's (the WSL dev box: 25 % ahead, each 60 s wait ending 4.6 s late), and
+        # only the poll at startup runs.
         self.__job = self.__scheduler.add_job(
             func=self.__poll,
             trigger=IntervalTrigger(seconds=self.__interval),
+            misfire_grace_time=None,
+            coalesce=True,
         )
         self.__current_interval = self.__interval
 
@@ -195,6 +227,10 @@ class MyEnergiService:
             config.append(["Kyselyväli nyt", f"{self.__current_interval} s"])
         serial = self.__zappi.serial_number if self.__zappi is not None else None
         config.append(["Zappi", str(serial) if serial else (self.__zappi_serial or "Automaattinen")])
+        if self.__last_frame is not None:
+            # Which CTs are read as the phases, so a wrong guess shows on the card.
+            phases = ", ".join(f"L{i} CT{n}" for i, n in enumerate(self.__grid_cts, 1))
+            config.append(["Verkon vaiheet", phases or "Ei verkon CT-mittausta"])
         return {"state": state, "detail": detail, "config": config, "last_ok_ms": self.__last_ok_ms}
 
     def get_run_task(self) -> asyncio.Task:
@@ -273,16 +309,21 @@ class MyEnergiService:
         generated_power = self.__zappi.power_generated
         frequency = self.__zappi.supply_frequency
         l1_phase = self.__zappi.l1_phase
+        phases = _grid_phases(self.__zappi)
         raw = self.__zappi.data
         power = self.__derive_power(charge_added)
+        if [n for n, _ in phases] != self.__grid_cts:
+            self.__grid_cts = [n for n, _ in phases]
+            logger.info("Grid phases read from CTs %s", self.__grid_cts or "none")
 
         self.__last_frame = self.__build_frame(
             status, plug, mode, power, charge_added, voltage,
-            grid_power, generated_power, frequency, l1_phase, raw,
+            grid_power, generated_power, frequency, l1_phase,
+            [watts for _, watts in phases], raw,
         )
         await self.__server.broadcast(self.__last_frame)
 
-        await self.__log_poll(status, charge_added, power, grid_power)
+        await self.__log_poll(status, charge_added, power, grid_power, phases)
         self.__is_charging = _STATUS_MAP.get(status) == protocol.CHARGER_STATUS_CHARGING
         self.__apply_interval()
 
@@ -307,10 +348,11 @@ class MyEnergiService:
             self.__last_energy = (float(charge_added), now)
         return power
 
-    async def __log_poll(self, status, charge_added, power, grid_power) -> None:
+    async def __log_poll(self, status, charge_added, power, grid_power, phases) -> None:
         '''
-        Writes charger telemetry to InfluxDB every poll. GridPower and ChargePower are
-        logged unconditionally so the Charging view's past-hour graphs and the month-to-
+        Writes charger telemetry to InfluxDB every poll. GridPower, its phases and
+        ChargePower are logged unconditionally so the Charging view's past-hour graphs,
+        the dashboard's phase graph and the month-to-
         date home-consumption integral have gap-free data — ChargePower is derived from
         ΔChargeAdded, so it reads 0 when idle, which is the correct value for the graph.
         ChargeAdded (the session accumulator) stays gated to an active session (status
@@ -323,12 +365,17 @@ class MyEnergiService:
             charge_added: Session energy accumulator (kWh) or None.
             power (float): Derived charge power (W).
             grid_power (float): Net grid power (W); + import / - export.
+            phases (list): (CT number, W) per grid phase, L1 first (_grid_phases).
         '''
         when = datetime.now(timezone.utc)
         serial = str(getattr(self.__zappi, "serial_number", "") or self.__zappi_serial or "")
         points = [
             self.__point(serial, _GRID_POWER_ID, float(grid_power or 0.0), when),
             self.__point(serial, _CHARGE_POWER_ID, float(power or 0.0), when),
+        ]
+        points += [
+            self.__point(serial, _GRID_PHASE_ID.format(i), watts, when)
+            for i, (_, watts) in enumerate(phases, 1)
         ]
         if charge_added is not None:
             is_charging = _STATUS_MAP.get(status) == protocol.CHARGER_STATUS_CHARGING
@@ -395,7 +442,7 @@ class MyEnergiService:
 
     def __build_frame(
         self, status, plug, mode, power, charge_added, voltage,
-        grid_power, generated_power, frequency, l1_phase, raw,
+        grid_power, generated_power, frequency, l1_phase, phases, raw,
     ) -> bytes:
         '''
         Serialises the Zappi's live state into a CHARGER_STREAM frame: a sequence of
@@ -412,6 +459,8 @@ class MyEnergiService:
             generated_power: Local generation power (W), e.g. solar, or None.
             frequency: Supply frequency (Hz) or None.
             l1_phase: Which phase L1 is wired to, or None.
+            phases (list[float]): Grid power per phase (W), L1 first; empty without
+                grid CTs.
             raw: The full Zappi.data dict for this poll (or None before first refresh).
         '''
         body = bytes()
@@ -435,6 +484,8 @@ class MyEnergiService:
         body += struct.pack("!d", float(frequency or 0.0))
         body += struct.pack("!B", protocol.CHARGER_L1_PHASE)
         body += struct.pack("!B", max(0, min(255, int(l1_phase or 0))))
+        body += struct.pack("!BB", protocol.CHARGER_GRID_PHASES, len(phases))
+        body += b"".join(struct.pack("!d", watts) for watts in phases)
         body += self.__pack_raw(raw)
         return protocol.frame(protocol.CHARGER_STREAM, body)
 

@@ -6,7 +6,8 @@ are in `../charging_service/CLAUDE.md`.
 - **`myenergi_service.py`** (`MyEnergiService`) polls a myenergi Zappi via `pymyenergi` (cloud
   digest auth), broadcasts its live state as `CHARGER_STREAM`, and logs to the `myenergi_data`
   measurement: `GridPower` + `ChargePower` **every poll** (gap-free for the past-hour graphs and the
-  month home-import integral) and `ChargeAdded` (the session accumulator) **while charging**. Mirrors
+  month home-import integral), `GridPowerL1`… per grid phase every poll too (the dashboard's phase
+  graph, below), and `ChargeAdded` (the session accumulator) **while charging**. Mirrors
   `WeatherService` (initial poll + APScheduler job, last frame cached for `stream_everything`), with
   **one** poll cadence whether or not the car is charging (`pollIntervalSeconds`, default **60 s** to
   stay under the myenergi cloud's rate limit; 10 s throttled us with 429s). There used to be a faster
@@ -20,3 +21,18 @@ are in `../charging_service/CLAUDE.md`.
   `_describe_exception`, which surfaces the HTTP status a `MyenergiException` otherwise hides (its
   ctor stores it in `.code`/`.message` but stringifies to `""`, so the old `str(e)` logged a blank
   reason — issue #18). Optional — skipped when the `.env` creds are unset.
+- **The poll job never misfires** (`misfire_grace_time=None`, `coalesce=True`): a tick that wakes
+  late still polls, once. APScheduler times its waits on the event loop's clock and judges lateness
+  by the wall clock; on the WSL dev box the wall clock runs 25 % ahead, so every 60 s wait ends 4.6 s
+  late, and with the default 1 s grace every tick is dropped and only the poll at startup runs —
+  silently, since `apscheduler` is not one of the logged names. `WeatherService` keeps a grace of
+  its own (300 s).
+
+**The grid phases** (`_grid_phases`) are the CTs the myenergi setup types "Grid", each read as one
+phase of the household's supply: their powers sum to `GridPower` (`grd`). The dev install's Zappi
+reports them as CT4–CT6 (through the vHub; CT1–CT3 are its own "Internal Load" clamps on the charging
+current), with no per-CT phase field, so a phase is the CT's place in that order — L1 the lowest CT
+number — unless every grid CT carries an `ect<n>p` phase, which then wins. Which CT was read as which
+phase shows on the Ylläpito card (*Verkon vaiheet*) and is logged when it changes; a wrongly wired
+order would show there. Each poll streams them as `CHARGER_GRID_PHASES` and logs them as
+`GridPowerL<n>`, which the existing `CHARGER_GET_HISTORY` serves by id.

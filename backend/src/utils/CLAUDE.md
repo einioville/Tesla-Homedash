@@ -171,9 +171,11 @@ the Zappi's live state, a sequence of `sub_id(1B) + value` pairs: `0x51` status
 `uint8`, `0x52` plug `uint8`, `0x53` mode `uint8`, `0x54` charge power `float64` W, `0x55` session
 energy `float64` kWh, `0x56` supply voltage `uint16` V, `0x57` grid power `float64` W
 (+import/−export), `0x58` generated power `float64` W, `0x59` frequency `float64` Hz, `0x5A` L1
-phase `uint8`, and `0x5F` the full raw pymyenergi payload as `len(4B)+UTF-8 JSON` (every field, most
-unused — the one length-prefixed sub-id, so an unknown fixed-width sub-id can't be skipped and stops
-the parse). The `0x80`–`0x87` codes are **request/response** (reply to the requesting client only),
+phase `uint8`, `0x5B` the grid power per phase as `count(1B)` + count×`float64` W (L1 first; 0 without
+grid CTs — `../myenergi_service/CLAUDE.md`), and `0x5F` the full raw pymyenergi payload as
+`len(4B)+UTF-8 JSON` (every field, most unused). The two variable-width sub-ids carry their own count
+or length, but a frontend cannot know the width of a sub-id it does not know, so an unknown one stops
+the parse: a new field goes before `0x5F`, and an older frontend loses only what follows it. The `0x80`–`0x87` codes are **request/response** (reply to the requesting client only),
 served by `charging_service` from stored telemetry + `myenergi_data`; `0x88` (`SPOT_PRICE_STREAM`)
 is a **broadcast** of the live hourly spot price (see `../charging_service/CLAUDE.md`).
 `CHARGING_MONTH`'s 13 doubles, in order: charger_kwh, car_kwh, wasted_kwh, efficiency_pct,
