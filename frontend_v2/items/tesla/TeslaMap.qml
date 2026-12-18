@@ -631,7 +631,7 @@ Item {
             car: Tesla.location && Tesla.location.latitude !== undefined
                  ? QtPositioning.coordinate(Tesla.location.latitude, Tesla.location.longitude)
                  : QtPositioning.coordinate()
-            heading: Tesla.gpsHeading
+            heading: Tesla.heading
             frameCount: root.radarFrameCount
             frameMs: root.radarFrameMs
             newestFrameMs: 3500

@@ -22,6 +22,9 @@ class TeslaData : public TeslaDataGen {
     // When the car stopped being online (epoch ms, the backend's state event); 0 while it is
     // online or has not said. A repeated offline event leaves it where it is.
     Q_PROPERTY(qint64 asleepSince READ asleepSince NOTIFY asleepSinceChanged)
+    // Degrees clockwise from north the car faces where it last reported to be, worked out from its
+    // path (CarTrack): gpsHeading itself comes only now and then.
+    Q_PROPERTY(double heading READ heading NOTIFY headingChanged)
 
 public:
     explicit TeslaData(ServerClient *server, QObject *parent = nullptr);
@@ -39,11 +42,13 @@ public:
     }
 
     qint64 asleepSince() const { return m_asleepSince; }
+    double heading() const { return m_heading; }
     // Where the maps draw the car, fed from the location, heading and speed (CarMotion).
     CarTrack *track() { return &m_track; }
 
 signals:
     void asleepSinceChanged();
+    void headingChanged();
 
 private slots:
     void onPacket(quint8 type, const QByteArray &payload);
@@ -55,6 +60,7 @@ private:
     // The timestamp of the packet being applied, for the NOTIFY handlers it sets off.
     qint64 m_packetTime = 0;
     qint64 m_asleepSince = 0;
+    double m_heading = 0.0;
     CarTrack m_track;
 };
 

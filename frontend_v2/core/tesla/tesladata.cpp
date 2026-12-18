@@ -26,6 +26,14 @@ TeslaData::TeslaData(ServerClient *server, QObject *parent)
             [this]() { m_track.addHeading(gpsHeading(), m_packetTime); });
     connect(this, &TeslaDataGen::vehicleSpeedChanged, this,
             [this]() { m_track.setSpeed(vehicleSpeed(), m_packetTime, m_track.now()); });
+    connect(this, &TeslaDataGen::gearChanged, this,
+            [this]() { m_track.setReversing(gear() == QLatin1String("ShiftStateR")); });
+    connect(&m_track, &CarTrack::changed, this, [this]() {
+        if (m_track.newestHeading() != m_heading) {
+            m_heading = m_track.newestHeading();
+            emit headingChanged();
+        }
+    });
 }
 
 void TeslaData::trackSleep() {

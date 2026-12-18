@@ -59,7 +59,7 @@ QtObject {
     // Degrees clockwise from the car's nose that the wind blows toward: FMI gives where it
     // comes from, against north, and the car's heading is against north too.
     readonly property real windToward: near && now.windDir !== null && now.windDir !== undefined
-                                       ? now.windDir + 180 - Tesla.gpsHeading : 0
+                                       ? now.windDir + 180 - Tesla.heading : 0
 
     // A dry wind of 4 m/s or more, shown as streaks of air.
     readonly property bool airStreaks: wind >= 4 && rain === 0 && snow === 0

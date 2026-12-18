@@ -30,7 +30,14 @@ constexpr double kCatchUpMs = 2000.0;
 constexpr double kJumpMetres = 500.0;
 // Closer than this to the newest fix, the car is on it.
 constexpr double kArrivedMetres = 0.05;
-constexpr int kKeptHeadings = 16;
+// The shortest piece of path whose way is the car's: shorter, the fixes' own error turns it.
+constexpr double kChordMetres = 1.0;
+// A heading corrected by the next fix is turned to over this long.
+constexpr double kTurnEaseS = 0.3;
+// Closer than this to the heading wanted, the car has it.
+constexpr double kTurnedDegrees = 0.1;
+// Slower than this (m/s) the car's own heading is taken over the path's.
+constexpr double kOwnHeadingSpeed = 1.5;
 // Speeds are kept while they are this recent, and the newest older one.
 constexpr double kKeptSpeedsMs = 10000.0;
 // Neither a fix nor a speed for this long and the feed has stopped: a moving car's position
@@ -44,6 +51,12 @@ double metres(double lat1, double lon1, double lat2, double lon2) {
     const double east =
         (lon2 - lon1) * kMetresPerDegree * std::cos(lat1 * std::numbers::pi / 180.0);
     return std::hypot(north, east);
+}
+
+// Degrees clockwise from north from one place to another.
+double bearing(double lat1, double lon1, double lat2, double lon2) {
+    const double east = (lon2 - lon1) * std::cos(lat1 * std::numbers::pi / 180.0);
+    return std::atan2(east, lat2 - lat1) * 180.0 / std::numbers::pi;
 }
 
 double normalized(double degrees) {
@@ -82,12 +95,20 @@ void CarTrack::addFix(double latitude, double longitude, qint64 carMs, double no
     if (m_path.isEmpty()
         || metres(m_path.last().latitude, m_path.last().longitude, latitude, longitude)
                > kJumpMetres) {
-        m_path = {{carMs, latitude, longitude, 0.0}};
+        // Facing as it last did, until its own heading or a new path says otherwise.
+        m_path = {{carMs, latitude, longitude, 0.0,
+                   m_path.isEmpty() ? m_startHeading : newestHeading()}};
         m_distance = 0.0;
+        m_turnLeft = 0.0;
+        m_bend = {false, carMs, latitude, longitude, 0.0, 0.0};
     } else {
-        const Point &last = m_path.last();
-        m_path.append({carMs, latitude, longitude,
-                       last.distance + metres(last.latitude, last.longitude, latitude, longitude)});
+        easeHeading([&]() {
+            const Point &last = m_path.last();
+            m_path.append({carMs, latitude, longitude,
+                           last.distance + metres(last.latitude, last.longitude, latitude, longitude),
+                           last.heading});
+            findHeading();
+        });
     }
     heard(nowMs);
     updateReached();
@@ -96,14 +117,82 @@ void CarTrack::addFix(double latitude, double longitude, qint64 carMs, double no
 }
 
 void CarTrack::addHeading(double degrees, qint64 carMs) {
-    if (!m_headings.isEmpty() && carMs <= m_headings.last().carMs) {
+    if (carMs <= m_headingCarMs) {
         return;
     }
-    m_headings.append({carMs, degrees});
-    if (m_headings.size() > kKeptHeadings) {
-        m_headings.removeFirst();
+    m_headingCarMs = carMs;
+    if (m_path.isEmpty()) {
+        m_startHeading = normalized(degrees);
+        m_faced = true;
+        return;
     }
+    const bool standing = m_speeds.isEmpty() || m_speeds.last().speed < kOwnHeadingSpeed;
+    if (m_bend.valid && !standing) {
+        return;
+    }
+    easeHeading([&]() {
+        Point &last = m_path.last();
+        last.heading = normalized(degrees);
+        m_faced = true;
+        m_bend = {true, last.carMs, last.latitude, last.longitude, last.heading, 0.0};
+    });
     emit changed();
+}
+
+void CarTrack::setReversing(bool reversing) {
+    if (reversing == m_reversing) {
+        return;
+    }
+    m_reversing = reversing;
+    // The path so far was driven the other way: the next way is found from here on.
+    if (m_bend.valid) {
+        const Point &last = m_path.last();
+        m_bend = {true, last.carMs, last.latitude, last.longitude, last.heading, 0.0};
+    }
+}
+
+template <typename Change>
+void CarTrack::easeHeading(Change change) {
+    const bool faced = m_faced;
+    const double shown = pathHeading() + m_turnLeft;
+    change();
+    m_turnLeft = faced ? turn(pathHeading(), shown) : 0.0;
+}
+
+void CarTrack::findHeading() {
+    Point &newest = m_path.last();
+    const double length =
+        metres(m_bend.latitude, m_bend.longitude, newest.latitude, newest.longitude);
+    if (length < kChordMetres) {
+        return;
+    }
+    const double chord =
+        bearing(m_bend.latitude, m_bend.longitude, newest.latitude, newest.longitude)
+        + (m_reversing ? 180.0 : 0.0);
+    // The turn from the last chord to this one, shared out as along an arc through both.
+    const double turned = m_bend.valid ? turn(m_bend.chord, chord) : 0.0;
+    const double share = length / (m_bend.metres + length);
+    m_faced = true;
+    newest.heading = normalized(chord + turned * share);
+    for (Point &point : m_path) {
+        if (point.carMs == m_bend.carMs) {
+            point.heading = normalized(chord - turned * share);
+        }
+    }
+    m_bend = {true, newest.carMs, newest.latitude, newest.longitude, normalized(chord), length};
+}
+
+double CarTrack::pathHeading() const {
+    if (m_path.isEmpty()) {
+        return 0.0;
+    }
+    if (m_path.size() < 2 || m_distance >= m_path.last().distance) {
+        return m_path.last().heading;
+    }
+    const Point &a = m_path.at(0);
+    const Point &b = m_path.at(1);
+    const double k = (m_distance - a.distance) / (b.distance - a.distance);
+    return a.heading + turn(a.heading, b.heading) * k;
 }
 
 void CarTrack::setSpeed(double kmh, qint64 carMs, double nowMs) {
@@ -128,6 +217,7 @@ CarTrack::State CarTrack::advance(double nowMs) {
                 m_speed = speedAt(nowMs - kLagS * 1000.0);
                 const double newest = m_path.last().distance;
                 m_distance = std::clamp(newest - roadSince(nowMs), m_distance, newest);
+                m_turnLeft = 0.0;
             } else {
                 const double stepMs = kStepS * 1000.0;
                 for (double at = nowMs - elapsed; at < nowMs; at += stepMs) {
@@ -144,11 +234,11 @@ CarTrack::State CarTrack::advance(double nowMs) {
         return state;
     }
     state.valid = true;
+    state.heading = normalized(pathHeading() + m_turnLeft);
     const Point &last = m_path.last();
     if (m_distance >= last.distance) {
         state.latitude = last.latitude;
         state.longitude = last.longitude;
-        state.heading = m_headings.isEmpty() ? 0.0 : normalized(m_headings.last().degrees);
         return state;
     }
     // updateReached() leaves the car on the first segment.
@@ -157,15 +247,18 @@ CarTrack::State CarTrack::advance(double nowMs) {
     const double k = (m_distance - a.distance) / (b.distance - a.distance);
     state.latitude = a.latitude + (b.latitude - a.latitude) * k;
     state.longitude = a.longitude + (b.longitude - a.longitude) * k;
-    state.heading = headingAt(a.carMs + (b.carMs - a.carMs) * k);
     return state;
 }
 
 bool CarTrack::moving() const {
-    return !m_path.isEmpty() && m_distance < m_path.last().distance;
+    return !m_path.isEmpty() && (m_distance < m_path.last().distance || m_turnLeft != 0.0);
 }
 
 void CarTrack::step(double seconds, double atMs) {
+    m_turnLeft *= std::exp(-seconds / kTurnEaseS);
+    if (std::abs(m_turnLeft) < kTurnedDegrees) {
+        m_turnLeft = 0.0;
+    }
     const double newest = m_path.last().distance;
     const double lead = newest - m_distance;
     const double then = speedAt(atMs - kLagS * 1000.0);
@@ -198,27 +291,6 @@ void CarTrack::updateReached() {
         m_reachedMs = reached;
         emit reachedChanged();
     }
-}
-
-double CarTrack::headingAt(double carMs) const {
-    if (m_headings.isEmpty()) {
-        return 0.0;
-    }
-    if (carMs >= m_headings.last().carMs) {
-        return normalized(m_headings.last().degrees);
-    }
-    if (carMs <= m_headings.first().carMs) {
-        return normalized(m_headings.first().degrees);
-    }
-    for (qsizetype i = m_headings.size() - 1; i > 0; --i) {
-        const Heading &a = m_headings.at(i - 1);
-        if (a.carMs <= carMs) {
-            const Heading &b = m_headings.at(i);
-            const double k = (carMs - a.carMs) / static_cast<double>(b.carMs - a.carMs);
-            return normalized(a.degrees + turn(a.degrees, b.degrees) * k);
-        }
-    }
-    return normalized(m_headings.first().degrees);
 }
 
 double CarTrack::reportedSpeed(double nowMs) const {

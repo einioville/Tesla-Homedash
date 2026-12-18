@@ -115,7 +115,7 @@ its fixes at the speed it reported 1.5 s earlier, from the shared `CarTrack`
 (`../../core/CLAUDE.md`), not a `Behavior` gliding a second toward each new fix: that assumes a fix
 every second, and the car skips samples and stamps them up to a second off, so such an arrow stands
 still and then covers two seconds of road in one. Heading-up turns the map by the arrow's `heading`,
-which is the car's GpsHeading at the point shown, so the map turns where the path does.
+worked out from the path at the point shown (`core/CLAUDE.md`), so the map turns where the path does.
 
 ## The basemap — `BasemapPlugin.qml`, `BasemapSwitch.qml`, `MapCoverage.js` (#59)
 

@@ -165,7 +165,7 @@ Item {
                 z: 6
                 coordinate: visible ? QtPositioning.coordinate(Tesla.location.latitude, Tesla.location.longitude)
                                     : QtPositioning.coordinate()
-                rotation: Tesla.gpsHeading
+                rotation: Tesla.heading
                 anchorPoint.x: carIcon.width / 2
                 anchorPoint.y: carIcon.height / 2
                 sourceItem: Image {

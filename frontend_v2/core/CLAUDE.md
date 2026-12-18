@@ -314,7 +314,7 @@ summed; no backend, or no answer in 15 s, finishes with the frontend's half done
 ## `CarTrack`, `CarMotion` — `tesla/cartrack.{hh,cpp}`, `tesla/carmotion.{hh,cpp}`
 
 Where the maps draw the car (`../items/tesla/CLAUDE.md`). `TeslaData` owns the `CarTrack` and hands
-it each fix and heading with the packet's car timestamp, and each speed as it arrives; it moves the
+it each fix and heading with the packet's car timestamp, the gear, and each speed as it arrives; it moves the
 car along its fixes 1.5 s behind the car, at the speed reported then. Each `TeslaMap` reads it
 through a `CarMotion` (`source: Tesla`), and `CurrentDrive` takes each fix into the drawn route once
 the car has reached it (`fixAdded`, `reachedChanged`). More in `cartrack.hh`:
@@ -326,6 +326,14 @@ the car has reached it (`fixAdded`, `reachedChanged`). More in `cartrack.hh`:
   shown eases toward it over 0.4 s, and the car brakes into the newest fix instead of passing it.
   Replayed over three logged drives, it stalled in at most 0.4 % of the frames and never dashed,
   where a glide of a fixed second toward each new fix stalled in 7–34 % and dashed in up to 30 %.
+- **The car's heading is worked out from the path, not read from `GpsHeading`**, which the car is
+  asked for only every 10 s: at 1 s it alone took a third of the Teslemetry plan's streaming allowance.
+  Each fix gets the way of an arc through it and the two before, turned by 180° in R; the car's own
+  heading counts below 1.5 m/s and before the first fix. Replayed over 21 logged drives with a
+  heading every 10 s, the arrow was within 4° of the one drawn from a heading every second in nine
+  frames out of ten, and over 30° off in 0.2 %, most of them where the fixes themselves jumped;
+  the 10 s headings alone were over 30° off in 10 %. `Tesla.heading` is the heading at the newest
+  fix, for what draws the car where it last reported to be: read it, never `Tesla.gpsHeading`.
 - **`advance(now)` is the one clock**: every `CarMotion` asking in a frame gets the same place, and
   one asked after more than 2 s (no map was live) places the car at once.
 - **`CarMotion` steps on a `FrameTicker`** (`../frameticker.hh`, a `QAbstractAnimation` that
