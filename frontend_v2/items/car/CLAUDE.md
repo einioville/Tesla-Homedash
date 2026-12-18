@@ -275,8 +275,9 @@ Blender action of its own, `DriverDoor_Open`, `PassengerDoor_Open`, `RearLeftDoo
 - **`CarView` swings them** (`driverDoorOpen`, `passengerDoorOpen`, `rearLeftDoorOpen`,
   `rearRightDoorOpen`; its `Door`s), each over its Timeline's own length, so a door retimed or
   reshaped in Blender needs no change here as long as its action keeps its name. The frames are
-  milliseconds. Off screen a door is set at once. **Nothing sets them**: the car's door state is
-  not among the streamed fields.
+  milliseconds. Off screen a door is set at once. `CarCard` binds them to the car's doors
+  (`Tesla.doorDriverFront`, `doorPassengerFront`, `doorDriverRear`, `doorPassengerRear`): the
+  driver's side is the left, as the model is left-hand drive.
 - **A door opens only once the car is measured**: an open one would widen the bounds that scale and
   centre the car.
 - **Imported with `--manualAnimations`**: without it every Timeline runs in a loop from the load,

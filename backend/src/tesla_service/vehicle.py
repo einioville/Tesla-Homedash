@@ -28,6 +28,20 @@ def _stream_batch(stream_data) -> bytes:
     )
 
 
+def _with_doors(vehicle_data: dict) -> dict:
+    '''
+    Splits the doors out of DoorState, the one field Teslemetry sends for all of
+    them ({"DriverFront": true, ...}), into a field per door named as in
+    config.json ("DoorDriverFront"), true while it is open.
+    Arguments:
+        vehicle_data (dict): One stream event's data, {field name: value}.
+    '''
+    doors = vehicle_data.get("DoorState")
+    if not isinstance(doors, dict):
+        return vehicle_data
+    return vehicle_data | {f"Door{door}": is_open for door, is_open in doors.items()}
+
+
 class Vehicle:
     def __init__(
         self,
@@ -195,7 +209,7 @@ class Vehicle:
             return
 
         async with self.__async_lock:
-            vehicle_data = data["data"]
+            vehicle_data = _with_doors(data["data"])
             update_tasks = []
             stream_tasks = []
             log = []

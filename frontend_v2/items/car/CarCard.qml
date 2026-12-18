@@ -255,6 +255,10 @@ Item {
         // for good.
         roadSpeed: carMotion.fresh ? (car.reversing ? -1 : 1) * Tesla.vehicleSpeed / 3.6 : 0
         live: card.isCurrent
+        driverDoorOpen: Tesla.doorDriverFront
+        passengerDoorOpen: Tesla.doorPassengerFront
+        rearLeftDoorOpen: Tesla.doorDriverRear
+        rearRightDoorOpen: Tesla.doorPassengerRear
         weather: CarWeather {}
     }
 

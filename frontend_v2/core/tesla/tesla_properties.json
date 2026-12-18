@@ -46,6 +46,10 @@
         { "name": "RearDefrostEnabled", "streamId": 42, "type": "bool", "unit": "" },
         { "name": "SeatHeaterLeft", "streamId": 43, "type": "double", "unit": "" },
         { "name": "SeatHeaterRight", "streamId": 44, "type": "double", "unit": "" },
-        { "name": "ACChargingEnergyIn", "streamId": 46, "type": "double", "unit": "kWh" }
+        { "name": "ACChargingEnergyIn", "streamId": 46, "type": "double", "unit": "kWh" },
+        { "name": "DoorDriverFront", "streamId": 48, "type": "bool", "unit": "" },
+        { "name": "DoorPassengerFront", "streamId": 49, "type": "bool", "unit": "" },
+        { "name": "DoorDriverRear", "streamId": 50, "type": "bool", "unit": "" },
+        { "name": "DoorPassengerRear", "streamId": 51, "type": "bool", "unit": "" }
     ]
 }

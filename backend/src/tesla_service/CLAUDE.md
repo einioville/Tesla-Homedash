@@ -40,6 +40,10 @@
   boundary-fill) — all served by request/response handlers that reply to the requesting client only.
   **Talks to:** `InfluxDBHandler` (write/read), `Server` (broadcast/send_to), Teslemetry REST
   (aiohttp).
+  **The doors come as one field**, `DoorState` (`{"DriverFront": true, …}`, true while open), which
+  `_with_doors` splits into a bool field per door before the config lookup: `DoorDriverFront`,
+  `DoorPassengerFront`, `DoorDriverRear` and `DoorPassengerRear` are in `tesla data`; the two trunk
+  lids it names (`TrunkFront`, `TrunkRear`) are dropped as any field config.json does not list.
 - **`vehicle_data_property.py`**: `VehicleDataProperty` stores one field's value/timestamp,
   evaluates its sympy `formula`, serializes to the wire format (`get_stream_data`), builds Influx
   points, supports `lock_value_until` (the pending-state lock), `apply_sleep_default` (force-reset

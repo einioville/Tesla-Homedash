@@ -163,6 +163,34 @@
             "formula": null,
             "stream_id": 20
         },
+        "DoorDriverFront": {
+            "category": "Vehicle state",
+            "unit": null,
+            "log": false,
+            "formula": null,
+            "stream_id": 48
+        },
+        "DoorPassengerFront": {
+            "category": "Vehicle state",
+            "unit": null,
+            "log": false,
+            "formula": null,
+            "stream_id": 49
+        },
+        "DoorDriverRear": {
+            "category": "Vehicle state",
+            "unit": null,
+            "log": false,
+            "formula": null,
+            "stream_id": 50
+        },
+        "DoorPassengerRear": {
+            "category": "Vehicle state",
+            "unit": null,
+            "log": false,
+            "formula": null,
+            "stream_id": 51
+        },
         "Odometer": {
             "category": "Vehicle state",
             "unit": "km",
