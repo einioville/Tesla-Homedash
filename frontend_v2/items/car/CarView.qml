@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
+import QtQuick.Timeline
 import QtQuick3D
 import frontend_v2
 
@@ -40,6 +41,12 @@ Item {
     property bool reversing: false
     // Whether the plain road and the weather may move; still, they render nothing.
     property bool live: false
+    // Which doors stand open. Each swings as the model animates it; a model without its
+    // animation keeps it shut.
+    property bool driverDoorOpen: false
+    property bool passengerDoorOpen: false
+    property bool rearLeftDoorOpen: false
+    property bool rearRightDoorOpen: false
     // The weather round the car (CarWeather.qml): what falls, the wind, the floor wet or under
     // snow, fog and lightning.
     required property CarWeather weather
@@ -101,12 +108,13 @@ Item {
     // A clear-coated metal is the car's paint: it is drawn by paintMaterial in its colour, one
     // material per source (`paints`, shared across the model's parts), as Qt's own drew a
     // saturated paint grey (paint.frag says why).
-    // DAE and FBX carry no transparency and no roughness, so every material arrives opaque
-    // and a perfect mirror (roughness 0). A material named for glass is drawn by glassMaterial,
-    // one per model, as the model's own space places its headlight covers (framing.measure()).
-    // Any other still at roughness 0 gets a sheen if plain and goes matte if textured (the
-    // tyres, the cabin), which a sheen turned grey. A glTF export keeps its own glass, which
-    // this leaves alone.
+    // A material named for glass is drawn by glassMaterial whatever the model gave it, one per
+    // model, as the model's own space places its headlight covers (framing.measure()): DAE and
+    // FBX carry no transparency, and what a glTF carries is the exporter's, not the smoked
+    // glass fitted to the Tesla app.
+    // DAE and FBX carry no roughness either, so every material arrives a perfect mirror
+    // (roughness 0). Any other still so gets a sheen if plain and goes matte if textured (the
+    // tyres, the cabin), which a sheen turned grey.
     function finish(model, paints) {
         const materials = []
         let replaced = false
@@ -121,8 +129,7 @@ Item {
                     paints.set(material, paintMaterial.createObject(loader.item, { paintColor: material.baseColor }))
                 materials.push(paints.get(material))
                 replaced = true
-            } else if (/glass/i.test(material.objectName) && material.alphaMode === PrincipledMaterial.Default
-                       && material.opacity === 1) {
+            } else if (/glass/i.test(material.objectName)) {
                 materials.push(glassMaterial.createObject(loader.item))
                 replaced = true
             } else {
@@ -194,6 +201,8 @@ Item {
         property vector3d center
         property vector3d size: Qt.vector3d(1, 1, 1)
         readonly property real scale: carLength / Math.max(size.x, size.z, 1e-6)
+        // The model's animations by name, once it is measured.
+        property var timelines: ({})
 
         function models() {
             const found = []
@@ -245,9 +254,44 @@ Item {
                     material.noseAxis = along.times(2 / along.dotProduct(along))
                 }
             }
+            const found = {}
+            for (const object of loader.item.resources) {
+                if (object instanceof Timeline)
+                    found[object.objectName] = object
+            }
+            timelines = found
             measured = true
         }
     }
+
+    // A door of the model, swung by its own animation, which balsam writes as a Timeline named as
+    // in Blender: shut at frame 0, open at the last, eased in its keyframes, its frames being
+    // milliseconds. Not before the car is measured, which takes its doors as shut; set at once
+    // while not live, as an animation would redraw the whole window.
+    component Door: QtObject {
+        id: door
+
+        required property string animation
+        required property bool opened
+        readonly property Timeline timeline: framing.timelines[animation] ?? null
+        property real swing: timeline && opened ? 1 : 0
+
+        Behavior on swing {
+            enabled: root.live
+            NumberAnimation { duration: door.timeline?.endFrame ?? 0 }
+        }
+        onSwingChanged: {
+            if (!timeline)
+                return
+            timeline.enabled = true
+            timeline.currentFrame = swing * timeline.endFrame
+        }
+    }
+
+    Door { animation: "DriverDoor_Open"; opened: root.driverDoorOpen }
+    Door { animation: "PassengerDoor_Open"; opened: root.passengerDoorOpen }
+    Door { animation: "RearLeftDoor_Open"; opened: root.rearLeftDoorOpen }
+    Door { animation: "RearRightDoor_Open"; opened: root.rearRightDoorOpen }
 
     // How far the road's markings have run, in metres, and the speed they run at: eased
     // toward roadSpeed over about a second, as each report steps it.

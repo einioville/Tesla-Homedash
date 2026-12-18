@@ -180,7 +180,7 @@ Taken from the `find_package` line in `frontend_v2/CMakeLists.txt`:
 
 ```cmake
 find_package(Qt6 REQUIRED COMPONENTS
-    Quick Network Concurrent Svg Location Positioning
+    Quick Quick3D Quick3DHelpers QuickTimeline Network Concurrent Svg Location Positioning
     QuickControls2 Core5Compat Graphs LabsFolderListModel VirtualKeyboard ShaderTools)
 ```
 
@@ -191,6 +191,7 @@ find_package(Qt6 REQUIRED COMPONENTS
 | `Network`, `Concurrent` | base install (qtbase) | `ServerClient`, off-thread image decode |
 | `Svg` | base install (qtsvg) | every icon in `resources/icons/` |
 | `Location`, `Positioning` | `-m qtlocation qtpositioning` | `TeslaMap`, `TripMap` |
+| `Quick3D`, `Quick3DHelpers`, `QuickTimeline` | `-m qtquick3d qtquicktimeline` (the online installer adds them with Qt Graphs) | the dashboard's 3D car and its doors' animations |
 | `Graphs` | `-m qtgraphs` | `HistoryGraph`, trip + charging graphs |
 | `Core5Compat` | `-m qt5compat` | retained Qt5 APIs in `core/` |
 | `VirtualKeyboard` | `-m qtvirtualkeyboard` | the in-app on-screen keyboard (`Main.qml`) |
@@ -202,7 +203,7 @@ find_package(Qt6 REQUIRED COMPONENTS
 ```bash
 python3 -m pip install --user aqtinstall     # or: pipx install aqtinstall
 python3 -m aqt install-qt linux desktop 6.12.0 linux_gcc_64 \
-    -m qtlocation qtpositioning qtgraphs qt5compat qtvirtualkeyboard qtshadertools \
+    -m qtlocation qtpositioning qtgraphs qtquick3d qtquicktimeline qt5compat qtvirtualkeyboard qtshadertools \
        qtmultimedia qtwayland \
     -O ~/Qt
 ```

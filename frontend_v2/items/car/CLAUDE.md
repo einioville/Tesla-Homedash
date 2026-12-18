@@ -220,30 +220,35 @@ The model is a prototype the maintainer will go on editing in Blender.
 - **`Car.qml` is code the app runs**, loaded by a `Loader3D` with the app's rights. The folder is
   written only by the import script and by hand on the dev box (below); nothing on the device (the
   USB photo import included) writes there.
-- **The import is edited by hand afterwards.** A fresh import from the bought DAE undoes these, so
-  redo them, or set them in Blender for the glTF export:
+- **The import is edited by hand afterwards.** A fresh import undoes these, so redo them, or set
+  them in Blender for the glTF export:
   - **The paint is the maintainer's car's, Deep Blue Metallic (PPSB)**, on `Material.010` (the
-    body) and `Material.013` (the mirror caps, body-coloured on the real car): `baseColor`
-    `#1F50B4`, `metalness` 0.8, `roughness` 0.4, `clearcoatAmount` 1, `clearcoatRoughnessAmount`
-    0.05. Only the colour is used: a clear-coated metal is what marks a material as the paint, which
-    `CarView` draws with its own shader (*The paint and the glass*). The colour was picked by the
-    user against the Tesla app's render of the same paint; the touch-up swatch, `#2E4058`, came out
-    slate grey under this studio.
+    body, the doors and the mirror caps): `baseColor` `#1F50B4`, `metalness` 0.8, `roughness` 0.4,
+    `clearcoatAmount` 1, `clearcoatRoughnessAmount` 0.05. Only the colour is used: a clear-coated
+    metal is what marks a material as the paint, which `CarView` draws with its own shader (*The
+    paint and the glass*). The colour was picked by the user against the Tesla app's render of the
+    same paint; the touch-up swatch, `#2E4058`, came out slate grey under this studio.
+    (`Material.013` is the mirrors' glass, left as it comes.)
   - **The rear screen is dark**: `Geocockpithrsub000332Mtl` is a plain `#010101`, like the front
-    screen (part of `Material.016`). The import gave it a seat-heating picture
-    (`maps/Image_0.020.png`, deleted) and `emissiveFactor` 1, which lit it white whatever its
-    colour.
+    screen (part of `Material.016`). The import gives it a seat-heating picture and
+    `emissiveFactor` 1, which light it white whatever its colour.
+  - **The window trim, the door handles and the tyres are matte** (`Geodoorl2sub11Mtl`,
+    `Tire1Mtl`: `roughness` 0.7, the tyres without their metalness and roughness maps). The GLB
+    has the trim at roughness 0 and an all-black roughness map on the tyres: mirrors, both.
+  - **The doors' inner panes have a material of their own**, `Window Inner`: `#0b0e12` at opacity
+    0.3, the second of the two glasses in each door's `materials`. The GLB gives them the outer
+    panes' material, which the app smokes, and the far windows seen through the car went black.
 
 ## Which format
 
-The purchase came as `.blend`, `.dae`, `.fbx`, `.obj` + `.mtl` and `.stl`, plus three textures.
-**The DAE is the one imported**, with its `Textures` folder: its texture links are file names. The
-FBX names its textures without an extension, so balsam wrote `maps/.` for all three. OBJ and STL
-lose parts of the material set (STL all of it), and Qt reads no `.blend`. None of them carries
-transparency.
+**The car imported is the maintainer's edited one, as glTF 2.0 binary (`.glb`) from Blender**: it
+keeps the doors' animations, metalness, roughness and the textures (embedded). The purchase itself
+came as `.blend`, `.dae`, `.fbx`, `.obj` + `.mtl` and `.stl`, plus three textures; of those the DAE
+imports best, with its `Textures` folder, as its texture links are file names. The FBX names its
+textures without an extension, so balsam wrote `maps/.` for all three. OBJ and STL lose parts of
+the material set (STL all of it), and Qt reads no `.blend`. None of them carries transparency.
 
-**For the edited model, export glTF 2.0 binary (`.glb`) from Blender**: it keeps metalness,
-roughness, the glass's alpha and the textures (embedded). The conventions the scene relies on:
+The conventions the scene relies on:
 
 - **Y up, the nose facing +Z** — glTF's convention, which Blender's exporter produces from a car
   facing −Y in Blender. `CarView.frontQuarter` turns yaw 0 to the front-left three-quarter view
@@ -255,26 +260,47 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
   never happens and the car stays blank until the scene next changes — a drag (measured: nothing
   drawn after a fade, the car without one). The camera's distance follows the card's size and is
   fitted for `maxPitch`, so tilting the car toward its roof does not zoom.
-- **Glass is found by name, the paint by kind.** A material whose name contains "glass" and that
-  arrives opaque, as from DAE or FBX, is drawn as the car's glass, and a clear-coated metal as the
-  paint (*The paint and the glass*). A glTF export's own glass is left alone.
+- **Glass is found by name, the paint by kind.** A material whose name contains "glass" is drawn as
+  the car's glass, whatever the model gave it, and a clear-coated metal as the paint (*The paint
+  and the glass*). The GLB's own glass is a stand-in its export script sets.
+- **The doors are shut at frame 0**, which the bounds above are measured at.
+
+## The doors
+
+Each door (`Door_FL`, `Door_FR`, `Door_RL`, `Door_RR`) is a node with its origin on its hinge and a
+Blender action of its own, `DriverDoor_Open`, `PassengerDoor_Open`, `RearLeftDoor_Open` and
+`RearRightDoor_Open`: shut at the start, 65° open at the end, 1.2 s, eased in its keyframes.
+`balsam` writes each as a Qt Quick `Timeline` with the action's name as `objectName`.
+
+- **`CarView` swings them** (`driverDoorOpen`, `passengerDoorOpen`, `rearLeftDoorOpen`,
+  `rearRightDoorOpen`; its `Door`s), each over its Timeline's own length, so a door retimed or
+  reshaped in Blender needs no change here as long as its action keeps its name. The frames are
+  milliseconds. Off screen a door is set at once. **Nothing sets them**: the car's door state is
+  not among the streamed fields.
+- **A door opens only once the car is measured**: an open one would widen the bounds that scale and
+  centre the car.
+- **Imported with `--manualAnimations`**: without it every Timeline runs in a loop from the load,
+  all the doors swinging and the card redrawn for ever.
+- **`Car.qml` needs the `QtQuick.Timeline` module**, which CMake requires and `CarView` imports: a
+  release bundle carries only the QML modules the app's own files import, and `Car.qml` is outside
+  them. A kit without the module would fail to load the car.
 
 ## What it costs the Pi
 
-- **The import merges the car into one mesh with a subset per material** (`--optimizeMeshes
-  --optimizeGraph`): the source's 693 parts would be 693 draw calls, the merged car is 19 (176 k
-  triangles, 8 MB). It also merges the node tree, so a part that should move on its own (a door,
-  the charge port) needs `--optimizeGraph` dropped and that part kept as a named object.
-- **The import adds levels of detail** (`--generateMeshLevelsOfDetail`, 17 MB), which Qt picks
+- **The import merges the car into five meshes with a subset per material**, the body and each door
+  (`--optimizeMeshes --optimizeGraph`; a node the model animates is kept apart by itself): the
+  source's 736 parts would be as many draw calls, the merged car is 66 a view (179 k triangles),
+  twice that parked, with the reflection. Parts whose vertices carry different attributes do not
+  merge even with the same material: the parts made for the doors have no UV map, which splits
+  each material they share with the rest. The same car with its doors fixed, in one mesh, takes 21.
+- **The import adds levels of detail** (`--generateMeshLevelsOfDetail`), which Qt picks
   by the car's size on screen, each camera with its `levelOfDetailBias`. Counted on the dashboard's
-  card (indices drawn, three to a triangle): the full car 529 593; driving 20 313, zoomed out
-  13 164, zoomed in to 2.5 about 100 000; the reflection 72 264 parked. **Parked the main camera
-  takes the full car** (bias 0, rising with `drive`): the automatic choice there, 72 264, opens
-  holes in the windscreen and dents the bonnet. Driving and in the reflection the two look alike
-  (the driving view's car sparkles less, its sub-pixel triangles gone). An import made before
-  this has none and is drawn in full everywhere; importing again undoes the hand edits below, so
-  for an edited `Car.qml` convert into a scratch folder (`--output`) and copy only its `meshes/`
-  over the car's.
+  card (indices drawn, three to a triangle): the full car 537 240; driving 20 178; the reflection
+  69 489 parked. **Parked the main camera takes the full car** (bias 0, rising with `drive`): the
+  automatic choice there opens holes in the windscreen and dents the bonnet. Driving and in the
+  reflection the two look alike (the driving view's car sparkles less, its sub-pixel triangles
+  gone). For an edited `Car.qml` whose model changed only in shape, convert into a scratch folder
+  (`--output`) and copy only its `meshes/` over the car's, which keeps the hand edits.
 - **The card is live only while it is seen**: the dashboard current, the views not under the
   screensaver and the panel not off (`DashboardView`). Hidden but live, its weather steps draw the
   whole window 30 times a second (measured), and the charging chevrons would step all night.
@@ -299,9 +325,9 @@ roughness, the glass's alpha and the textures (embedded). The conventions the sc
     brighter, they lit the lower doors as brightly as the roof.
   - **`finish()` gives a DAE's materials what it lacks** — it carries no transparency and no
     roughness, so all arrive opaque and as perfect mirrors. The glass and the paint get shaders of
-    their own (below). Every other material still at roughness 0 gets 0.2 if plain, a sheen that
-    spreads the studio into soft gradients, and 0.7 if textured (the tyres, the cabin), which the
-    sheen turned grey. A glTF export keeps its own.
+    their own (below). Every other material still at roughness 0 and no metal gets 0.2 if plain, a
+    sheen that spreads the studio into soft gradients, and 0.7 if textured (the tyres, the cabin),
+    which the sheen turned grey. A glTF export keeps its own roughness.
   - **A studio can be swapped at run time when it is a baked `.ktx`**: a swap of
     `lightProbe.source` drew the car as a fresh start does. An `.hdr` that Qt filters itself kept
     part of the first probe's cube map, so a swapped-in studio still showed the old one's shapes

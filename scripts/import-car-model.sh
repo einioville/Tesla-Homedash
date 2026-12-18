@@ -79,12 +79,14 @@ for extra in "${EXTRAS[@]}"; do
 done
 
 # One mesh with a subset per material: the source's hundreds of parts would be as many
-# draw calls on the Pi. Parts that are to move on their own (a door, the charge port)
-# would need --optimizeGraph dropped and to be kept as named nodes. With levels of
-# detail, which Qt picks by the car's size on screen: the driving view, from far off,
-# draws a fortieth of the 176 k triangles (frontend_v2/items/car/CLAUDE.md).
+# draw calls on the Pi. A part the model animates (a door) keeps a node and a mesh of its
+# own, merged the same way. --manualAnimations, as balsam's own animations play in a loop
+# from the moment the car loads: all its doors swinging, and the card redrawn for ever.
+# With levels of detail, which Qt picks by the car's size on screen: the driving view, from
+# far off, draws a small part of the car's triangles (frontend_v2/items/car/CLAUDE.md).
 # balsam names each texture it cannot find ("Failed to find texture") and leaves it out.
 "$BALSAM" --optimizeMeshes --optimizeGraph --joinIdenticalVertices --generateMeshLevelsOfDetail \
+    --manualAnimations \
     -o "$STAGE/out" "$STAGE/in/car.${EXT,,}" 2>&1 | grep -v '^generated file:' >&2 || true
 [[ -f "$STAGE/out/Car.qml" ]] || { echo "balsam wrote no Car.qml from $MODEL" >&2; exit 1; }
 

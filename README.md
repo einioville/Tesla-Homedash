@@ -40,7 +40,7 @@ Tesla-Homedash is a desktop dashboard that brings live vehicle telemetry, music,
 - [teslemetry-stream](https://pypi.org/project/teslemetry-stream/) — Teslemetry WebSocket client.
 
 ### C++
-- [Qt 6](https://www.qt.io/) — the frontend is a Qt 6 Quick (QML) application, using the `Quick`, `Quick3D`, `QuickControls2`, `Network`, `Concurrent`, `Svg`, `Location`, `Positioning`, `Graphs`, `Core5Compat`, `LabsFolderListModel` and `VirtualKeyboard` modules (Qt 6.12 or newer), and Qt Shader Tools to build its shaders.
+- [Qt 6](https://www.qt.io/) — the frontend is a Qt 6 Quick (QML) application, using the `Quick`, `Quick3D`, `QuickTimeline`, `QuickControls2`, `Network`, `Concurrent`, `Svg`, `Location`, `Positioning`, `Graphs`, `Core5Compat`, `LabsFolderListModel` and `VirtualKeyboard` modules (Qt 6.12 or newer), and Qt Shader Tools to build its shaders.
 - [CMake](https://cmake.org/) 3.16 or newer — the frontend's build system.
 - A C++20-capable compiler (MSVC 2019 16.10+, GCC 10+, or Clang 12+).
 
@@ -92,7 +92,7 @@ In the installer's **Additional Libraries** step, make sure the following module
 
 The other Qt modules the frontend links against — `Core`, `Gui`, `Network`, `Quick`, `QuickControls2`, `Svg`, `Concurrent` and `LabsFolderListModel` — are part of the default Qt 6 install and don't need to be enabled separately.
 
-All of the modules above but Qt Multimedia are `REQUIRED` in `frontend_v2/CMakeLists.txt`, so leaving one unchecked makes `cmake` fail at configure time rather than at build time; without Qt Multimedia the on-screen keyboard fails to load at run time. So are **Qt Shader Tools**, which compiles the climate animation's shaders, and **Qt Quick 3D**, which draws the car on the home view; neither needs a box of its own, because the installer selects both with Qt Graphs.
+All of the modules above but Qt Multimedia are `REQUIRED` in `frontend_v2/CMakeLists.txt`, so leaving one unchecked makes `cmake` fail at configure time rather than at build time; without Qt Multimedia the on-screen keyboard fails to load at run time. So are **Qt Shader Tools**, which compiles the climate animation's shaders, **Qt Quick 3D**, which draws the car on the home view, and **Qt Quick Timeline**, which its doors' animations use; none needs a box of its own, because the installer selects all three with Qt Graphs.
 
 Take note of the install path the installer reports when it finishes (for example `~/Qt/6.12.0/gcc_arm64/` on the Pi). You'll pass it to CMake when building the frontend later.
 
