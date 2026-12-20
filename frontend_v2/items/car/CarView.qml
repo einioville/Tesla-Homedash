@@ -50,6 +50,19 @@ Item {
     property bool frunkOpen: false
     property bool trunkOpen: false
     property bool chargePortOpen: false
+    // Which of its exterior lights are on, each the model's own lamps (`lampLight`). Both turn
+    // signals are the hazards. The rear running lights stay on under the brake lights. The car
+    // streams nothing of its low beams, so nothing sets them but a review (CLAUDE.md, *The lights*).
+    property bool drl: true
+    property bool runningLights: true
+    property bool lowBeams: false
+    property bool highBeams: false
+    property bool braking: false
+    property bool turnLeft: false
+    property bool turnRight: false
+    // How far the front wheels are turned on the road, degrees between them, left positive: not the
+    // angle at the steering wheel. The car streams neither, so nothing sets it but a review.
+    property real steeringAngle: 0
     // The model's named points, where the card's controls attach (CarCallouts.qml).
     readonly property CarPoint frunkPoint: CarPoint { name: "Frunk" }
     readonly property CarPoint trunkPoint: CarPoint { name: "Trunk" }
@@ -184,11 +197,51 @@ Item {
             } else {
                 if (material.roughness === 0 && material.metalness === 0)
                     material.roughness = material.baseColorMap ? 0.7 : 0.2
+                if (material.objectName.startsWith("Lamp_")) {
+                    const name = material.objectName
+                    material.emissiveFactor = Qt.binding(() => lampLight(name))
+                }
                 materials.push(material)
             }
         }
         if (replaced)
             model.materials = materials
+    }
+
+    // What each kind of lamp shines, linear RGB times its strength, as the model's maker set it: the
+    // import keeps the colour of those lit in the model and drops every strength.
+    readonly property var lampLights: ({
+        DRL: Qt.vector3d(0.775, 0.896, 1).times(3.8),
+        Low: Qt.vector3d(0.88, 0.947, 1).times(6.4),
+        High: Qt.vector3d(0.735, 0.874, 1).times(10),
+        Tail: Qt.vector3d(1, 0.003, 0.006).times(1.08),
+        Brake: Qt.vector3d(1, 0.023, 0.009).times(5.4),
+        Brake_C: Qt.vector3d(1, 0.007, 0.003).times(18),
+        Turn: Qt.vector3d(1, 0.099, 0.001).times(3.7)
+    })
+
+    // The light of the lamp whose material is `name`, Lamp_<kind>_<place>: FL, FR, RL or RR, and C
+    // for the brake light in the middle. Unlit it is dark, its lens seen by the studio's light.
+    function lampLight(name) {
+        const [, kind, place] = name.split("_")
+        const on = {
+            DRL: drl, Low: lowBeams, High: highBeams, Tail: runningLights, Brake: braking,
+            Turn: indicators.lit && (place.endsWith("L") ? turnLeft : turnRight)
+        }[kind]
+        return on ? lampLights[kind + "_" + place] ?? lampLights[kind] : Qt.vector3d(0, 0, 0)
+    }
+
+    // One clock for every turn signal, so the hazards flash together; lit first, as in the car.
+    Timer {
+        id: indicators
+
+        property bool lit: true
+
+        interval: Theme.carIndicatorMs
+        repeat: true
+        running: root.live && root.ready && (root.turnLeft || root.turnRight)
+        onRunningChanged: lit = true
+        onTriggered: lit = !lit
     }
 
     // Fitted by eye and by colour against the Tesla app's render of the same paint.
@@ -402,6 +455,39 @@ Item {
     Door { animation: "Trunk_Open"; opened: root.trunkOpen }
     Door { animation: "ChargePort_Open"; opened: root.chargePortOpen }
 
+    // The wheels, by the model's two other animations: Wheels_Roll is one turn of all four
+    // forward, Wheels_Steer swings the front two, the inner one farther, full left at a quarter of
+    // it, straight at half and full right at three quarters. Each is set to where it should be
+    // rather than played, and the last place stays.
+    QtObject {
+        id: wheels
+
+        // The model's: metres a turn of the wheel rolls, and the farthest it steers, degrees.
+        readonly property real circumference: 2.1591447322
+        readonly property real maxSteer: 20
+        readonly property Timeline rolling: framing.timelines.Wheels_Roll ?? null
+        readonly property Timeline steering: framing.timelines.Wheels_Steer ?? null
+        // How far round they are, 0 to 1.
+        property real turn: 0
+        readonly property real steer: 0.5 - Math.max(-maxSteer, Math.min(maxSteer, root.steeringAngle)) / 80
+
+        // On by `metres`, backwards negative.
+        function roll(metres) {
+            const turned = turn + metres / circumference
+            turn = turned - Math.floor(turned)
+        }
+        function set(timeline, at) {
+            if (!timeline)
+                return
+            timeline.enabled = true
+            timeline.currentFrame = timeline.startFrame + at * (timeline.endFrame - timeline.startFrame)
+        }
+        onTurnChanged: set(rolling, turn)
+        onRollingChanged: set(rolling, turn)
+        onSteerChanged: set(steering, steer)
+        onSteeringChanged: set(steering, steer)
+    }
+
     // How far the road's markings have run, in metres, and the speed they run at: eased
     // toward roadSpeed over about a second, as each report steps it.
     QtObject {
@@ -411,8 +497,15 @@ Item {
         property real speed: 0
     }
 
+    // Whether the car drives on the map's roads, which then turn its wheels too (`mapRoads`).
+    readonly property bool onMap: drive > 0 && mapRoads.mapped
+    // The plain road does not run then, nor off screen: left at its last speed, it would spin the
+    // wheels on for seconds once the car is parked.
+    onRoadSpeedChanged: if (onMap || !live) road.speed = roadSpeed
+
+    // The plain road and the wheels on it, and off any road the wheels alone: a car rolling in N.
     FrameAnimation {
-        running: root.live && root.ready && root.drive > 0 && mapRoad.shown < 1
+        running: root.live && root.ready && (root.drive === 0 || mapRoad.shown < 1)
                  && (root.roadSpeed !== 0 || road.speed !== 0)
         onTriggered: {
             road.speed += (root.roadSpeed - road.speed) * (1 - Math.exp(-frameTime / 0.8))
@@ -420,6 +513,8 @@ Item {
                 road.speed = root.roadSpeed
             // Whole dash periods (12 m, road.frag), so the wrap does not move them.
             road.travelled = (road.travelled + road.speed * frameTime) % 1200
+            if (!root.onMap)
+                wheels.roll(road.speed * frameTime)
         }
     }
 
@@ -625,6 +720,13 @@ Item {
                     // no one, on a worker every 120 m of the drive.
                     active: root.live && root.ready && root.drive > 0
                     reversing: root.reversing
+
+                    property real rolled: 0
+                    onPoseChanged: {
+                        if (root.onMap)
+                            wheels.roll(travelled - rolled)
+                        rolled = travelled
+                    }
                 }
                 materials: CustomMaterial {
                     property vector2d viewAt: mapRoads.viewAt

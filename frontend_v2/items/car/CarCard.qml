@@ -47,6 +47,14 @@ Item {
     readonly property bool driving: Tesla.gear === "ShiftStateD" || Tesla.gear === "ShiftStateR"
 
     readonly property bool parked: Tesla.gear === "ShiftStateP"
+    // The white front and red rear lights, as on the real car: on in gear or in N, and in park while
+    // someone sits in the driver's seat. Nothing the car streams tells of them.
+    readonly property bool lightsOn: driving || Tesla.gear === "ShiftStateN" || Tesla.driverSeatOccupied
+    // Whether the car's turn signal flashes on the side `state` names; with the hazards both do.
+    function signals(state) {
+        return Tesla.lightsHazardsActive || Tesla.lightsTurnSignal === "TurnSignalStateBoth"
+            || Tesla.lightsTurnSignal === state
+    }
     // Whether the view is being turned or zoomed, by hand or on its own way back.
     readonly property bool turning: drag.active || pinch.active || wheel.active
                                     || spin.running || settling.running || driveSwing.running
@@ -273,6 +281,12 @@ Item {
         frunkOpen: Tesla.doorTrunkFront
         trunkOpen: Tesla.doorTrunkRear
         chargePortOpen: Tesla.chargePortDoorOpen
+        drl: card.lightsOn
+        runningLights: card.lightsOn
+        highBeams: Tesla.lightsHighBeams
+        braking: Tesla.brakePedal
+        turnLeft: card.signals("TurnSignalStateLeft")
+        turnRight: card.signals("TurnSignalStateRight")
         weather: CarWeather {}
     }
 

@@ -288,6 +288,12 @@ void RoadGeometry::place() {
         m_viewFacing = m_facing;
         m_viewTurning = 0;
     }
+    const QPointF gone = m_shown - m_lastShown;
+    // Farther in a frame is a jump, not driven: the camera jumps after it too (chase()).
+    if (std::hypot(gone.x(), gone.y()) <= kChaseLostM) {
+        const double way = qDegreesToRadians(m_facing);
+        m_travelled += gone.x() * std::sin(way) + gone.y() * std::cos(way);
+    }
     chase(dt);
     expose();
     if (mapped != m_mapped) {

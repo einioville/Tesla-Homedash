@@ -329,6 +329,45 @@ among the fields it streams.
   release bundle carries only the QML modules the app's own files import, and `Car.qml` is outside
   them. A kit without the module would fail to load the car.
 
+## The wheels
+
+Two more animations, `Wheels_Roll` (one turn of all four wheels forward) and `Wheels_Steer` (the
+front two from straight through full left, straight and full right back to straight), each 1 s, on
+nodes of their own (`Wheel_Roll_FL` … inside `Wheel_Steer_FL`, `_FR`), so wheels, steering, doors and
+lids move apart. `CarView` sets them to a place (`wheels`) and never plays them.
+
+- **The wheels roll as far as the car shown moves**, 2.159 m a turn: on the map's roads what
+  `RoadGeometry.travelled` says (`core/CLAUDE.md`), so they never slip on the road drawn under them
+  (a logged 460 m drive replayed, stop included, to the centimetre), elsewhere the plain road's eased
+  speed, backwards in R. A car rolling in N turns them on the turntable. The last place stays.
+- **The plain road's speed follows the one reported while it does not run** (`onRoadSpeedChanged`): on
+  the map's roads or off screen. Left at its last, it spun a parked car's wheels on for five seconds.
+- **The front wheels stand straight**: Tesla streams no angle of the wheels or the steering wheel.
+  `steeringAngle` is there for one: degrees on the road, left positive, to 20 either way, the
+  animation turning the inner wheel farther by itself. Only a review sets it, from its scenario.
+
+## The lights
+
+Each of the 15 lamps is a material of its own, `Lamp_<kind>_<place>` (`DRL`, `Low`, `High`, `Tail`,
+`Brake`, `Turn`; `FL`, `FR`, `RL`, `RR`, and `C` for the brake light in the middle), whose
+`emissiveFactor` `finish()` binds to `lampLight()`. The rear ones ride the trunk's lid.
+
+- **Their strength is the app's** (`lampLights`, from the model's `LightControls.json`): `balsam`
+  drops `KHR_materials_emissive_strength`, and a lamp unlit in the model comes with no colour either.
+- **They light nothing but themselves**: no glow and no light on the car or the floor. From the
+  driving camera the rear ones are a few pixels, and the middle brake light, behind the smoked rear
+  glass, barely shows.
+- **The white front and red rear lights are on in D, R and N, and in park while someone sits in the
+  driver's seat** (`CarCard.lightsOn`), the user's choice over always on. The car streams nothing of
+  them: it is how the real ones behave, worked out from `Gear` and `DriverSeatOccupied`, which goes
+  off within a minute of leaving the car.
+- **`BrakePedal`, `LightsHighBeams`, `LightsHazardsActive` and `LightsTurnSignal` light the rest**, once
+  the car is set to stream them; dark until then. The pedal is all there is of the brake lights: the
+  real ones also come on under regenerative braking. Nothing tells of the low beams: `lowBeams` is
+  for a review alone.
+- **All turn signals share one clock** (`indicators`), so the hazards flash together: two redraws a
+  flash, only while one is on and the card is live.
+
 ## The points
 
 The model names four points for the controls, empty nodes: `POI_Frunk`, `POI_Trunk`,
@@ -344,17 +383,17 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
 
 ## What it costs the Pi
 
-- **The import merges the car into 22 meshes with a subset per material**, the body and each part
+- **The import merges the car into 26 meshes with a subset per material**, the body and each part
   the model animates (`--optimizeMeshes --optimizeGraph`; an animated node is kept apart by itself):
-  the source's 1 065 parts would be as many draw calls, the merged car is 165 a view (262 k
+  the source's 1 081 parts would be as many draw calls, the merged car is 188 a view (275 k
   triangles), twice that parked, with the reflection. Parts whose vertices carry different
   attributes do not merge even with the same material: the parts made for the doors and lids have no
   UV map, which splits each material they share with the rest. The same car with only its doors takes
-  66, with nothing that opens, in one mesh, 21.
+  66, with nothing that opens, in one mesh, 21. The wheels add a mesh each, and every lamp a subset.
 - **The import adds levels of detail** (`--generateMeshLevelsOfDetail`), which Qt picks
   by the car's size on screen, each camera with its `levelOfDetailBias`. Counted on the dashboard's
-  card (indices drawn, three to a triangle): the full car 787 170; driving 27 438; the reflection
-  77 727 parked. **Parked the main camera takes the full car** (bias 0, rising with `drive`): the
+  card (indices drawn, three to a triangle): the full car 826 446; driving 27 903; the reflection
+  77 265 parked. **Parked the main camera takes the full car** (bias 0, rising with `drive`): the
   automatic choice there opens holes in the windscreen and dents the bonnet. Driving and in the
   reflection the two look alike (the driving view's car sparkles less, its sub-pixel triangles
   gone). For an edited `Car.qml` whose model changed only in shape, convert into a scratch folder

@@ -148,6 +148,9 @@ QtObject {
     readonly property int carCalloutFadeDuration: 220
     readonly property int carCalloutMoveDuration: 260
     readonly property int carCommandTimeoutMs: 45000
+    // The 3D car's turn signals (items/car/CarView.qml): this long lit, then as long dark, the 90
+    // flashes a minute in the middle of what the road rules allow (60 to 120).
+    readonly property int carIndicatorMs: 333
     // MarqueeText: a line too wide for its place rests this long between
     // scrolls, which run at marqueeSpeed line heights a second.
     readonly property int marqueeRestDuration: 10000

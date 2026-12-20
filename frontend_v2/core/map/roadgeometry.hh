@@ -57,6 +57,9 @@ class RoadGeometry : public QQuick3DGeometry {
     // from it, degrees clockwise.
     Q_PROPERTY(QVector2D carOffset READ carOffset NOTIFY poseChanged)
     Q_PROPERTY(float carTurn READ carTurn NOTIFY poseChanged)
+    // Metres the car shown has gone the way it faces, backwards counted off, since it was first
+    // placed: what its wheels have rolled, so they turn as the road passes under them.
+    Q_PROPERTY(double travelled READ travelled NOTIFY poseChanged)
     // The mesh holds the roads where the car is.
     Q_PROPERTY(bool mapped READ mapped NOTIFY mappedChanged)
     Q_PROPERTY(bool inTunnel READ inTunnel NOTIFY inTunnelChanged)
@@ -76,6 +79,7 @@ public:
     float viewHeading() const { return m_viewHeading; }
     QVector2D carOffset() const { return m_carOffset; }
     float carTurn() const { return m_carTurn; }
+    double travelled() const { return m_travelled; }
     bool mapped() const { return m_mapped; }
     bool inTunnel() const { return m_inTunnel; }
 
@@ -147,6 +151,7 @@ private:
     float m_viewHeading = 0;
     QVector2D m_carOffset;
     float m_carTurn = 0;
+    double m_travelled = 0;
     bool m_mapped = false;
     bool m_inTunnel = false;
 };

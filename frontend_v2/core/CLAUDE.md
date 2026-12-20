@@ -388,6 +388,8 @@ the tiles.
   its place on a spring of 3/s fed 85 % of the car's speed, so the car runs 0.1 s of road ahead
   of it, 5 m at most. `viewAt` and `viewHeading` are the frame the roads are drawn in;
   `carOffset` and `carTurn` place the car in it. A jump of 30 m starts the camera over on the car.
+- **`travelled` is what the 3D car's wheels roll**: the metres the car shown has gone the way it
+  faces, backwards counted off, a jump of 30 m left out.
 - **The car drives along its lane by `RoadFollower`** (`roadfollower.hh` has the load-bearing
   points): its path predicted from the roads, never its speed — it runs at the reported speed,
   at the moment `CarTrack` shows, held within a band of where the maps' car lies on the road, and
