@@ -57,6 +57,11 @@
         { "name": "BrakePedal", "streamId": 55, "type": "bool", "unit": "" },
         { "name": "LightsHighBeams", "streamId": 56, "type": "bool", "unit": "" },
         { "name": "LightsHazardsActive", "streamId": 57, "type": "bool", "unit": "" },
-        { "name": "LightsTurnSignal", "streamId": 58, "type": "string", "unit": "" }
+        { "name": "LightsTurnSignal", "streamId": 58, "type": "string", "unit": "" },
+        { "name": "ChargePortLatch", "streamId": 59, "type": "string", "unit": "" },
+        { "name": "FdWindow", "streamId": 60, "type": "string", "unit": "" },
+        { "name": "FpWindow", "streamId": 61, "type": "string", "unit": "" },
+        { "name": "RdWindow", "streamId": 62, "type": "string", "unit": "" },
+        { "name": "RpWindow", "streamId": 63, "type": "string", "unit": "" }
     ]
 }

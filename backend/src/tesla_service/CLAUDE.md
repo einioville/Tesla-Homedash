@@ -44,7 +44,10 @@
   `_with_doors` splits into a bool field per door before the config lookup: `DoorDriverFront`,
   `DoorPassengerFront`, `DoorDriverRear`, `DoorPassengerRear`, and the frunk and the trunk as
   `DoorTrunkFront` and `DoorTrunkRear`. The charge port's door is a field of its own,
-  `ChargePortDoorOpen`, which the car must be set to stream. So must the 3D car's lights:
+  `ChargePortDoorOpen`, and its latch another, `ChargePortLatch` (`ChargePortLatchEngaged`,
+  `…Disengaged`, …), which tells the 3D car's controls that a cable is released; the windows are
+  `FdWindow`, `FpWindow`, `RdWindow` and `RpWindow` (`WindowStateClosed`, `…PartiallyOpen`,
+  `…Opened`). The car must be set to stream each. So must the 3D car's lights:
   `BrakePedal`, `LightsHighBeams`, `LightsHazardsActive` and `LightsTurnSignal`
   (`TurnSignalStateOff`, `Left`, `Right` or `Both`), each with a `sleep_default` that turns it off.
   **The lock and the lids are commanded by the 3D car's controls** (`handle_car_command`,

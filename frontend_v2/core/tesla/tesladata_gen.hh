@@ -71,6 +71,11 @@ class TeslaDataGen : public QObject {
     Q_PROPERTY(bool lightsHighBeams READ lightsHighBeams NOTIFY lightsHighBeamsChanged)
     Q_PROPERTY(bool lightsHazardsActive READ lightsHazardsActive NOTIFY lightsHazardsActiveChanged)
     Q_PROPERTY(QString lightsTurnSignal READ lightsTurnSignal NOTIFY lightsTurnSignalChanged)
+    Q_PROPERTY(QString chargePortLatch READ chargePortLatch NOTIFY chargePortLatchChanged)
+    Q_PROPERTY(QString fdWindow READ fdWindow NOTIFY fdWindowChanged)
+    Q_PROPERTY(QString fpWindow READ fpWindow NOTIFY fpWindowChanged)
+    Q_PROPERTY(QString rdWindow READ rdWindow NOTIFY rdWindowChanged)
+    Q_PROPERTY(QString rpWindow READ rpWindow NOTIFY rpWindowChanged)
 
 public:
     explicit TeslaDataGen(QObject *parent = nullptr) : QObject(parent) {}
@@ -132,6 +137,11 @@ public:
     bool lightsHighBeams() const { return m_lightsHighBeams; }
     bool lightsHazardsActive() const { return m_lightsHazardsActive; }
     QString lightsTurnSignal() const { return m_lightsTurnSignal; }
+    QString chargePortLatch() const { return m_chargePortLatch; }
+    QString fdWindow() const { return m_fdWindow; }
+    QString fpWindow() const { return m_fpWindow; }
+    QString rdWindow() const { return m_rdWindow; }
+    QString rpWindow() const { return m_rpWindow; }
 
     // Expected protocol value_type (0=double,1=string,2=bool,3=location)
     // for a stream id, or -1 if the id is not in the registry.
@@ -195,6 +205,11 @@ signals:
     void lightsHighBeamsChanged();
     void lightsHazardsActiveChanged();
     void lightsTurnSignalChanged();
+    void chargePortLatchChanged();
+    void fdWindowChanged();
+    void fpWindowChanged();
+    void rdWindowChanged();
+    void rpWindowChanged();
 
 protected:
     // Sets the field bound to streamId from value (interpreted per the
@@ -259,6 +274,11 @@ private:
     bool m_lightsHighBeams = false;
     bool m_lightsHazardsActive = false;
     QString m_lightsTurnSignal;
+    QString m_chargePortLatch;
+    QString m_fdWindow;
+    QString m_fpWindow;
+    QString m_rdWindow;
+    QString m_rpWindow;
 };
 
 #endif  // FRONTEND_V2_TESLADATA_GEN_HH
