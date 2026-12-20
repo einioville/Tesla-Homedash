@@ -64,6 +64,9 @@ class TeslaDataGen : public QObject {
     Q_PROPERTY(bool doorPassengerFront READ doorPassengerFront NOTIFY doorPassengerFrontChanged)
     Q_PROPERTY(bool doorDriverRear READ doorDriverRear NOTIFY doorDriverRearChanged)
     Q_PROPERTY(bool doorPassengerRear READ doorPassengerRear NOTIFY doorPassengerRearChanged)
+    Q_PROPERTY(bool doorTrunkFront READ doorTrunkFront NOTIFY doorTrunkFrontChanged)
+    Q_PROPERTY(bool doorTrunkRear READ doorTrunkRear NOTIFY doorTrunkRearChanged)
+    Q_PROPERTY(bool chargePortDoorOpen READ chargePortDoorOpen NOTIFY chargePortDoorOpenChanged)
 
 public:
     explicit TeslaDataGen(QObject *parent = nullptr) : QObject(parent) {}
@@ -118,6 +121,9 @@ public:
     bool doorPassengerFront() const { return m_doorPassengerFront; }
     bool doorDriverRear() const { return m_doorDriverRear; }
     bool doorPassengerRear() const { return m_doorPassengerRear; }
+    bool doorTrunkFront() const { return m_doorTrunkFront; }
+    bool doorTrunkRear() const { return m_doorTrunkRear; }
+    bool chargePortDoorOpen() const { return m_chargePortDoorOpen; }
 
     // Expected protocol value_type (0=double,1=string,2=bool,3=location)
     // for a stream id, or -1 if the id is not in the registry.
@@ -174,6 +180,9 @@ signals:
     void doorPassengerFrontChanged();
     void doorDriverRearChanged();
     void doorPassengerRearChanged();
+    void doorTrunkFrontChanged();
+    void doorTrunkRearChanged();
+    void chargePortDoorOpenChanged();
 
 protected:
     // Sets the field bound to streamId from value (interpreted per the
@@ -231,6 +240,9 @@ private:
     bool m_doorPassengerFront = false;
     bool m_doorDriverRear = false;
     bool m_doorPassengerRear = false;
+    bool m_doorTrunkFront = false;
+    bool m_doorTrunkRear = false;
+    bool m_chargePortDoorOpen = false;
 };
 
 #endif  // FRONTEND_V2_TESLADATA_GEN_HH

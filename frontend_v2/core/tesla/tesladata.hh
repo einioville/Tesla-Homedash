@@ -10,7 +10,7 @@ class ServerClient;
  * TeslaData — the single Tesla telemetry datahandler, exposed to QML as the
  * `Tesla` singleton. Subscribes to the ServerClient packet stream, decodes
  * MSG_STREAM telemetry into the generated typed properties (TeslaDataGen), and
- * sends HVAC commands back.
+ * sends the HVAC, lock and lid commands back.
  *
  * Parsing runs on the GUI thread — the bound properties are not thread-safe.
  * Packets with an unknown stream id, a mismatched value type or a truncated
@@ -35,6 +35,11 @@ public:
     Q_INVOKABLE void plusTemp();
     Q_INVOKABLE void minusTemp();
 
+    // Locks (on) or unlocks "lock", opens (on) or closes "frunk", "trunk" or "chargePort" on
+    // the car. What it changes shows once the car's telemetry says so; carCommandFailed says
+    // when that will not come.
+    Q_INVOKABLE void commandCar(const QString &part, bool on);
+
     // The Q_PROPERTY name of a registry id: the first character lower-cased
     // (ACChargingPower -> aCChargingPower), as generate_tesladata.py's qml_name.
     static QString qmlName(const QString &registryName) {
@@ -47,6 +52,9 @@ public:
     CarTrack *track() { return &m_track; }
 
 signals:
+    // The car turned this display's command for `part` down or did not answer, or it was not
+    // sent for want of a backend.
+    void carCommandFailed(const QString &part);
     void asleepSinceChanged();
     void headingChanged();
 

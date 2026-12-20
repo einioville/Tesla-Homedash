@@ -59,6 +59,16 @@ TESLA_SET_PROPERTY = 0x65          # F->B: len(4B) + UTF-8 JSON {"id", "field", 
 TESLA_SET_PROPERTY_RESULT = 0x66   # B->F: status(1B) + len(4B) + UTF-8 JSON
                                    #       {"ok", "id", "field", "value", "message"}
 
+# The car's lock and lids, from the 3D car's controls: the state wanted, not a switch,
+# so a display behind the car's state cannot turn it the wrong way.
+TESLA_CAR_COMMAND = 0x67       # F->B: part(1B, CAR_*) + on(1B) — 1 to lock or to open
+TESLA_CAR_COMMAND_DONE = 0x68  # B->F: part(1B) + accepted(1B), to the display that sent it; what
+                               #       changed comes as the car's telemetry (MSG_STREAM)
+CAR_LOCK = 0x01
+CAR_FRUNK = 0x02
+CAR_TRUNK = 0x03
+CAR_CHARGE_PORT = 0x04
+
 # Historical-data request/response (the History view). Unlike the fire-and-forget
 # command bytes above, these are a request/response pair: the backend replies to
 # the requesting client only (server.send_to), never a broadcast.

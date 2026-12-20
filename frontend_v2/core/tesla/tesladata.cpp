@@ -5,11 +5,17 @@
 #include "../serverclient.hh"
 
 #include <QDataStream>
+#include <QHash>
 #include <QIODevice>
 #include <QVariantMap>
 
 namespace {
 const Logger logger = Logger::get("tesla");
+
+const QHash<QString, quint8> kCarParts{{QStringLiteral("lock"), protocol::CAR_LOCK},
+                                       {QStringLiteral("frunk"), protocol::CAR_FRUNK},
+                                       {QStringLiteral("trunk"), protocol::CAR_TRUNK},
+                                       {QStringLiteral("chargePort"), protocol::CAR_CHARGE_PORT}};
 }
 
 TeslaData::TeslaData(ServerClient *server, QObject *parent)
@@ -59,7 +65,30 @@ void TeslaData::minusTemp() {
     logger.info(QStringLiteral("Target temperature -1 command issued"));
 }
 
+void TeslaData::commandCar(const QString &part, bool on) {
+    const quint8 code = kCarParts.value(part);
+    if (code == 0) {
+        logger.warning(QStringLiteral("No car command for part %1").arg(part));
+        return;
+    }
+    if (!m_server->connected()) {
+        logger.warning(QStringLiteral("Car command for %1 not sent: no backend").arg(part));
+        emit carCommandFailed(part);
+        return;
+    }
+    const char body[] = {static_cast<char>(code), static_cast<char>(on ? 1 : 0)};
+    m_server->sendPacket(
+        protocol::frame(protocol::TESLA_CAR_COMMAND, QByteArray(body, sizeof(body))));
+    logger.info(QStringLiteral("Car command issued: %1 on=%2").arg(part).arg(on));
+}
+
 void TeslaData::onPacket(quint8 type, const QByteArray &payload) {
+    if (type == protocol::TESLA_CAR_COMMAND_DONE) {
+        if (payload.size() == 2 && payload.at(1) == 0) {
+            emit carCommandFailed(kCarParts.key(static_cast<quint8>(payload.at(0))));
+        }
+        return;
+    }
     if (type != protocol::MSG_STREAM) {
         return;  // not ours — other datahandlers consume their own types
     }

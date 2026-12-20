@@ -207,7 +207,7 @@ Teslemetry stream → TelemetryHandler → Vehicle.on_telemetry_event → Vehicl
   (logged fields are also written via InfluxDBHandler.write_tesla_data)
 ```
 
-**User control (HVAC ± / toggle, media transport)**
+**User control (HVAC ± / toggle, lock and lids, media transport)**
 ```
 QML tap (e.g. Tesla.switchClimate()) → protocol::frame(…) → ServerClient.sendPacket → TLS
   → Server.__read_loop → registered handler → Vehicle / MediaManager method

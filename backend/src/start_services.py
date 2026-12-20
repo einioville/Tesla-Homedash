@@ -693,6 +693,7 @@ def _register_handlers(
     server.register_handler(protocol.TESLA_SWITCH_CLIMATE_STATE, lambda _p, _w: vehicle.switch_climate_state())
     server.register_handler(protocol.TESLA_MINUS_TARGET_TEMP,    lambda _p, _w: vehicle.minus_temp())
     server.register_handler(protocol.TESLA_PLUS_TARGET_TEMP,     lambda _p, _w: vehicle.plus_temp())
+    server.register_handler(protocol.TESLA_CAR_COMMAND,          vehicle.handle_car_command)
     server.register_handler(protocol.TESLA_GET_GRAPH_PROPERTIES, _get_graph_properties)
     server.register_handler(protocol.TESLA_GET_HISTORY,          _get_history)
     server.register_handler(protocol.TRIP_GET_LIST,              _get_trip_list)

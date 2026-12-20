@@ -50,6 +50,9 @@
         { "name": "DoorDriverFront", "streamId": 48, "type": "bool", "unit": "" },
         { "name": "DoorPassengerFront", "streamId": 49, "type": "bool", "unit": "" },
         { "name": "DoorDriverRear", "streamId": 50, "type": "bool", "unit": "" },
-        { "name": "DoorPassengerRear", "streamId": 51, "type": "bool", "unit": "" }
+        { "name": "DoorPassengerRear", "streamId": 51, "type": "bool", "unit": "" },
+        { "name": "DoorTrunkFront", "streamId": 52, "type": "bool", "unit": "" },
+        { "name": "DoorTrunkRear", "streamId": 53, "type": "bool", "unit": "" },
+        { "name": "ChargePortDoorOpen", "streamId": 54, "type": "bool", "unit": "" }
     ]
 }

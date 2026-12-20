@@ -70,6 +70,14 @@ inline constexpr quint8 TESLA_PROPERTY_TABLE = 0x64;        // B->F: status(1B) 
 inline constexpr quint8 TESLA_SET_PROPERTY = 0x65;          // F->B: len(4B) + JSON {id, field, value}
 inline constexpr quint8 TESLA_SET_PROPERTY_RESULT = 0x66;   // B->F: status(1B) + len(4B) + JSON {ok, id, field, value, message}
 
+// The car's lock and lids: the state wanted, not a switch (protocol.py).
+inline constexpr quint8 TESLA_CAR_COMMAND = 0x67;           // F->B: part(1B, CAR_*) + on(1B), 1 to lock or to open
+inline constexpr quint8 TESLA_CAR_COMMAND_DONE = 0x68;      // B->F: part(1B) + accepted(1B), to the sender only
+inline constexpr quint8 CAR_LOCK = 0x01;
+inline constexpr quint8 CAR_FRUNK = 0x02;
+inline constexpr quint8 CAR_TRUNK = 0x03;
+inline constexpr quint8 CAR_CHARGE_PORT = 0x04;
+
 // History request/response (the History view): the backend replies to this
 // client only (not a broadcast).
 inline constexpr quint8 TESLA_GET_GRAPH_PROPERTIES = 0x70;  // F->B: request graphable-property list (empty)

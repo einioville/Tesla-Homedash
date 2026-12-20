@@ -13,6 +13,19 @@ from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger("tesla_service.vehicle")
 
+# The Teslemetry command (path under the car's URL, body) for each part and on of a
+# TESLA_CAR_COMMAND. The lids use Teslemetry's closure, which takes the state wanted, where
+# Tesla's actuate_trunk is a switch. The frunk has no motor to close it with.
+_CAR_COMMANDS = {
+    (protocol.CAR_LOCK, 1): ("command/door_lock", None),
+    (protocol.CAR_LOCK, 0): ("command/door_unlock", None),
+    (protocol.CAR_FRUNK, 1): ("custom_command/closure", {"frontTrunk": "open"}),
+    (protocol.CAR_TRUNK, 1): ("custom_command/closure", {"rearTrunk": "open"}),
+    (protocol.CAR_TRUNK, 0): ("custom_command/closure", {"rearTrunk": "close"}),
+    (protocol.CAR_CHARGE_PORT, 1): ("command/charge_port_door_open", None),
+    (protocol.CAR_CHARGE_PORT, 0): ("command/charge_port_door_close", None),
+}
+
 
 def _stream_batch(stream_data) -> bytes:
     '''
@@ -560,6 +573,65 @@ class Vehicle:
             self.__reset_scheduled = False
         logger.debug("Rate-limit counter reset")
 
+    async def __send_command(self, command: str, body: dict | None = None) -> bool:
+        '''
+        Sends one command to the car through Teslemetry, which wakes a sleeping car
+        for it.  Returns whether the car accepted it, False too for a network error
+        or a timeout: neither may escape, or the caller would leave what it shows for
+        a command in flight standing for ever.
+        Arguments:
+            command (str): The path under the car's URL, e.g. "command/door_lock".
+            body (dict | None): The command's JSON body, for one that takes any.
+        '''
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
+                async with session.post(
+                    url=f"https://api.teslemetry.com/api/1/vehicles/{self.__vin}/{command}",
+                    headers={"Authorization": f"Bearer {self.__access_token}"},
+                    json=body,
+                ) as response:
+                    if response.status != 200:
+                        logger.error("Command %s failed: status %d", command, response.status)
+                        return False
+                    # Teslemetry proxies the Tesla Fleet API: a 200 carries
+                    # {"response": {"result": <bool>, "reason": <str>}} and `result`
+                    # is the real success signal — a 200 with result=false is a
+                    # rejection. Parse defensively for both wrapped/unwrapped shapes.
+                    try:
+                        reply = await response.json()
+                    except (aiohttp.ContentTypeError, ValueError) as e:
+                        logger.error("Command %s response parse failed: %s", command, e)
+                        return False
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.error("Command %s errored: %s: %s", command, type(e).__name__, e)
+            return False
+        inner = reply.get("response", reply) if isinstance(reply, dict) else {}
+        if isinstance(inner, dict) and inner.get("result", False):
+            return True
+        reason = inner.get("reason", "unknown") if isinstance(inner, dict) else "unknown"
+        logger.error("Command %s rejected by vehicle: %s", command, reason)
+        return False
+
+    async def handle_car_command(self, payload: bytes, writer) -> None:
+        '''
+        Locks, unlocks, opens or closes a part of the car (TESLA_CAR_COMMAND) and
+        tells the display that asked whether the car accepted it.  The state shown is
+        left to the car's own telemetry: a lid something blocks never shows as shut.
+        Arguments:
+            payload (bytes): part(1B, protocol.CAR_*) + on(1B), 1 to lock or to open.
+            writer (StreamWriter): The connection to answer.
+        '''
+        command = _CAR_COMMANDS.get(tuple(payload))
+        if command is None:
+            logger.warning("Unknown car command ignored: %s", payload.hex())
+            return
+        logger.info("Car command requested: %s %s", command[0], command[1] or "")
+        accepted = await self.__send_command(*command)
+        if accepted:
+            logger.info("Car command accepted: %s", command[0])
+        await self.__server.send_to(
+            writer, protocol.frame(protocol.TESLA_CAR_COMMAND_DONE, bytes((payload[0], accepted))))
+
     async def switch_climate_state(self) -> None:
         # Pre-flight check: figure out target operation before reserving a
         # rate-limit slot, so an HVAC field in transient/unknown state does
@@ -599,40 +671,8 @@ class Vehicle:
             await self.update_temperature()
 
         logger.info("Climate switch requested: %s", operation)
-        success = False
-        # A network error or timeout must NOT escape: it would skip both branches
-        # below and strand the property on "Pending" (+ leak a rate-limit slot).
-        # The explicit timeout also resolves a hung request well before the 300s
-        # lock timeout. Any failure leaves success False → the failure branch runs.
-        try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
-                async with session.post(
-                    url=f"https://api.teslemetry.com/api/1/vehicles/{self.__vin}/command/{operation}",
-                    headers={"Authorization": f"Bearer {self.__access_token}"},
-                ) as response:
-                    # Teslemetry proxies the Tesla Fleet API: a 200 carries
-                    # {"response": {"result": <bool>, "reason": <str>}} and `result`
-                    # is the real success signal — a 200 with result=false is a
-                    # rejection. Parse defensively for both wrapped/unwrapped shapes.
-                    if response.status == 200:
-                        try:
-                            body = await response.json()
-                            inner = body.get("response", body) if isinstance(body, dict) else {}
-                            if isinstance(inner, dict):
-                                success = bool(inner.get("result", False))
-                                if not success:
-                                    logger.error(
-                                        "Climate command rejected by vehicle: %s",
-                                        inner.get("reason", "unknown"),
-                                    )
-                        except (aiohttp.ContentTypeError, ValueError) as e:
-                            logger.error("Climate command response parse failed: %s", e)
-                    else:
-                        logger.error("Climate API call failed: status %d", response.status)
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.error("Climate API call errored: %s: %s", type(e).__name__, e)
-
-        if success:
+        # Its timeout resolves a hung request well before the 300 s lock timeout.
+        if await self.__send_command(f"command/{operation}"):
             # Command accepted — optimistically show the target state now instead
             # of waiting for telemetry to confirm (which may lag). Keep the lock so
             # stale frames are still dropped until a confirming frame (== target)

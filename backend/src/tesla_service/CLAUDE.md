@@ -42,8 +42,18 @@
   (aiohttp).
   **The doors come as one field**, `DoorState` (`{"DriverFront": true, …}`, true while open), which
   `_with_doors` splits into a bool field per door before the config lookup: `DoorDriverFront`,
-  `DoorPassengerFront`, `DoorDriverRear` and `DoorPassengerRear` are in `tesla data`; the two trunk
-  lids it names (`TrunkFront`, `TrunkRear`) are dropped as any field config.json does not list.
+  `DoorPassengerFront`, `DoorDriverRear`, `DoorPassengerRear`, and the frunk and the trunk as
+  `DoorTrunkFront` and `DoorTrunkRear`. The charge port's door is a field of its own,
+  `ChargePortDoorOpen`, which the car must be set to stream.
+  **The lock and the lids are commanded by the 3D car's controls** (`handle_car_command`,
+  `TESLA_CAR_COMMAND`), which carry the state wanted, never a switch: the lids go through
+  Teslemetry's `custom_command/closure` (open / close), as Tesla's `actuate_trunk` toggles and a
+  display behind the car's state would turn it the wrong way. The frunk can only be opened. Unlike
+  the climate switch, **nothing is shown before the car reports it**: a lid something blocks, or a
+  door that did not lock, never shows as done. The display that asked is told whether the car
+  accepted (`TESLA_CAR_COMMAND_DONE`). Outside the climate's rate limit, so that a car opened a few
+  times can still be locked. A command wakes a sleeping car by itself, for 20 Teslemetry credits over
+  its one.
 - **`vehicle_data_property.py`**: `VehicleDataProperty` stores one field's value/timestamp,
   evaluates its sympy `formula`, serializes to the wire format (`get_stream_data`), builds Influx
   points, supports `lock_value_until` (the pending-state lock), `apply_sleep_default` (force-reset

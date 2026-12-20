@@ -191,6 +191,27 @@
             "formula": null,
             "stream_id": 51
         },
+        "DoorTrunkFront": {
+            "category": "Vehicle state",
+            "unit": null,
+            "log": false,
+            "formula": null,
+            "stream_id": 52
+        },
+        "DoorTrunkRear": {
+            "category": "Vehicle state",
+            "unit": null,
+            "log": false,
+            "formula": null,
+            "stream_id": 53
+        },
+        "ChargePortDoorOpen": {
+            "category": "Charging",
+            "unit": null,
+            "log": false,
+            "formula": null,
+            "stream_id": 54
+        },
         "Odometer": {
             "category": "Vehicle state",
             "unit": "km",
