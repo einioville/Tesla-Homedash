@@ -90,6 +90,12 @@ done
     -o "$STAGE/out" "$STAGE/in/car.${EXT,,}" 2>&1 | grep -v '^generated file:' >&2 || true
 [[ -f "$STAGE/out/Car.qml" ]] || { echo "balsam wrote no Car.qml from $MODEL" >&2; exit 1; }
 
+# What --optimizeGraph loses, read from the model itself: the points the dashboard's controls
+# attach to and the car's true box. Only a binary glTF can have the points.
+if [[ "${EXT,,}" == glb ]]; then
+    python3 "$(dirname "$0")/annotate-car-model.py" "$MODEL" "$STAGE/out/Car.qml"
+fi
+
 mkdir -p "$(dirname "$OUTPUT")"
 rm -rf "$OUTPUT.new" "$OUTPUT.old"
 cp -r "$STAGE/out" "$OUTPUT.new"

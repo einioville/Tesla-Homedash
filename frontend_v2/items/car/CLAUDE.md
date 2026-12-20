@@ -5,8 +5,8 @@ car, turned under the finger: its gestures and timings are in its header. It is 
 `PagedCard` (`../util/CLAUDE.md`, *PagedCard*), the grid's phases the second: the height of the
 bottom stats (`footerHeight`) is the card's swipe strip, and the car's handlers stop above it. `CarView.qml` is the
 scene: the car and its studio, the framing, the turntable, the floor's reflection, the road it
-drives on and the weather round it (`CarWeather.qml`, `WeatherEffects.qml`). `BatteryBar.qml` is
-the bar at the top of the card.
+drives on and the weather round it (`CarWeather.qml`, `WeatherEffects.qml`). `CarCallouts.qml` is
+the controls over it, each a `CarCallout.qml`. `BatteryBar.qml` is the bar at the top of the card.
 
 ## The stats round the car
 
@@ -37,6 +37,34 @@ hours, set as `Format.durationParts`), then a divider over the range and the cha
 all times. Both read 0 until the car reports them, shown "—". The line opens and closes with the
 charge over `Theme.carChargeStatsDuration`, animated only while the dashboard is current; with no
 charge the column is the bar, 9 px, and the range and charge.
+
+## The controls over the car
+
+After the Tesla app's: *Avaa* / *Sulje* for the frunk, the trunk and the charge port, and the lock
+over the roof, each on a thin upright line from its point on the model (*The points*).
+
+- **They show only in park with the view standing still**, by the user's choice: `CarCard.parked`
+  (the gear's P, a sleeping car's too) and not `CarCard.turning` (a drag, a pinch, the wheel, a
+  spin, the way back). Their lines stay on the points as they fade.
+- **A control is one piece and rides its lid**: label, line and point move together as the lid
+  swings, on a line of at most 112 px, so a label is never far from its panel. Both the user's
+  choices, over labels that kept their height or moved before the lid. Only the last of a lid's way
+  up under the card's stats (`ceiling`) is taken out of the line.
+- **One line length and one side for as long as the view stands still**, worked out once as the
+  controls come up (`arrange()`): what is clear of the others, of the card's stats and, where there
+  is room, of the car, with each lid shut *and* open, so opening one moves no other. That needs
+  where an open lid takes its point before it is open (`CarPoint.openAt`). While the car turns only
+  the points are followed, and while it stands nothing is.
+- **One with no place is not shown.** Seen straight from the front the trunk's line falls on the
+  lock's, and from straight behind, with the lids open, the frunk's. Nor is the charge port's on the
+  far side of the car (`CarPoint.facing`).
+- **A tap commands the real car** (`Tesla.commandCar`, `backend/src/tesla_service/CLAUDE.md`), and
+  the model follows the car's telemetry, never the tap. Until then the control waits (*Avataan…*,
+  the lock dimmed) and takes no more taps; `Tesla.carCommandFailed` or
+  `Theme.carCommandTimeoutMs` ends the wait, the former with a notification. **The frunk has no
+  motor**: *Sulje* there only says that it is closed by hand.
+- **They lie over the card's input item**, not in it; a drag that starts on a label still turns the
+  car, checked with mouse and touch.
 
 ## The zoom
 
@@ -216,15 +244,22 @@ The model is a prototype the maintainer will go on editing in Blender.
   version** the Pi runs (the mesh format follows it), then
   `rsync -a --delete ~/.config/Tesla-Homedash/car/ <pi>:.config/Tesla-Homedash/car/`. On Windows,
   run the kit's `balsam.exe` with the script's flags on a copy of the model named `car.<ext>`, into
-  `%LOCALAPPDATA%\Tesla-Homedash\car`.
+  `%LOCALAPPDATA%\Tesla-Homedash\car`, then for a `.glb` the second script below on its `Car.qml`.
+- **`--optimizeGraph` loses two things the app needs, which the import puts back**
+  (`scripts/annotate-car-model.py`, for a `.glb`): the named points (*The points*), nodes with
+  nothing to draw, and the car's box. The optimization merges the body into the space of one of its
+  parts, and where that is tilted, as the charge port's frame is, the mesh's bounds are a tilted
+  box: measured by them the car came out a quarter too small and off the floor. `Car.qml` gets
+  `boxMin` / `boxMax`, worked out from every part, and `CarView` prefers them.
 - **`Car.qml` is code the app runs**, loaded by a `Loader3D` with the app's rights. The folder is
   written only by the import script and by hand on the dev box (below); nothing on the device (the
   USB photo import included) writes there.
 - **The import is edited by hand afterwards.** A fresh import undoes these, so redo them, or set
   them in Blender for the glTF export:
   - **The paint is the maintainer's car's, Deep Blue Metallic (PPSB)**, on `Material.010` (the
-    body, the doors and the mirror caps): `baseColor` `#1F50B4`, `metalness` 0.8, `roughness` 0.4,
-    `clearcoatAmount` 1, `clearcoatRoughnessAmount` 0.05. Only the colour is used: a clear-coated
+    body, the doors, the lids and the mirror caps) and on `Trunk | Inner paint` and `Frunk | Pearl
+    inner panel`, the lids' undersides, which come white (these keep `NoCulling`): `baseColor`
+    `#1F50B4`, `metalness` 0.8, `roughness` 0.4, `clearcoatAmount` 1, `clearcoatRoughnessAmount` 0.05. Only the colour is used: a clear-coated
     metal is what marks a material as the paint, which `CarView` draws with its own shader (*The
     paint and the glass*). The colour was picked by the user against the Tesla app's render of the
     same paint; the touch-up swatch, `#2E4058`, came out slate grey under this studio.
@@ -236,8 +271,8 @@ The model is a prototype the maintainer will go on editing in Blender.
     `Tire1Mtl`: `roughness` 0.7, the tyres without their metalness and roughness maps). The GLB
     has the trim at roughness 0 and an all-black roughness map on the tyres: mirrors, both.
   - **The doors' inner panes have a material of their own**, `Window Inner`: `#0b0e12` at opacity
-    0.3, the second of the two glasses in each door's `materials`. The GLB gives them the outer
-    panes' material, which the app smokes, and the far windows seen through the car went black.
+    0.3, the second of the two glasses in each window's `materials` (`Window_FL` …). The GLB gives
+    them the outer panes' material, which the app smokes, and the far windows seen through the car went black.
 
 ## Which format
 
@@ -253,8 +288,9 @@ The conventions the scene relies on:
 - **Y up, the nose facing +Z** — glTF's convention, which Blender's exporter produces from a car
   facing −Y in Blender. `CarView.frontQuarter` turns yaw 0 to the front-left three-quarter view
   (the driver's side, left-hand drive).
-- **Scale and origin do not matter.** Once the mesh has loaded, `CarView` measures the bounds of
-  every `Model` in `Car.qml` (they arrive with the first frame), scales the car to 4.7 units long,
+- **Scale and origin do not matter.** Once the mesh has loaded, `CarView` takes the car's box from
+  the import, or else measures the bounds of every `Model` in `Car.qml` (they arrive with the first
+  frame), scales the car to 4.7 units long,
   centres it and keeps it hidden until then. **Hidden inside the scene, never by fading the
   `View3D` in from opacity 0**: at 0 Qt Quick skips drawing it, so its one render after the load
   never happens and the car stays blank until the scene next changes — a drag (measured: nothing
@@ -263,21 +299,28 @@ The conventions the scene relies on:
 - **Glass is found by name, the paint by kind.** A material whose name contains "glass" is drawn as
   the car's glass, whatever the model gave it, and a clear-coated metal as the paint (*The paint
   and the glass*). The GLB's own glass is a stand-in its export script sets.
-- **The doors are shut at frame 0**, which the bounds above are measured at.
+- **The doors and lids are shut at frame 0**, which the bounds above are measured at.
 
-## The doors
+## The doors and lids
 
 Each door (`Door_FL`, `Door_FR`, `Door_RL`, `Door_RR`) is a node with its origin on its hinge and a
 Blender action of its own, `DriverDoor_Open`, `PassengerDoor_Open`, `RearLeftDoor_Open` and
 `RearRightDoor_Open`: shut at the start, 65° open at the end, 1.2 s, eased in its keyframes.
 `balsam` writes each as a Qt Quick `Timeline` with the action's name as `objectName`.
 
+The frunk, the trunk and the charge port's door have theirs too, `Frunk_Open` (2.2 s), `Trunk_Open`
+(2.4 s) and `ChargePort_Open` (1.1 s), which move their hinges and struts as well. The model also has
+`Window_FL_Down`, `_FR_`, `_RL_` and `_RR_` (1.2 s), which nothing plays: the car's windows are not
+among the fields it streams.
+
 - **`CarView` swings them** (`driverDoorOpen`, `passengerDoorOpen`, `rearLeftDoorOpen`,
-  `rearRightDoorOpen`; its `Door`s), each over its Timeline's own length, so a door retimed or
-  reshaped in Blender needs no change here as long as its action keeps its name. The frames are
-  milliseconds. Off screen a door is set at once. `CarCard` binds them to the car's doors
-  (`Tesla.doorDriverFront`, `doorPassengerFront`, `doorDriverRear`, `doorPassengerRear`): the
-  driver's side is the left, as the model is left-hand drive.
+  `rearRightDoorOpen`, `frunkOpen`, `trunkOpen`, `chargePortOpen`; its `Door`s), each over its
+  Timeline's own length, so a door retimed or reshaped in Blender needs no change here as long as its
+  action keeps its name. The frames are milliseconds. Turned round halfway, a door takes as long back
+  as it took there. Off screen a door is set at once. `CarCard` binds them to the car's doors
+  (`Tesla.doorDriverFront`, `doorPassengerFront`, `doorDriverRear`, `doorPassengerRear`,
+  `doorTrunkFront`, `doorTrunkRear`) and `Tesla.chargePortDoorOpen`: the driver's side is the left,
+  as the model is left-hand drive.
 - **A door opens only once the car is measured**: an open one would widen the bounds that scale and
   centre the car.
 - **Imported with `--manualAnimations`**: without it every Timeline runs in a loop from the load,
@@ -286,18 +329,32 @@ Blender action of its own, `DriverDoor_Open`, `PassengerDoor_Open`, `RearLeftDoo
   release bundle carries only the QML modules the app's own files import, and `Car.qml` is outside
   them. A kit without the module would fail to load the car.
 
+## The points
+
+The model names four points for the controls, empty nodes: `POI_Frunk`, `POI_Trunk`,
+`POI_ChargePort` and `POI_Lock` (the roof's middle). `CarView` gives each as a `CarPoint`: where it is
+on the view (`at`), where it is with its lid shut and open, and whether it faces the camera.
+
+- **Each is handed to its lid as the car loads**: the model has them on the body, where they would
+  stay as the lid swings away. The node of the same name without `POI_` takes it.
+- **`View3D.mapFrom3DScene` registers no dependency**, so `toView()` is handed what moves its answer,
+  the camera's transform and the view's size, for the calling binding to read.
+- **`outline()` is about the car's upper edge**, for the labels to keep off: ten corners from the
+  points' heights and the car's box.
+
 ## What it costs the Pi
 
-- **The import merges the car into five meshes with a subset per material**, the body and each door
-  (`--optimizeMeshes --optimizeGraph`; a node the model animates is kept apart by itself): the
-  source's 736 parts would be as many draw calls, the merged car is 66 a view (179 k triangles),
-  twice that parked, with the reflection. Parts whose vertices carry different attributes do not
-  merge even with the same material: the parts made for the doors have no UV map, which splits
-  each material they share with the rest. The same car with its doors fixed, in one mesh, takes 21.
+- **The import merges the car into 22 meshes with a subset per material**, the body and each part
+  the model animates (`--optimizeMeshes --optimizeGraph`; an animated node is kept apart by itself):
+  the source's 1 065 parts would be as many draw calls, the merged car is 165 a view (262 k
+  triangles), twice that parked, with the reflection. Parts whose vertices carry different
+  attributes do not merge even with the same material: the parts made for the doors and lids have no
+  UV map, which splits each material they share with the rest. The same car with only its doors takes
+  66, with nothing that opens, in one mesh, 21.
 - **The import adds levels of detail** (`--generateMeshLevelsOfDetail`), which Qt picks
   by the car's size on screen, each camera with its `levelOfDetailBias`. Counted on the dashboard's
-  card (indices drawn, three to a triangle): the full car 537 240; driving 20 178; the reflection
-  69 489 parked. **Parked the main camera takes the full car** (bias 0, rising with `drive`): the
+  card (indices drawn, three to a triangle): the full car 787 170; driving 27 438; the reflection
+  77 727 parked. **Parked the main camera takes the full car** (bias 0, rising with `drive`): the
   automatic choice there opens holes in the windscreen and dents the bonnet. Driving and in the
   reflection the two look alike (the driving view's car sparkles less, its sub-pixel triangles
   gone). For an edited `Car.qml` whose model changed only in shape, convert into a scratch folder

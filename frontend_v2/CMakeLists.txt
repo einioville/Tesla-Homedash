@@ -245,6 +245,8 @@ qt_add_qml_module(appfrontend_v2
         items/util/ScreenSaver.qml
         items/util/NightSchedule.qml
         items/car/BatteryBar.qml
+        items/car/CarCallout.qml
+        items/car/CarCallouts.qml
         items/car/CarCard.qml
         items/car/CarView.qml
         items/car/CarWeather.qml

@@ -41,12 +41,20 @@ Item {
     property bool reversing: false
     // Whether the plain road and the weather may move; still, they render nothing.
     property bool live: false
-    // Which doors stand open. Each swings as the model animates it; a model without its
-    // animation keeps it shut.
+    // Which doors and lids stand open. Each swings as the model animates it; a model without
+    // its animation keeps it shut.
     property bool driverDoorOpen: false
     property bool passengerDoorOpen: false
     property bool rearLeftDoorOpen: false
     property bool rearRightDoorOpen: false
+    property bool frunkOpen: false
+    property bool trunkOpen: false
+    property bool chargePortOpen: false
+    // The model's named points, where the card's controls attach (CarCallouts.qml).
+    readonly property CarPoint frunkPoint: CarPoint { name: "Frunk" }
+    readonly property CarPoint trunkPoint: CarPoint { name: "Trunk" }
+    readonly property CarPoint chargePortPoint: CarPoint { name: "ChargePort" }
+    readonly property CarPoint lockPoint: CarPoint { name: "Lock" }
     // The weather round the car (CarWeather.qml): what falls, the wind, the floor wet or under
     // snow, fog and lightning.
     required property CarWeather weather
@@ -103,6 +111,47 @@ Item {
         const up = y * Math.cos(p) - back * Math.sin(p)
         const halfHeight = Math.tan(camera.fieldOfView / 2 * Math.PI / 180) * depth
         return 0.5 - 0.5 * up / Math.max(1e-6, halfHeight)
+    }
+
+    // One of the model's named points, followed as the car and the camera move. Nothing is
+    // worked out while both stand still.
+    component CarPoint: QtObject {
+        // As in the model, without its POI_.
+        required property string name
+        readonly property Node node: framing.points[name]?.node ?? null
+        // In this view's pixels, z its distance past the camera's near plane, negative behind it:
+        // where it is, and where it stands with its lid shut and open.
+        readonly property vector3d at: project(node?.scenePosition)
+        readonly property vector3d shutAt: project(framing.points[name]?.shut, loader.sceneTransform)
+        readonly property vector3d openAt: project(framing.points[name]?.open, loader.sceneTransform)
+        function project(place, carTransform) {
+            return place ? root.toView(place, carTransform, camera.sceneTransform, view.width, view.height)
+                         : Qt.vector3d(0, 0, -1)
+        }
+        readonly property bool facing: node !== null
+                && root.faces(node.scenePosition, camera.scenePosition, loader.sceneTransform)
+    }
+
+    // View3D's own projection of a point, in the scene or, given the car's transform, in the
+    // model. A method registers no dependency, so what moves its answer is handed in, for the
+    // calling binding to read.
+    function toView(point, carTransform, cameraTransform, width, height) {
+        return view.mapFrom3DScene(carTransform ? loader.mapPositionToScene(point) : point)
+    }
+
+    // Whether a point on one of the car's flanks is turned toward the camera at `eye`: on the
+    // far one the car itself hides it. One along the car's middle always is.
+    function faces(point, eye, carTransform) {
+        const p = loader.mapPositionFromScene(point)
+        const toEye = loader.mapPositionFromScene(eye).minus(p)
+        const side = p.x - framing.center.x
+        return Math.abs(side) < framing.size.x / 10 || Math.sign(side) * toEye.x > 0.05 * toEye.length()
+    }
+
+    // The car's outline as seen, shut, for what should keep off it: points in this view's pixels
+    // whose hull is about the car's upper edge.
+    function outline() {
+        return framing.corners.map(corner => view.mapFrom3DScene(loader.mapPositionToScene(corner)))
     }
 
     // A clear-coated metal is the car's paint: it is drawn by paintMaterial in its colour, one
@@ -201,15 +250,35 @@ Item {
         property vector3d center
         property vector3d size: Qt.vector3d(1, 1, 1)
         readonly property real scale: carLength / Math.max(size.x, size.z, 1e-6)
-        // The model's animations by name, once it is measured.
+        // The model's animations by name, once it is measured, and its named points: each one's
+        // node and its place in the model with its lid shut and open.
         property var timelines: ({})
+        property var points: ({})
+        // The two sides of the car's nose, bonnet, roof, boot and tail, in the model's space: the
+        // heights are the named points', the widths a car's. Empty for a model without the points.
+        property var corners: []
+        function findCorners() {
+            if (!points.Frunk || !points.Lock || !points.Trunk)
+                return []
+            const bonnet = points.Frunk.shut, roof = points.Lock.shut, boot = points.Trunk.shut
+            const found = []
+            for (const half of [-size.x / 2, size.x / 2]) {
+                for (const [across, y, z] of [[0.6, (center.y + bonnet.y) / 2, center.z + size.z / 2],
+                                              [0.85, bonnet.y, bonnet.z],
+                                              [0.55, roof.y, roof.z],
+                                              [0.6, boot.y, boot.z],
+                                              [0.75, (center.y + boot.y) / 2, center.z - size.z / 2]])
+                    found.push(Qt.vector3d(center.x + half * across, y, z))
+            }
+            return found
+        }
 
-        function models() {
+        // Every node of the model.
+        function nodes() {
             const found = []
             const walk = node => {
                 for (const child of node.children) {
-                    if (child instanceof Model)
-                        found.push(child)
+                    found.push(child)
                     walk(child)
                 }
             }
@@ -217,10 +286,12 @@ Item {
                 walk(loader.item)
             return found
         }
+        function models() { return nodes().filter(node => node instanceof Model) }
 
         function measure() {
             const models = framing.models()
-            if (models.length === 0)
+            // Once: measured again, a lid already on its way would count as shut.
+            if (measured || models.length === 0)
                 return
             let lo = Qt.vector3d(Infinity, Infinity, Infinity)
             let hi = Qt.vector3d(-Infinity, -Infinity, -Infinity)
@@ -237,6 +308,12 @@ Item {
                     lo = Qt.vector3d(Math.min(lo.x, p.x), Math.min(lo.y, p.y), Math.min(lo.z, p.z))
                     hi = Qt.vector3d(Math.max(hi.x, p.x), Math.max(hi.y, p.y), Math.max(hi.z, p.z))
                 }
+            }
+            // A merged mesh lies in the space of one of its parts, and where that is tilted its
+            // bounds are a tilted box, much larger than the car: the import's own box is right.
+            if (loader.item.boxMin !== undefined) {
+                lo = loader.item.boxMin
+                hi = loader.item.boxMax
             }
             center = lo.plus(hi).times(0.5)
             size = hi.minus(lo)
@@ -259,15 +336,41 @@ Item {
                 if (object instanceof Timeline)
                     found[object.objectName] = object
             }
+            const all = framing.nodes()
+            const named = {}
+            for (const node of all.filter(node => node.objectName.startsWith("POI_"))) {
+                const name = node.objectName.slice(4)
+                const shut = loader.mapPositionFromScene(node.scenePosition)
+                let open = shut
+                // The model has its points on the body, where they would stay as a lid swings
+                // away: one named for a lid (POI_Trunk, Trunk) is handed to it. Its animation is
+                // run to its end and back, unseen, to tell where the open lid takes the point.
+                const lid = all.find(other => other.objectName === name)
+                const timeline = found[name + "_Open"]
+                if (lid && timeline) {
+                    const place = lid.mapPositionFromScene(node.scenePosition)
+                    node.parent = lid
+                    node.position = place
+                    timeline.enabled = true
+                    timeline.currentFrame = timeline.endFrame
+                    open = loader.mapPositionFromScene(node.scenePosition)
+                    timeline.currentFrame = timeline.startFrame
+                    timeline.enabled = false
+                }
+                named[name] = { node, shut, open }
+            }
+            points = named
+            corners = findCorners()
             timelines = found
             measured = true
         }
     }
 
-    // A door of the model, swung by its own animation, which balsam writes as a Timeline named as
-    // in Blender: shut at frame 0, open at the last, eased in its keyframes, its frames being
-    // milliseconds. Not before the car is measured, which takes its doors as shut; set at once
-    // while not live, as an animation would redraw the whole window.
+    // A door or a lid of the model, swung by its own animation, which balsam writes as a Timeline
+    // named as in Blender: shut at frame 0, open at the last, eased in its keyframes, its frames
+    // being milliseconds. Turned round halfway, it takes as long back as it took there. Not before
+    // the car is measured, which takes its doors as shut; set at once while not live, as an
+    // animation would redraw the whole window.
     component Door: QtObject {
         id: door
 
@@ -277,8 +380,11 @@ Item {
         property real swing: timeline && opened ? 1 : 0
 
         Behavior on swing {
+            id: swinging
             enabled: root.live
-            NumberAnimation { duration: door.timeline?.endFrame ?? 0 }
+            NumberAnimation {
+                duration: Math.abs(swinging.targetValue - door.swing) * (door.timeline?.endFrame ?? 0)
+            }
         }
         onSwingChanged: {
             if (!timeline)
@@ -292,6 +398,9 @@ Item {
     Door { animation: "PassengerDoor_Open"; opened: root.passengerDoorOpen }
     Door { animation: "RearLeftDoor_Open"; opened: root.rearLeftDoorOpen }
     Door { animation: "RearRightDoor_Open"; opened: root.rearRightDoorOpen }
+    Door { animation: "Frunk_Open"; opened: root.frunkOpen }
+    Door { animation: "Trunk_Open"; opened: root.trunkOpen }
+    Door { animation: "ChargePort_Open"; opened: root.chargePortOpen }
 
     // How far the road's markings have run, in metres, and the speed they run at: eased
     // toward roadSpeed over about a second, as each report steps it.

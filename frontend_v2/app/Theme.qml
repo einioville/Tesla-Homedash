@@ -142,6 +142,12 @@ QtObject {
     // Fog, snow lying, a wet floor and what falls come and go over carWeatherFadeDuration.
     readonly property int carWeatherStepMs: 33
     readonly property int carWeatherFadeDuration: 3000
+    // The controls over the parked car (items/car/CarCallouts.qml) come and go over
+    // carCalloutFadeDuration, and one given another place takes it over carCalloutMoveDuration. One
+    // tapped waits carCommandTimeoutMs at most for the car to show the change: waking it takes a while.
+    readonly property int carCalloutFadeDuration: 220
+    readonly property int carCalloutMoveDuration: 260
+    readonly property int carCommandTimeoutMs: 45000
     // MarqueeText: a line too wide for its place rests this long between
     // scrolls, which run at marqueeSpeed line heights a second.
     readonly property int marqueeRestDuration: 10000
@@ -179,6 +185,9 @@ QtObject {
     readonly property color carBatteryCharging: "#3ccf6e"
     readonly property color carBatteryEmpty: "#ff453a"
     readonly property color carCaution: "#f0a030"
+    // The car's controls: their leader lines, and what a tap does over the part's name.
+    readonly property color carCalloutLine: "#a6ffffff"
+    readonly property color carCalloutAction: "#b8c2cc"
     // The dashboard's grid phase graph, L1 first: red, green and blue brightened to read on the
     // dark card (pure blue has a contrast of 1.8 on it, under the 3 a line needs). The green
     // stays well lighter than the red, which keeps the two apart under red-green

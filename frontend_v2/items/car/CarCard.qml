@@ -20,6 +20,10 @@ import "../../app/Format.js" as Format
 // and the odometer bottom right. They lie under the car, which covers them where they
 // meet: the 3D view's background is clear.
 //
+// In park, with the view standing still, the controls of the frunk, the trunk, the charge port
+// and the lock stand over the car (CarCallouts.qml). A tap commands the real car, and the model
+// follows the car's own telemetry.
+//
 // The first page of the dashboard's PagedCard, which draws the card: the bottom stats'
 // height (`footerHeight`) is its swipe strip, where the car takes no input.
 Item {
@@ -41,6 +45,11 @@ Item {
     readonly property real axisFreePx: 24
 
     readonly property bool driving: Tesla.gear === "ShiftStateD" || Tesla.gear === "ShiftStateR"
+
+    readonly property bool parked: Tesla.gear === "ShiftStateP"
+    // Whether the view is being turned or zoomed, by hand or on its own way back.
+    readonly property bool turning: drag.active || pinch.active || wheel.active
+                                    || spin.running || settling.running || driveSwing.running
 
     // How near the pinch and the wheel may bring the camera, as `car.zoom`: at the nearest it
     // stays clear of the car at every turn and tilt. Parked never farther than the rest view,
@@ -100,6 +109,7 @@ Item {
     readonly property real inset: 18
 
     Stat {
+        id: speedStat
         x: card.inset
         y: card.inset - 8
         value: Format.num(Tesla.vehicleSpeed, "", 0)
@@ -192,6 +202,7 @@ Item {
     }
 
     Column {
+        id: lockStat
         anchors.right: parent.right
         anchors.rightMargin: card.inset
         y: card.inset
@@ -259,6 +270,9 @@ Item {
         passengerDoorOpen: Tesla.doorPassengerFront
         rearLeftDoorOpen: Tesla.doorDriverRear
         rearRightDoorOpen: Tesla.doorPassengerRear
+        frunkOpen: Tesla.doorTrunkFront
+        trunkOpen: Tesla.doorTrunkRear
+        chargePortOpen: Tesla.chargePortDoorOpen
         weather: CarWeather {}
     }
 
@@ -406,6 +420,7 @@ Item {
         // Two fingers take over from the drag's one (a handler of another kind may), and the
         // camera moves in or out with their spread.
         PinchHandler {
+            id: pinch
             target: null
             enabled: car.ready
 
@@ -427,6 +442,7 @@ Item {
 
         // A notch of the wheel 20 % nearer or farther, for the dev box's mouse.
         WheelHandler {
+            id: wheel
             target: null
             enabled: car.ready
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -441,6 +457,39 @@ Item {
         TapHandler {
             enabled: car.ready
             onDoubleTapped: card.goHome()
+        }
+    }
+
+    // Over the car's input, and exactly over its view, down to the swipe strip.
+    CarCallouts {
+        id: callouts
+        x: car.x
+        y: car.y
+        width: car.width
+        height: card.height - card.footerHeight - y
+        carView: car
+        shown: car.ready && card.parked && !card.turning
+        keepClear: [speedStat, battery, lockStat]
+        locked: Tesla.locked
+        frunkOpen: Tesla.doorTrunkFront
+        trunkOpen: Tesla.doorTrunkRear
+        chargePortOpen: Tesla.chargePortDoorOpen
+        onAsked: (part, on) => {
+            // It has no motor: the car can open it, and a hand has to close it.
+            if (part === "frunk" && !on) {
+                drop(part)
+                Notifications.post("car_command", qsTr("Etutavaratila suljetaan käsin"))
+                return
+            }
+            Tesla.commandCar(part, on)
+        }
+    }
+
+    Connections {
+        target: Tesla
+        function onCarCommandFailed(part) {
+            callouts.drop(part)
+            Notifications.post("car_command", qsTr("Auto ei vahvistanut komentoa"))
         }
     }
 }
