@@ -59,6 +59,10 @@ int TeslaDataGen::valueTypeForStream(quint16 streamId) {
         case 52: return 2;
         case 53: return 2;
         case 54: return 2;
+        case 55: return 2;
+        case 56: return 2;
+        case 57: return 2;
+        case 58: return 1;
         default: return -1;
     }
 }
@@ -118,6 +122,10 @@ bool TeslaDataGen::applyValue(quint16 streamId, const QVariant &value) {
         case 52: m_doorTrunkFront = value.toBool(); emit doorTrunkFrontChanged(); return true;
         case 53: m_doorTrunkRear = value.toBool(); emit doorTrunkRearChanged(); return true;
         case 54: m_chargePortDoorOpen = value.toBool(); emit chargePortDoorOpenChanged(); return true;
+        case 55: m_brakePedal = value.toBool(); emit brakePedalChanged(); return true;
+        case 56: m_lightsHighBeams = value.toBool(); emit lightsHighBeamsChanged(); return true;
+        case 57: m_lightsHazardsActive = value.toBool(); emit lightsHazardsActiveChanged(); return true;
+        case 58: m_lightsTurnSignal = value.toString(); emit lightsTurnSignalChanged(); return true;
         default: return false;
     }
 }

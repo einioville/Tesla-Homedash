@@ -53,6 +53,10 @@
         { "name": "DoorPassengerRear", "streamId": 51, "type": "bool", "unit": "" },
         { "name": "DoorTrunkFront", "streamId": 52, "type": "bool", "unit": "" },
         { "name": "DoorTrunkRear", "streamId": 53, "type": "bool", "unit": "" },
-        { "name": "ChargePortDoorOpen", "streamId": 54, "type": "bool", "unit": "" }
+        { "name": "ChargePortDoorOpen", "streamId": 54, "type": "bool", "unit": "" },
+        { "name": "BrakePedal", "streamId": 55, "type": "bool", "unit": "" },
+        { "name": "LightsHighBeams", "streamId": 56, "type": "bool", "unit": "" },
+        { "name": "LightsHazardsActive", "streamId": 57, "type": "bool", "unit": "" },
+        { "name": "LightsTurnSignal", "streamId": 58, "type": "string", "unit": "" }
     ]
 }

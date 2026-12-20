@@ -44,7 +44,9 @@
   `_with_doors` splits into a bool field per door before the config lookup: `DoorDriverFront`,
   `DoorPassengerFront`, `DoorDriverRear`, `DoorPassengerRear`, and the frunk and the trunk as
   `DoorTrunkFront` and `DoorTrunkRear`. The charge port's door is a field of its own,
-  `ChargePortDoorOpen`, which the car must be set to stream.
+  `ChargePortDoorOpen`, which the car must be set to stream. So must the 3D car's lights:
+  `BrakePedal`, `LightsHighBeams`, `LightsHazardsActive` and `LightsTurnSignal`
+  (`TurnSignalStateOff`, `Left`, `Right` or `Both`), each with a `sleep_default` that turns it off.
   **The lock and the lids are commanded by the 3D car's controls** (`handle_car_command`,
   `TESLA_CAR_COMMAND`), which carry the state wanted, never a switch: the lids go through
   Teslemetry's `custom_command/closure` (open / close), as Tesla's `actuate_trunk` toggles and a

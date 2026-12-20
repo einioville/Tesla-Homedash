@@ -67,6 +67,10 @@ class TeslaDataGen : public QObject {
     Q_PROPERTY(bool doorTrunkFront READ doorTrunkFront NOTIFY doorTrunkFrontChanged)
     Q_PROPERTY(bool doorTrunkRear READ doorTrunkRear NOTIFY doorTrunkRearChanged)
     Q_PROPERTY(bool chargePortDoorOpen READ chargePortDoorOpen NOTIFY chargePortDoorOpenChanged)
+    Q_PROPERTY(bool brakePedal READ brakePedal NOTIFY brakePedalChanged)
+    Q_PROPERTY(bool lightsHighBeams READ lightsHighBeams NOTIFY lightsHighBeamsChanged)
+    Q_PROPERTY(bool lightsHazardsActive READ lightsHazardsActive NOTIFY lightsHazardsActiveChanged)
+    Q_PROPERTY(QString lightsTurnSignal READ lightsTurnSignal NOTIFY lightsTurnSignalChanged)
 
 public:
     explicit TeslaDataGen(QObject *parent = nullptr) : QObject(parent) {}
@@ -124,6 +128,10 @@ public:
     bool doorTrunkFront() const { return m_doorTrunkFront; }
     bool doorTrunkRear() const { return m_doorTrunkRear; }
     bool chargePortDoorOpen() const { return m_chargePortDoorOpen; }
+    bool brakePedal() const { return m_brakePedal; }
+    bool lightsHighBeams() const { return m_lightsHighBeams; }
+    bool lightsHazardsActive() const { return m_lightsHazardsActive; }
+    QString lightsTurnSignal() const { return m_lightsTurnSignal; }
 
     // Expected protocol value_type (0=double,1=string,2=bool,3=location)
     // for a stream id, or -1 if the id is not in the registry.
@@ -183,6 +191,10 @@ signals:
     void doorTrunkFrontChanged();
     void doorTrunkRearChanged();
     void chargePortDoorOpenChanged();
+    void brakePedalChanged();
+    void lightsHighBeamsChanged();
+    void lightsHazardsActiveChanged();
+    void lightsTurnSignalChanged();
 
 protected:
     // Sets the field bound to streamId from value (interpreted per the
@@ -243,6 +255,10 @@ private:
     bool m_doorTrunkFront = false;
     bool m_doorTrunkRear = false;
     bool m_chargePortDoorOpen = false;
+    bool m_brakePedal = false;
+    bool m_lightsHighBeams = false;
+    bool m_lightsHazardsActive = false;
+    QString m_lightsTurnSignal;
 };
 
 #endif  // FRONTEND_V2_TESLADATA_GEN_HH

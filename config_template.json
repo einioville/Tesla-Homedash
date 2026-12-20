@@ -212,6 +212,38 @@
             "formula": null,
             "stream_id": 54
         },
+        "BrakePedal": {
+            "category": "Driving",
+            "unit": null,
+            "log": false,
+            "formula": null,
+            "stream_id": 55,
+            "sleep_default": false
+        },
+        "LightsHighBeams": {
+            "category": "Vehicle state",
+            "unit": null,
+            "log": false,
+            "formula": null,
+            "stream_id": 56,
+            "sleep_default": false
+        },
+        "LightsHazardsActive": {
+            "category": "Vehicle state",
+            "unit": null,
+            "log": false,
+            "formula": null,
+            "stream_id": 57,
+            "sleep_default": false
+        },
+        "LightsTurnSignal": {
+            "category": "Vehicle state",
+            "unit": null,
+            "log": false,
+            "formula": null,
+            "stream_id": 58,
+            "sleep_default": "TurnSignalStateOff"
+        },
         "Odometer": {
             "category": "Vehicle state",
             "unit": "km",
