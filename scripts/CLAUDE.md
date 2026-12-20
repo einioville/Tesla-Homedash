@@ -27,7 +27,9 @@
   The model is bought and never enters git (`frontend_v2/items/car/CLAUDE.md`). No PowerShell twin:
   that file says how to run `balsam` by hand on Windows. For a `.glb` it runs `annotate-car-model.py`,
   which writes into the imported `Car.qml` what balsam's optimization loses: the model's named points
-  and the car's true box.
+  and the car's true box. Run by hand, it writes the home charger's box into its `ZappiStation.qml`
+  (`frontend_v2/items/car/CLAUDE.md`, *The home charger*). A skinned mesh is left out of the box: its
+  bounds are its bind pose's, the charger's cable laid out straight.
 - `gen-car-studio.py` writes `frontend_v2/resources/car/studio.hdr`, the studio the dashboard's 3D
   car is lit by and reflects (`frontend_v2/items/car/CLAUDE.md`, *What it costs the Pi*). Pure
   Python; run it after changing a light and commit both.

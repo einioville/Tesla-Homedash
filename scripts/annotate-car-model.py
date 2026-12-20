@@ -82,10 +82,14 @@ class Scene:
                 if node.get("name", "").startswith(PREFIX)}
 
     def box(self) -> tuple:
-        '''Returns the lowest and the highest corner of everything drawn, as the model stands.'''
+        '''
+        Returns the lowest and the highest corner of everything drawn, as the model stands. A
+        skinned mesh is left out: its bounds are its bind pose's, which for the charger's cable is
+        6.5 m laid out straight, not where its bones hold it.
+        '''
         corners = []
         for i, node in enumerate(self.nodes):
-            if "mesh" not in node:
+            if "mesh" not in node or "skin" in node:
                 continue
             for primitive in self.gltf["meshes"][node["mesh"]]["primitives"]:
                 bounds = self.gltf["accessors"][primitive["attributes"]["POSITION"]]

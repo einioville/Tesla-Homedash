@@ -5,7 +5,8 @@ car, turned under the finger: its gestures and timings are in its header. It is 
 `PagedCard` (`../util/CLAUDE.md`, *PagedCard*), the grid's phases the second: the height of the
 bottom stats (`footerHeight`) is the card's swipe strip, and the car's handlers stop above it. `CarView.qml` is the
 scene: the car and its studio, the framing, the turntable, the floor's reflection, the road it
-drives on and the weather round it (`CarWeather.qml`, `WeatherEffects.qml`). `CarCallouts.qml` is
+drives on, the weather round it (`CarWeather.qml`, `WeatherEffects.qml`) and, at home, the
+charger beside it (*The home charger*). `CarCallouts.qml` is
 the controls over it, each a `CarCallout.qml`. `BatteryBar.qml` is the bar at the top of the card.
 
 ## The stats round the car
@@ -41,7 +42,8 @@ charge the column is the bar, 9 px, and the range and charge.
 ## The controls over the car
 
 After the Tesla app's: *Avaa* / *Sulje* for the frunk, the trunk and the charge port, and the lock
-over the roof, each on a thin upright line from its point on the model (*The points*).
+over the roof, each on a thin upright line from its point on the model (*The points*). With a cable
+in, the charge port's is **Vapauta** / **Latauskaapeli**, the user's words.
 
 - **They show only in park with the view standing still**, by the user's choice: `CarCard.parked`
   (the gear's P, a sleeping car's too) and not `CarCard.turning` (a drag, a pinch, the wheel, a
@@ -58,6 +60,16 @@ over the roof, each on a thin upright line from its point on the model (*The poi
 - **One with no place is not shown.** Seen straight from the front the trunk's line falls on the
   lock's, and from straight behind, with the lids open, the frunk's. Nor is the charge port's on the
   far side of the car (`CarPoint.facing`).
+- **They keep off the home charger where they can** (`chargerBox`, `CarView.chargerRect()`): its box
+  and the zappi, not the pole or the lamp, which a label may cross. One with no room beside it goes
+  over it rather than out — the user wanted the charge port's shown at home.
+- **The cable is released with the port's own command** (`charge_port_door_open`, which the car takes
+  as releasing a cable that is in, as Home Assistant's Teslemetry cable lock does; Tesla's docs say
+  only that it opens the door). A cable is in while `DetailedChargeState` is set and not
+  `DetailedChargeStateDisconnected` (charging, stopped, complete alike). The control waits
+  (*Vapautetaan…*) until the car reports the latch open (`ChargePortLatch`
+  `ChargePortLatchDisengaged`), then says **Vapautettu** and takes no taps until the car latches the
+  cable again or it comes out. The user's choice over saying so at the car's acceptance.
 - **A tap commands the real car** (`Tesla.commandCar`, `backend/src/tesla_service/CLAUDE.md`), and
   the model follows the car's telemetry, never the tap. Until then the control waits (*Avataan…*,
   the lock dimmed) and takes no more taps; `Tesla.carCommandFailed` or
@@ -65,6 +77,49 @@ over the roof, each on a thin upright line from its point on the model (*The poi
   motor**: *Sulje* there only says that it is closed by hand.
 - **They lie over the card's input item**, not in it; a drag that starts on a label still turns the
   car, checked with mouse and touch.
+
+## The home charger
+
+**Parked at home, the user's own charger stands beside the car**: the myenergi zappi in its weather
+cover on a timber pole, with a lamp above and a 6.5 m tethered cable, which goes into the car while
+a cable is in. Modelled by the user for this car (`P:\Tesla Model 3 work pt.2\Home_Zappi`, its
+`Dashboard_handoff.md` and `ZappiControls.json`), and kept like the car, out of git and the binary.
+
+- **Where it lives:** `<GenericConfigLocation>/Tesla-Homedash/charger`, beside the car's folder: the
+  handoff's `Zappi_Quick3D.zip` unpacked as it comes (`ZappiStation.qml`, `meshes/`, `maps/`,
+  `animations/`), then `scripts/annotate-car-model.py Home_Zappi.glb ZappiStation.qml` by hand for
+  its box. `CarModel.chargerSource` finds it at startup; without it the card shows no charger. The
+  Pi needs the folder copied as the car's is.
+- **It is placed by the model, never fitted**: `ZappiStation.qml`'s root lies in the car's own
+  coordinates (`Home_Zappi`'s transform puts the socket at the car's upper inlet), so it is loaded
+  beside the car's `Loader3D`, under the node that scales and centres the car, and nothing measures,
+  scales or moves it. `finish()` never sees it: its clear-coated plastics would become the car's paint.
+- **Shown while the car is parked** (`CarCard.parked`) **within `Theme.carHomeRadiusM` (150 m) of
+  the home** set in the Options view (`Settings.valueOf("home")`); driving, away or with no home set,
+  the card is as it was. `CarView.home` eases 0–1 over `Theme.carDriveDuration` as it comes and goes,
+  the charger fading with it.
+- **The camera takes it in with the car still in the middle** (the user's choice over turning about
+  both): at `home` 1 the turntable's distance is fitted to the farthest corner of car and charger
+  from the car's axis (`homeFitted`), and the pivot rises to their middle (`pivotY`), so the charger
+  stays in sight at every turn and tilt. The mirror's camera and the weather's follow the pivot. The
+  charger's box is the one written into its QML (`boxMin`, `boxMax`): its meshes load only once shown.
+- **Plugging in plays as the car does it**: the port opens (`ChargePort_Open`, 1.1 s), then the plug
+  moves over (`connectionProgress` 0 to 1, linearly over the clip's own 3 s, which bends the cable
+  with it). Unplugging is the reverse, the port shutting only once the plug is back in its holder;
+  a door the car reports open stays so. Away from the charger the plug is where it would be, at
+  once. **The first cable state heard is set, not played** (`cable.settled`, half a second after the
+  car is measured and the charge state known), so a car already plugged in at startup, or a
+  reconnect's snapshot, comes up seated. Each move renders only while it plays.
+- **The lamp is on between sunset and sunrise at the home** (`WeatherUtil.dayness`, the Weather
+  view's sun times, looked at once a minute while at home): its lens glows, and a warm `SpotLight`
+  from the lamp aims at the middle of the car's roof. **The scene's only light, scoped to the car and
+  the charger** (`carPlace`); the floor, the shadow and the studio are untouched. The paint and the
+  glass take it in a `SPOT_LIGHT()` of their own (`paint.frag`'s `lampSheen` / `lampPale`,
+  `glass.frag`'s `lampGlass`), since Qt's default gives a metal paint only a glint the camera
+  rarely sees: the user asked for the light on the car's top, not the floor glow first tried. The
+  first night Qt builds those shaders' lit variants, once. The Pi's cost is not measured.
+- **The status light** (`chargerStatus`) shows the photos' pink in every state: what the real
+  zappi's colours mean is not known yet.
 
 ## The zoom
 
@@ -310,8 +365,9 @@ Blender action of its own, `DriverDoor_Open`, `PassengerDoor_Open`, `RearLeftDoo
 
 The frunk, the trunk and the charge port's door have theirs too, `Frunk_Open` (2.2 s), `Trunk_Open`
 (2.4 s) and `ChargePort_Open` (1.1 s), which move their hinges and struts as well. The model also has
-`Window_FL_Down`, `_FR_`, `_RL_` and `_RR_` (1.2 s), which nothing plays: the car's windows are not
-among the fields it streams.
+`Window_FL_Down`, `_FR_`, `_RL_` and `_RR_` (1.2 s), played by the car's `FdWindow`, `FpWindow`,
+`RdWindow` and `RpWindow` (driver's side left): all the way down when opened, a quarter for
+`WindowStatePartiallyOpen`, which tells no more.
 
 - **`CarView` swings them** (`driverDoorOpen`, `passengerDoorOpen`, `rearLeftDoorOpen`,
   `rearRightDoorOpen`, `frunkOpen`, `trunkOpen`, `chargePortOpen`; its `Door`s), each over its
@@ -320,7 +376,8 @@ among the fields it streams.
   as it took there. Off screen a door is set at once. `CarCard` binds them to the car's doors
   (`Tesla.doorDriverFront`, `doorPassengerFront`, `doorDriverRear`, `doorPassengerRear`,
   `doorTrunkFront`, `doorTrunkRear`) and `Tesla.chargePortDoorOpen`: the driver's side is the left,
-  as the model is left-hand drive.
+  as the model is left-hand drive. The charge port also stands open while a cable is in, and until
+  the home charger's plug is back in its holder (*The home charger*).
 - **A door opens only once the car is measured**: an open one would widen the bounds that scale and
   centre the car.
 - **Imported with `--manualAnimations`**: without it every Timeline runs in a loop from the load,
@@ -410,8 +467,9 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
   car, the sun, so the tops are bright and the sides fall into shade, the roof glass carries a
   reflection from end to end, and the glass shows the cabin. `scripts/gen-car-studio.py` draws it
   into `resources/car/studio.hdr` (committed, 53 KB); `probeExposure` 2.4. Load-bearing:
-  - **No lights of its own.** A directional light from the front lit the car evenly and flattened
-    the light from above; the studio alone also spares the shader a light loop.
+  - **No lights of its own** but the home charger's lamp by night (*The home charger*). A
+    directional light from the front lit the car evenly and flattened the light from above; the
+    studio alone also spares the shader a light loop.
   - **The studio turns with the car** (`probeOrientation`, yaw + `frontQuarter`): the overhead
     light stays along the roof from every side. Free: under 1 ms a frame while turning on the dev
     box, as standing. The picture's centre column lies along the car at that rotation — found by

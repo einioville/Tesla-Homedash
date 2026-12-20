@@ -50,3 +50,11 @@ void IBL_PROBE()
     SPECULAR += AO_FACTOR * tint * reflected * (fresnel * brdf.x + brdf.y);
     DIFFUSE += AO_FACTOR * BASE_COLOR.rgb * (1.0 - fresnel) * irradiance;
 }
+
+// The charger's lamp by night: a faint warm sheen on the glass facing it; its glint is Qt's own
+// specular.
+void SPOT_LIGHT()
+{
+    float facing = max(0.0, dot(normalize(NORMAL), TO_LIGHT_DIR));
+    DIFFUSE += LIGHT_COLOR * LIGHT_ATTENUATION * SPOT_FACTOR * SHADOW_CONTRIB * facing * lampGlass;
+}

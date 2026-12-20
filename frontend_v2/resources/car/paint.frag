@@ -1,6 +1,7 @@
 // The car's paint (items/car/CarView.qml, which puts it on every clear-coated metal of the
 // model): a metal flake layer that mirrors the studio through the paint's colour, under a clear
-// coat that reflects it untinted. Lit by the light probe alone, as the rest of the car is.
+// coat that reflects it untinted. Lit by the light probe, as the rest of the car is, and by night
+// at home by the charger's lamp (SPOT_LIGHT, below).
 //
 // Why not PrincipledMaterial: its probe reflection is `light * (F * a + b)`, and the `b` term
 // (about 0.09) stays white whatever the paint, so a saturated blue metal greys wherever it mirrors
@@ -41,4 +42,14 @@ void IBL_PROBE()
     float coatFresnel = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
     SPECULAR += AO_FACTOR * (flop * (1.0 - coat * coatFresnel) * paintColor.rgb * flakeLight
                              + coat * coatFresnel * coatLight);
+}
+
+// The charger's lamp by night (CarView's one light, a SpotLight that reaches only the car and the
+// charger): it warms the flakes facing it, broad and soft as a lamp overhead lights a metallic
+// paint, through the paint's colour paled by lampPale. The coat's glint of it is Qt's own specular.
+void SPOT_LIGHT()
+{
+    float facing = max(0.0, dot(normalize(NORMAL), TO_LIGHT_DIR));
+    DIFFUSE += LIGHT_COLOR * LIGHT_ATTENUATION * SPOT_FACTOR * SHADOW_CONTRIB * facing
+               * mix(paintColor.rgb, vec3(1.0), lampPale) * lampSheen;
 }

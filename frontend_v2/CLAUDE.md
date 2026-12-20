@@ -356,7 +356,8 @@ a step, none between. The car on a map (`CarMotion`, `core/CLAUDE.md`) steps on 
 it moves, so a drive renders every frame on the view whose map is current; it stops once the car
 has reached its newest fix, so a parked car keeps no frames coming. The 3D car on the dashboard
 (`items/car/`) renders while a finger turns or zooms it, a flick spins it or it turns back to the front, and
-every frame while it drives with the dashboard current, and not while it stands; its battery bar's chevrons step 20 times a second while the car charges and the
+every frame while it drives with the dashboard current, and not while it stands — the home
+charger's plug only for the 3 s it moves, and the charger's coming and going for its fade; its battery bar's chevrons step 20 times a second while the car charges and the
 dashboard is current, and the weather round it 30 times a second while rain, snow or a wind of
 4 m/s or more is reported near the home and the dashboard is current. Under the screensaver and
 with the panel off, the card counts as not current (`items/car/CLAUDE.md`, *What it costs the

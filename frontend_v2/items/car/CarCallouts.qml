@@ -2,14 +2,15 @@ import QtQuick
 import frontend_v2
 
 // The controls over the parked 3D car, after the Tesla app's: the frunk, the trunk and the charge
-// port to open and close and the lock over the roof, each on a line up from its point on the
-// model. It shares the coordinates of `carView`, so it has to lie with its corner on the view's.
+// port to open and close (with a cable in, the cable to release) and the lock over the roof, each
+// on a line up from its point on the model. It shares the coordinates of `carView`, so it has to lie with its corner on the view's.
 //
 // A control is one piece, label, line and point, and rides its lid: it has one short line length and
 // one side for as long as the view stands still, whether the lid is open or shut. They are worked
 // out as the controls come up: for each in turn the ones nearest what is wanted with which it is
-// clear, shut and open, of the others, of `keepClear` and, where there is room, of the car. One with
-// no place is not shown, nor one whose point is out of sight.
+// clear, shut and open, of the others, of `keepClear`, of the home charger where it can be and,
+// where there is room, of the car. One with no place is not shown, nor one whose point is out of
+// sight.
 Item {
     id: callouts
 
@@ -21,6 +22,13 @@ Item {
     property bool frunkOpen: false
     property bool trunkOpen: false
     property bool chargePortOpen: false
+    // A cable in the port, which the charge port's control then releases, and whether the car
+    // reports it released (its latch open).
+    property bool chargeCable: false
+    property bool cableReleased: false
+    // Where the home charger's box stands on the view; empty without it. A label is kept off it
+    // where it can be and goes over it where it cannot, never left out for it.
+    property rect chargerBox
 
     // `part`, "lock", "frunk", "trunk" or "chargePort", is to be locked or opened (on), or the reverse.
     signal asked(string part, bool on)
@@ -37,12 +45,15 @@ Item {
     readonly property list<PartCallout> controls: [lock, frunk, trunk, chargePort]
     readonly property var kept: keepClear.filter(item => item.visible)
                                          .map(item => Qt.rect(item.x - 8, item.y, item.width + 16, item.height + 4))
+    readonly property var keptOfCharger: chargerBox.width > 0
+                                         ? [Qt.rect(chargerBox.x - 4, chargerBox.y, chargerBox.width + 8, chargerBox.height)] : []
     // Whether the labels have their places: not once out of sight, where the car may turn any way.
     property bool arranged: false
 
     // Once per pass of the event loop, however many things moved in it.
     onShownChanged: Qt.callLater(arrange)
     onKeptChanged: Qt.callLater(arrange)
+    onKeptOfChargerChanged: Qt.callLater(arrange)
     onWidthChanged: Qt.callLater(arrange)
     onHeightChanged: Qt.callLater(arrange)
 
@@ -84,9 +95,10 @@ Item {
         const now = { lines: [], labels: [] }
         const ever = { lines: [], labels: [] }
         const inSight = at => at.z > 0 && at.x > 0 && at.x < width && at.y > 0 && at.y < height
+        let clear = kept
         const fits = (label, line, taken) =>
             label.x >= 8 && label.x + label.width <= width - 8 && label.y >= 8
-                && kept.every(box => apart(box, label, 0) && apart(box, line, 0))
+                && clear.every(box => apart(box, label, 0) && apart(box, line, 0))
                 && taken.labels.every(box => apart(box, label, 8) && apart(box, line, 5))
                 && taken.lines.every(box => apart(box, label, 5) && apart(box, line, 5))
         // The cheapest rise and side that fit with the point at each of `places`, the shut one
@@ -106,8 +118,13 @@ Item {
         }
         for (const control of controls) {
             const places = control.places.filter(inSight)
-            const best = !control.point.facing || !inSight(control.restAt) ? null
-                       : choose(control, places, ever) ?? choose(control, [control.restAt], now)
+            const seen = control.point.facing && inSight(control.restAt)
+            clear = kept.concat(keptOfCharger)
+            let best = seen ? choose(control, places, ever) ?? choose(control, [control.restAt], now) : null
+            if (!best && seen && keptOfCharger.length > 0) {
+                clear = kept
+                best = choose(control, places, ever) ?? choose(control, [control.restAt], now)
+            }
             control.placed = best !== null
             if (!best)
                 continue
@@ -133,6 +150,8 @@ Item {
         // How far above its point the label may begin, the height wanted first. None is far.
         property list<real> rises: [64, 56, 48, 40, 32, 24, 72, 80, 88, 96, 104, 112]
         property bool placed: false
+        // What a tap asks for.
+        property bool wanted: !on
 
         // Where the point stands with its lid shut and open, and once it has swung as it is going.
         readonly property var places: isIcon ? [point.shutAt] : [point.shutAt, point.openAt]
@@ -145,7 +164,7 @@ Item {
         onLabelWidthChanged: Qt.callLater(callouts.arrange)
         onTapped: {
             waiting = true
-            callouts.asked(part, !on)
+            callouts.asked(part, wanted)
         }
         onOnChanged: waiting = false
 
@@ -188,6 +207,16 @@ Item {
         part: "chargePort"
         point: callouts.carView.chargePortPoint
         on: callouts.chargePortOpen
-        name: qsTr("Latausportti")
+        // With a cable in, the port is open and the same command releases the cable; once the car
+        // reports it released, the control says so and takes no taps until it is locked again.
+        readonly property bool cable: callouts.chargeCable
+        readonly property bool released: cable && callouts.cableReleased
+        wanted: cable || !on
+        tappable: !released
+        name: cable ? qsTr("Latauskaapeli") : qsTr("Latausportti")
+        action: !cable ? (waiting ? (on ? qsTr("Suljetaan…") : qsTr("Avataan…")) : on ? qsTr("Sulje") : qsTr("Avaa"))
+                       : released ? qsTr("Vapautettu") : waiting ? qsTr("Vapautetaan…") : qsTr("Vapauta")
+        onCableChanged: waiting = false
+        onReleasedChanged: waiting = false
     }
 }

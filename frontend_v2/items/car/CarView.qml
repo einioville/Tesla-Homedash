@@ -50,6 +50,24 @@ Item {
     property bool frunkOpen: false
     property bool trunkOpen: false
     property bool chargePortOpen: false
+    // How far each window is down, 0 shut to 1 all the way, as the model's Window_*_Down plays it.
+    property real windowFL: 0
+    property real windowFR: 0
+    property real windowRL: 0
+    property real windowRR: 0
+    // The home charger (CarModel.chargerSource): its place beside the car is in the model's own
+    // coordinates, so it is loaded beside the car under the same scale and centring, never fitted
+    // on its own. Shown while `chargerShown`, the camera taking it in as `home` comes to 1.
+    property url chargerSource
+    property bool chargerShown: false
+    // A cable in the car: the port opens, and with the charger shown its plug then goes in.
+    property bool cableConnected: false
+    // Whether cableConnected is the car's report: the first one heard is shown as it is, not played.
+    property bool cableKnown: true
+    // The charger's lamp, a warm spot on the car's roof (`SpotLight` below), and its status
+    // light, linear RGB times its strength: the photos' pink by default.
+    property bool chargerLampOn: false
+    property vector3d chargerStatus: Qt.vector3d(5, 0.02, 0.33)
     // Which of its exterior lights are on, each the model's own lamps (`lampLight`). Both turn
     // signals are the hazards. The rear running lights stay on under the brake lights. The car
     // streams nothing of its low beams, so nothing sets them but a review (CLAUDE.md, *The lights*).
@@ -167,6 +185,33 @@ Item {
         return framing.corners.map(corner => view.mapFrom3DScene(loader.mapPositionToScene(corner)))
     }
 
+    // Where the charger's box and the zappi stand on this view, for the controls to keep off: not its
+    // pole or lamp, which a label may cross. Empty while the charger is not all there.
+    function chargerRect() {
+        if (home < 1 || !homeFrame.known)
+            return Qt.rect(0, 0, 0, 0)
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+        const found = [chargerLoader.item]
+        for (let n = 0; n < found.length; ++n) {
+            const node = found[n]
+            for (const child of node.children)
+                found.push(child)
+            if (!(node instanceof Model) || !["Zappi_WeatherShield", "Zappi_Charger", "Zappi_Coils"].includes(node.objectName))
+                continue
+            const b = node.bounds
+            for (let i = 0; i < 8; ++i) {
+                const at = view.mapFrom3DScene(node.mapPositionToScene(
+                    Qt.vector3d(i & 1 ? b.maximum.x : b.minimum.x, i & 2 ? b.maximum.y : b.minimum.y,
+                                i & 4 ? b.maximum.z : b.minimum.z)))
+                left = Math.min(left, at.x)
+                right = Math.max(right, at.x)
+                top = Math.min(top, at.y)
+                bottom = Math.max(bottom, at.y)
+            }
+        }
+        return left < right ? Qt.rect(left, top, right - left, bottom - top) : Qt.rect(0, 0, 0, 0)
+    }
+
     // A clear-coated metal is the car's paint: it is drawn by paintMaterial in its colour, one
     // material per source (`paints`, shared across the model's parts), as Qt's own drew a
     // saturated paint grey (paint.frag says why).
@@ -255,6 +300,9 @@ Item {
             property real coatRoughness: 0.05
             property real edgeFlop: 0.6
             property real lightHeadroom: 3
+            // The charger's lamp on the paint: how strongly, and how much paler than the paint.
+            property real lampSheen: 1.2
+            property real lampPale: 0.35
 
             shadingMode: CustomMaterial.Shaded
             fragmentShader: "qrc:/resources/car/paint.frag"
@@ -283,6 +331,8 @@ Item {
             property real lampOpacity: 0.8
             property real lampReflection: 0.5
             property real lampTint: 0
+            // The charger's lamp on the glass, a faint sheen.
+            property real lampGlass: 0.06
 
             shadingMode: CustomMaterial.Shaded
             sourceBlend: CustomMaterial.SrcAlpha
@@ -429,12 +479,16 @@ Item {
 
         required property string animation
         required property bool opened
+        // How far it goes when open: a window part way down is less than 1.
+        property real amount: 1
+        // Whether a change is played; set at once if not.
+        property bool animated: true
         readonly property Timeline timeline: framing.timelines[animation] ?? null
-        property real swing: timeline && opened ? 1 : 0
+        property real swing: timeline && opened ? amount : 0
 
         Behavior on swing {
             id: swinging
-            enabled: root.live
+            enabled: root.live && door.animated
             NumberAnimation {
                 duration: Math.abs(swinging.targetValue - door.swing) * (door.timeline?.endFrame ?? 0)
             }
@@ -453,7 +507,117 @@ Item {
     Door { animation: "RearRightDoor_Open"; opened: root.rearRightDoorOpen }
     Door { animation: "Frunk_Open"; opened: root.frunkOpen }
     Door { animation: "Trunk_Open"; opened: root.trunkOpen }
-    Door { animation: "ChargePort_Open"; opened: root.chargePortOpen }
+    Door { animation: "Window_FL_Down"; opened: root.windowFL > 0; amount: root.windowFL }
+    Door { animation: "Window_FR_Down"; opened: root.windowFR > 0; amount: root.windowFR }
+    Door { animation: "Window_RL_Down"; opened: root.windowRL > 0; amount: root.windowRL }
+    Door { animation: "Window_RR_Down"; opened: root.windowRR > 0; amount: root.windowRR }
+    // Open while a cable is in and until the charger's plug is back in its holder.
+    Door {
+        id: chargePort
+        animation: "ChargePort_Open"
+        opened: root.chargePortOpen || root.cableConnected || plug.progress > 0
+        animated: cable.settled
+    }
+
+    // The charger's plug, 0 in its holder and 1 in the car (its Zappi_Connect, which bends the cable
+    // with it): in once the port is fully open, out before it shuts, linearly over the clip's 3 s,
+    // which eases the plug itself. Away from the charger it is where it would be, at once.
+    QtObject {
+        id: plug
+
+        readonly property real seconds: 3
+        property real progress: root.cableConnected && (chargePort.swing >= 1 || !chargePort.timeline) ? 1 : 0
+
+        Behavior on progress {
+            id: plugging
+            enabled: root.live && cable.settled && root.home > 0
+            NumberAnimation { duration: Math.abs(plugging.targetValue - plug.progress) * plug.seconds * 1000 }
+        }
+    }
+
+    // The first cable state heard, at the start or once the car is measured, is shown as it is: a
+    // car already plugged in comes up with its port open and the plug in.
+    Timer {
+        id: cable
+
+        property bool settled: false
+
+        interval: 500
+        running: root.ready && root.cableKnown && !settled
+        onTriggered: settled = true
+    }
+    onCableKnownChanged: {
+        if (!cableKnown)
+            cable.settled = false
+    }
+
+    // 0 with the charger hidden, 1 with it beside the car and the camera taking it in: drawn back
+    // and raised so it holds the charger at every turn, the car staying on the turntable's axis.
+    property real home: chargerShown && homeFrame.known ? 1 : 0
+    Behavior on home {
+        enabled: root.live && root.ready
+        NumberAnimation { duration: Theme.carDriveDuration; easing.type: Easing.InOutCubic }
+    }
+    // How high above the car's middle the camera's pivot stands: the middle of car and charger.
+    readonly property real pivotY: homeFrame.centre.y * home
+
+    // The box round the car and the charger in the model's space: the charger's own, as the import
+    // wrote it into its QML (scripts/annotate-car-model.py), since its meshes load only once shown.
+    QtObject {
+        id: homeFrame
+
+        readonly property var item: chargerLoader.item
+        readonly property bool known: framing.measured && item !== null && item.boxMin !== undefined
+        readonly property vector3d carLo: framing.center.minus(framing.size.times(0.5))
+        readonly property vector3d carHi: framing.center.plus(framing.size.times(0.5))
+        readonly property vector3d lo: known ? Qt.vector3d(Math.min(item.boxMin.x, carLo.x), Math.min(item.boxMin.y, carLo.y),
+                                                           Math.min(item.boxMin.z, carLo.z))
+                                             : carLo
+        readonly property vector3d hi: known ? Qt.vector3d(Math.max(item.boxMax.x, carHi.x), Math.max(item.boxMax.y, carHi.y),
+                                                           Math.max(item.boxMax.z, carHi.z))
+                                             : carHi
+        // The middle of car and charger from the car's, in the scene; its height across them; and
+        // from the car's axis to their farthest corner over the floor.
+        readonly property vector3d centre: lo.plus(hi).times(0.5).minus(framing.center).times(framing.scale)
+        readonly property real height: (hi.y - lo.y) * framing.scale
+        readonly property real reach: {
+            let far = 0
+            for (const x of [lo.x, hi.x])
+                for (const z of [lo.z, hi.z])
+                    far = Math.max(far, Math.hypot(x - framing.center.x, z - framing.center.z))
+            return far * framing.scale
+        }
+        // The lamp's place in the car's frame (Zappi_LampOrigin).
+        readonly property vector3d lamp: {
+            const found = known ? [item] : []
+            for (let i = 0; i < found.length; ++i) {
+                if (found[i].objectName === "Zappi_LampOrigin")
+                    return found[i].mapPositionToNode(loader, Qt.vector3d(0, 0, 0)).minus(framing.center).times(framing.scale)
+                for (const child of found[i].children)
+                    found.push(child)
+            }
+            return Qt.vector3d(0, 0, 0)
+        }
+    }
+
+    Binding {
+        target: chargerLoader.item
+        when: chargerLoader.item !== null
+        property: "connectionProgress"
+        value: plug.progress
+    }
+    Binding {
+        target: chargerLoader.item
+        when: chargerLoader.item !== null
+        property: "lampOn"
+        value: root.chargerLampOn
+    }
+    Binding {
+        target: chargerLoader.item
+        when: chargerLoader.item !== null
+        property: "statusEmission"
+        value: root.chargerStatus
+    }
 
     // The wheels, by the model's two other animations: Wheels_Roll is one turn of all four
     // forward, Wheels_Steer swings the front two, the inner one farther, full left at a quarter of
@@ -605,6 +769,7 @@ Item {
             // map's roads (core/map/roadgeometry.hh): ahead of the camera's pivot by a metre or two
             // at speed, and turned into a bend before the camera follows. Its shadow goes with it.
             Node {
+                id: carPlace
                 position: Qt.vector3d(root.carOffset.x, 0, root.carOffset.y)
                 eulerRotation.y: -root.carTurn
 
@@ -628,6 +793,36 @@ Item {
                             Qt.callLater(framing.measure)
                         }
                     }
+
+                    // The charger, beside the car in the model's space, faded in and out with
+                    // `home` and drawn only while some of it shows. Its materials are its own: no
+                    // finish(), which would take its clear-coated plastics for the car's paint.
+                    Node {
+                        visible: root.home > 0
+                        opacity: root.home
+
+                        Loader3D {
+                            id: chargerLoader
+                            source: root.chargerSource
+                        }
+                    }
+                }
+
+                // The charger's lamp by night, warm on the car's roof and the charger: a spot from
+                // the lamp aimed at the middle of the roof, lighting nothing but these two. The
+                // scene's only light, the studio staying as it is; the paint and the glass take it
+                // in their SPOT_LIGHT (paint.frag, glass.frag).
+                SpotLight {
+                    visible: root.chargerLampOn && root.home > 0
+                    scope: carPlace
+                    position: homeFrame.lamp
+                    rotation: Quaternion.lookAt(homeFrame.lamp, Qt.vector3d(0, framing.size.y * framing.scale / 2, 0),
+                                                Qt.vector3d(0, 0, -1), Qt.vector3d(0, 1, 0))
+                    color: "#ffd9ab"
+                    brightness: 5 * root.home
+                    coneAngle: 70
+                    innerConeAngle: 25
+                    castsShadow: false
                 }
 
                 // A soft shadow under the car in place of shadow mapping: a lit ground would cover
@@ -796,6 +991,7 @@ Item {
         environment: SceneEnvironment { backgroundMode: SceneEnvironment.Transparent }
 
         Node {
+            y: root.pivotY
             z: root.pivotZ
             eulerRotation.x: -root.pitch
 
@@ -947,7 +1143,7 @@ Item {
         layer.enabled: true
         layer.smooth: true
         layer.effect: ShaderEffect {
-            property real floorLine: root.screenFraction(root.floorY, root.pitch, camera.z, -root.pivotZ)
+            property real floorLine: root.screenFraction(root.floorY - root.pivotY, root.pitch, camera.z, -root.pivotZ)
             // Wet, the floor mirrors more and farther, as wet asphalt; under snow, hardly.
             property real reach: 0.3 + 0.3 * root.wet
             property real strength: (0.55 + 0.3 * root.wet) * (1 - 0.85 * root.snowCover) * (1 - root.drive)
@@ -965,7 +1161,7 @@ Item {
         }
 
         Node {
-            y: 2 * root.floorY
+            y: 2 * root.floorY - root.pivotY
             z: root.pivotZ
             eulerRotation.x: root.pitch
 
@@ -985,10 +1181,10 @@ Item {
         importScene: stage
         camera: camera
 
-        // Lit only by a dark studio that its paint and glass also mirror, with a broad light
-        // overhead along the car, the sun (scripts/gen-car-studio.py draws it): the tops bright,
-        // the sides falling into shade, as in Tesla's own view. No lights of its own: a light
-        // from the front lit the car evenly and flattened that. An HDR file, not
+        // Lit by a dark studio that its paint and glass also mirror, with a broad light overhead
+        // along the car, the sun (scripts/gen-car-studio.py draws it): the tops bright, the sides
+        // falling into shade, as in Tesla's own view. No lights of its own but the home charger's
+        // lamp by night: a light from the front lit the car evenly and flattened that. An HDR file, not
         // ProceduralSkyTextureData, which regenerates its texture on the GUI thread at every
         // property set (220 ms on the dev box for a tinted sky).
         environment: SceneEnvironment {
@@ -1013,6 +1209,7 @@ Item {
         }
 
         Node {
+            y: root.pivotY
             z: root.pivotZ
             eulerRotation.x: -root.pitch
 
@@ -1034,13 +1231,17 @@ Item {
                 // height plus the footprint tilted into view fits down at maxPitch. One
                 // distance for every pitch: fitted to the pitch of the moment, the car
                 // shrank as it was tilted toward its roof. Driving, driveZoom times that.
-                z: root.distanceScale * fitted
+                z: root.distanceScale * (fitted + (homeFitted - fitted) * root.home)
 
                 readonly property real fitted: {
                     const s = framing.scale
-                    const reach = Math.hypot(framing.size.x * s, framing.size.z * s) / 2
+                    return fit(Math.hypot(framing.size.x * s, framing.size.z * s) / 2, framing.size.y * s)
+                }
+                // With the charger: as far round the car's axis as the car and the charger reach.
+                readonly property real homeFitted: fit(homeFrame.reach, homeFrame.height)
+                function fit(reach, height) {
                     const p = root.maxPitch * Math.PI / 180
-                    const tall = (framing.size.y * s * Math.cos(p) + 2 * reach * Math.sin(p)) / 2
+                    const tall = (height * Math.cos(p) + 2 * reach * Math.sin(p)) / 2
                     const vHalf = fieldOfView / 2 * Math.PI / 180
                     const hHalf = Math.atan(Math.tan(vHalf) * view.width / Math.max(1, view.height))
                     return Math.max(reach / Math.tan(hHalf), tall / Math.tan(vHalf)) * 1.04

@@ -22,4 +22,11 @@ CarModel::CarModel(QObject *parent) : QObject(parent) {
         logger.info(QStringLiteral("No car model in %1; the dashboard shows the card without it")
                         .arg(m_folder));
     }
+
+    const QString charger = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) +
+                            QStringLiteral("/Tesla-Homedash/charger/ZappiStation.qml");
+    if (QFileInfo::exists(charger)) {
+        m_chargerSource = QUrl::fromLocalFile(charger);
+        logger.info(QStringLiteral("Home charger model: %1").arg(charger));
+    }
 }

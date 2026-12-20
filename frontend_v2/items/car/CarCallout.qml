@@ -24,6 +24,8 @@ Item {
     property color tint: Theme.dataLabelValue
     // Asked for and not yet done by the car: it takes no more taps.
     property bool waiting: false
+    // Whether a tap does anything now: a control that only tells a state takes none.
+    property bool tappable: true
 
     signal tapped
 
@@ -124,7 +126,7 @@ Item {
 
             TapHandler {
                 id: tap
-                enabled: callout.shown && !callout.waiting
+                enabled: callout.shown && !callout.waiting && callout.tappable
                 onTapped: callout.tapped()
             }
         }

@@ -1,6 +1,8 @@
 import QtQuick
+import QtPositioning
 import frontend_v2
 import "../../app/Format.js" as Format
+import "../weather/WeatherUtil.js" as WeatherUtil
 
 // The car in 3D on the dashboard, turned under the finger as in the car's own screen:
 // a sideways drag turns it, an upward or downward one looks at it from higher or lower
@@ -21,8 +23,11 @@ import "../../app/Format.js" as Format
 // meet: the 3D view's background is clear.
 //
 // In park, with the view standing still, the controls of the frunk, the trunk, the charge port
-// and the lock stand over the car (CarCallouts.qml). A tap commands the real car, and the model
-// follows the car's own telemetry.
+// (with a cable in, the cable) and the lock stand over the car (CarCallouts.qml). A tap commands
+// the real car, and the model follows the car's own telemetry.
+//
+// Parked at home, the home charger stands beside the car, its cable in the car while one is
+// plugged in and its lamp on between sunset and sunrise (CLAUDE.md beside this file).
 //
 // The first page of the dashboard's PagedCard, which draws the card: the bottom stats'
 // height (`footerHeight`) is its swipe strip, where the car takes no input.
@@ -128,6 +133,33 @@ Item {
     // The backend's test too (charging_loader._is_charging): only the state delivering
     // energy says "charging"; Complete, Stopped and Starting do not.
     readonly property bool charging: Tesla.detailedChargeState.toLowerCase().includes("charging")
+    // A cable in the port: any charge state but Disconnected, charging or not, and none before the
+    // backend's snapshot.
+    readonly property bool pluggedIn: Tesla.detailedChargeState !== ""
+                                      && Tesla.detailedChargeState !== "DetailedChargeStateDisconnected"
+    // Within Theme.carHomeRadiusM of the home set in the Options view.
+    readonly property bool atHome: {
+        const home = Settings.valuesRevision >= 0 ? Settings.valueOf("home") : null
+        const car = Tesla.location
+        if (!home || home.lat === undefined || !car || car.latitude === undefined)
+            return false
+        return QtPositioning.coordinate(car.latitude, car.longitude)
+                   .distanceTo(QtPositioning.coordinate(home.lat, home.lon)) <= Theme.carHomeRadiusM
+    }
+    // Between sunset and sunrise at the home, by the Weather view's sun times (WeatherUtil.dayness),
+    // looked at once a minute while the car is at home.
+    property date clock: new Date()
+    Timer {
+        interval: 60000
+        repeat: true
+        running: card.atHome
+        onTriggered: card.clock = new Date()
+    }
+    readonly property bool night: WeatherUtil.dayness(clock, Weather.view.astro) < 0.5
+    // How far a window is down for the model: a window part way down is shown a quarter down.
+    function windowDown(state) {
+        return state === "WindowStateOpened" ? 1 : state === "WindowStatePartiallyOpen" ? 0.25 : 0
+    }
 
     Column {
         id: battery
@@ -281,6 +313,15 @@ Item {
         frunkOpen: Tesla.doorTrunkFront
         trunkOpen: Tesla.doorTrunkRear
         chargePortOpen: Tesla.chargePortDoorOpen
+        windowFL: card.windowDown(Tesla.fdWindow)
+        windowFR: card.windowDown(Tesla.fpWindow)
+        windowRL: card.windowDown(Tesla.rdWindow)
+        windowRR: card.windowDown(Tesla.rpWindow)
+        chargerSource: CarModel.chargerSource
+        chargerShown: card.atHome && card.parked
+        cableConnected: card.pluggedIn
+        cableKnown: Tesla.detailedChargeState !== ""
+        chargerLampOn: card.night
         drl: card.lightsOn
         runningLights: card.lightsOn
         highBeams: Tesla.lightsHighBeams
@@ -487,7 +528,10 @@ Item {
         locked: Tesla.locked
         frunkOpen: Tesla.doorTrunkFront
         trunkOpen: Tesla.doorTrunkRear
-        chargePortOpen: Tesla.chargePortDoorOpen
+        chargePortOpen: Tesla.chargePortDoorOpen || card.pluggedIn
+        chargeCable: card.pluggedIn
+        cableReleased: Tesla.chargePortLatch === "ChargePortLatchDisengaged"
+        chargerBox: car.home === 1 && !card.turning && car.width > 0 ? car.chargerRect() : Qt.rect(0, 0, 0, 0)
         onAsked: (part, on) => {
             // It has no motor: the car can open it, and a hand has to close it.
             if (part === "frunk" && !on) {

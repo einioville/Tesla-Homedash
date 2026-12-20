@@ -16,6 +16,10 @@
  * frontend_config.json, and the car card loads `Car.qml` from there
  * (items/car/CLAUDE.md). Looked for once at startup, so an import shows at the next
  * start: QML caches a loaded component by its URL, and the meshes are cached by path.
+ *
+ * The home charger shown beside the car at home is the maintainer's own model too, in
+ * `<GenericConfigLocation>/Tesla-Homedash/charger` beside the car's folder: its
+ * `ZappiStation.qml`, looked for the same way.
  */
 class CarModel : public QObject {
     Q_OBJECT
@@ -23,16 +27,20 @@ class CarModel : public QObject {
     Q_PROPERTY(QString folder READ folder CONSTANT)
     // Car.qml in the folder; empty when there is none.
     Q_PROPERTY(QUrl source READ source CONSTANT)
+    // The charger's ZappiStation.qml; empty when there is none, and the card shows no charger.
+    Q_PROPERTY(QUrl chargerSource READ chargerSource CONSTANT)
 
 public:
     explicit CarModel(QObject *parent = nullptr);
 
     QString folder() const { return m_folder; }
     QUrl source() const { return m_source; }
+    QUrl chargerSource() const { return m_chargerSource; }
 
 private:
     QString m_folder;
     QUrl m_source;
+    QUrl m_chargerSource;
 };
 
 #endif  // FRONTEND_V2_CARMODEL_HH

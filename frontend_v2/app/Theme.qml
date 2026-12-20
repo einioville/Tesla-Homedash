@@ -151,6 +151,10 @@ QtObject {
     // The 3D car's turn signals (items/car/CarView.qml): this long lit, then as long dark, the 90
     // flashes a minute in the middle of what the road rules allow (60 to 120).
     readonly property int carIndicatorMs: 333
+    // The home charger stands beside the 3D car while it is parked this near the home set in the
+    // Options view (Yleinen › Sijainti), metres: a home found from its address may be tens of
+    // metres off the drive.
+    readonly property int carHomeRadiusM: 150
     // MarqueeText: a line too wide for its place rests this long between
     // scrolls, which run at marqueeSpeed line heights a second.
     readonly property int marqueeRestDuration: 10000
