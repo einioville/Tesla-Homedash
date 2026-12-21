@@ -329,6 +329,11 @@ The model is a prototype the maintainer will go on editing in Blender.
     0.3, the second of the two glasses in each window's `materials` (`Window_FL` …). The GLB gives
     them the outer panes' material, which the app smokes, and the far windows seen through the car went black.
 
+  To carry them to a new export, convert the installed car's own source into a scratch folder as
+  well: its difference from the installed `Car.qml` is the edits, as a patch. Where the new model
+  brings a texture, balsam renumbers them all (`_2_texture` …), so the tyre's edit takes its maps by
+  their picture (`maps/`, by content), not by the old id.
+
 ## Which format
 
 **The car imported is the maintainer's edited one, as glTF 2.0 binary (`.glb`) from Blender**: it
@@ -402,6 +407,11 @@ lids move apart. `CarView` sets them to a place (`wheels`) and never plays them.
 - **The front wheels stand straight**: Tesla streams no angle of the wheels or the steering wheel.
   `steeringAngle` is there for one: degrees on the road, left positive, to 20 either way, the
   animation turning the inner wheel farther by itself. Only a review sets it, from its scenario.
+- **The brakes ride the same nodes**: each `BrakeDisc_` inside its `Wheel_Roll_`, the front
+  `BrakeCaliper_`s inside the `Wheel_Steer_`s, so they roll and steer with no code of their own.
+  The rear calipers stand still: the import lifts them out of `Wheel_Controls` with its place folded
+  in, which nothing moves. Their red, `Brake | Performance red`, is a clear-coated metal, so
+  `CarView` draws it as paint in its own colour (*Which format*).
 
 ## The lights
 
@@ -440,17 +450,19 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
 
 ## What it costs the Pi
 
-- **The import merges the car into 26 meshes with a subset per material**, the body and each part
+- **The import merges the car into 34 meshes with a subset per material**, the body and each part
   the model animates (`--optimizeMeshes --optimizeGraph`; an animated node is kept apart by itself):
-  the source's 1 081 parts would be as many draw calls, the merged car is 188 a view (275 k
+  the source's 1 085 parts would be as many draw calls, the merged car is 233 a view (334 k
   triangles), twice that parked, with the reflection. Parts whose vertices carry different
   attributes do not merge even with the same material: the parts made for the doors and lids have no
   UV map, which splits each material they share with the rest. The same car with only its doors takes
-  66, with nothing that opens, in one mesh, 21. The wheels add a mesh each, and every lamp a subset.
+  66, with nothing that opens, in one mesh, 21. The wheels and the brakes add a mesh each, and every
+  lamp a subset. The brakes are 40-odd of the draw calls and 53 k of the triangles, mostly hidden
+  behind the spokes.
 - **The import adds levels of detail** (`--generateMeshLevelsOfDetail`), which Qt picks
   by the car's size on screen, each camera with its `levelOfDetailBias`. Counted on the dashboard's
-  card (indices drawn, three to a triangle): the full car 826 446; driving 27 903; the reflection
-  77 265 parked. **Parked the main camera takes the full car** (bias 0, rising with `drive`): the
+  card (indices drawn, three to a triangle): the full car 1 003 110; driving 35 496; the reflection
+  90 972 parked. **Parked the main camera takes the full car** (bias 0, rising with `drive`): the
   automatic choice there opens holes in the windscreen and dents the bonnet. Driving and in the
   reflection the two look alike (the driving view's car sparkles less, its sub-pixel triangles
   gone). For an edited `Car.qml` whose model changed only in shape, convert into a scratch folder
