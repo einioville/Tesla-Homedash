@@ -199,6 +199,11 @@ QtObject {
     readonly property color carCaution: "#f0a030"
     // The car's controls: their leader lines, and what a tap does over the part's name.
     readonly property color carCalloutLine: "#a6ffffff"
+    // A control acts only once held carCalloutHoldMs, a see-through grey filling behind it as it
+    // is held; let go sooner, it says so for carCalloutHintMs (items/car/CarCallout.qml).
+    readonly property int carCalloutHoldMs: 600
+    readonly property int carCalloutHintMs: 1600
+    readonly property color carCalloutHoldFill: "#3dffffff"
     readonly property color carCalloutAction: "#b8c2cc"
     // The dashboard's grid phase graph, L1 first: red, green and blue brightened to read on the
     // dark card (pure blue has a contrast of 1.8 on it, under the 3 a line needs). The green

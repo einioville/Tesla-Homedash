@@ -68,11 +68,18 @@ in, the charge port's is **Vapauta** / **Latauskaapeli**, the user's words.
   only that it opens the door). A cable is in while `DetailedChargeState` is set and not
   `DetailedChargeStateDisconnected` (charging, stopped, complete alike). The control waits
   (*Vapautetaan…*) until the car reports the latch open (`ChargePortLatch`
-  `ChargePortLatchDisengaged`), then says **Vapautettu** and takes no taps until the car latches the
+  `ChargePortLatchDisengaged`), then says **Vapautettu** and takes no holds until the car latches the
   cable again or it comes out. The user's choice over saying so at the car's acceptance.
-- **A tap commands the real car** (`Tesla.commandCar`, `backend/src/tesla_service/CLAUDE.md`), and
-  the model follows the car's telemetry, never the tap. Until then the control waits (*Avataan…*,
-  the lock dimmed) and takes no more taps; `Tesla.carCommandFailed` or
+- **A control acts only once held `Theme.carCalloutHoldMs` (0.6 s)**, so a stray touch commands no
+  car, as the user asked, in the look and time they chose. As it is held a
+  see-through grey (`carCalloutHoldFill`) fills behind the label from the line's side, behind the
+  lock as a circle from its middle, slow at first and speeding up into the end; let go sooner and
+  the fill goes at once, the action's line saying *Pidä painettuna* for `carCalloutHintMs`. The
+  fill reads `TapHandler.timeHeld` only while pressed: on release Qt sets it back without telling,
+  which left the fill standing. A finger that moves gives the hold up, and the car turns.
+- **A hold commands the real car** (`Tesla.commandCar`, `backend/src/tesla_service/CLAUDE.md`), and
+  the model follows the car's telemetry, never the hold. Until then the control waits (*Avataan…*,
+  the lock dimmed) and takes no more holds; `Tesla.carCommandFailed` or
   `Theme.carCommandTimeoutMs` ends the wait, the former with a notification. **The frunk has no
   motor**: *Sulje* there only says that it is closed by hand.
 - **They lie over the card's input item**, not in it; a drag that starts on a label still turns the

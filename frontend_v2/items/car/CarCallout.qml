@@ -2,7 +2,11 @@ import QtQuick
 import frontend_v2
 
 // One control over the 3D car: a thin upright line from the point it belongs to up to its
-// label, two lines of text beside the line's upper end or an icon on top of it. The line ends
+// label, two lines of text beside the line's upper end or an icon on top of it. It acts only once
+// held Theme.carCalloutHoldMs, so a stray touch commands no car (the user's ask): as it is held a
+// see-through grey fills behind the label from the line's side, behind the lock as a circle from
+// its middle, slow at first and speeding up into the end, as the user chose; let go sooner, the
+// action's line says "Pidä painettuna" for a moment. The line ends
 // exactly at `at`, in the parent's coordinates, and line and label move with it as one. How far
 // above it the label begins and on which side it lies are the parent's to choose (CarCallouts.qml).
 Item {
@@ -22,12 +26,22 @@ Item {
     property string name
     property url icon
     property color tint: Theme.dataLabelValue
-    // Asked for and not yet done by the car: it takes no more taps.
+    // Asked for and not yet done by the car: it takes no more holds.
     property bool waiting: false
-    // Whether a tap does anything now: a control that only tells a state takes none.
+    // Whether a hold does anything now: a control that only tells a state takes none.
     property bool tappable: true
 
-    signal tapped
+    // Held the whole Theme.carCalloutHoldMs.
+    signal activated
+
+    // How far the hold has gone, 0–1, eased. Read only while pressed: TapHandler.timeHeld goes back
+    // on release without telling, which left the fill standing until the next touch. timeHeld moves
+    // with each frame, and the fill drawn from it brings the next, so frames come only while held.
+    readonly property real held: tap.pressed && tap.timeHeld > 0
+                                 ? Math.min(1, tap.timeHeld * 1000 / Theme.carCalloutHoldMs) : 0
+    readonly property real progress: (Math.exp(3 * held) - 1) / (Math.exp(3) - 1)
+    property bool hinting: false
+    Timer { id: hint; interval: Theme.carCalloutHintMs; onTriggered: callout.hinting = false }
 
     readonly property bool isIcon: icon.toString() !== ""
     readonly property real labelWidth: isIcon ? 30 : texts.implicitWidth
@@ -94,8 +108,8 @@ Item {
 
             Text {
                 x: callout.drawnSide < 0 ? callout.labelWidth - width : 0
-                text: callout.action
-                color: Theme.carCalloutAction
+                text: callout.hinting ? qsTr("Pidä painettuna") : callout.action
+                color: callout.hinting ? Theme.accent : Theme.carCalloutAction
                 font.family: Theme.fontFamily
                 font.pixelSize: 13
             }
@@ -106,6 +120,41 @@ Item {
                 font.family: Theme.fontFamily
                 font.pixelSize: 16
             }
+        }
+
+        // The hold's fill, behind the label, there only while pressed.
+        Item {
+            z: -1
+            visible: tap.pressed
+            readonly property real padX: callout.isIcon ? 5 : 7
+            readonly property real padY: callout.isIcon ? 5 : 4
+            x: -padX
+            y: -padY
+            width: parent.width + 2 * padX
+            height: parent.height + 2 * padY
+
+            Rectangle {
+                readonly property real p: callout.progress
+                readonly property real round: callout.isIcon ? width / 2 : 8
+                visible: p > 0
+                color: Theme.carCalloutHoldFill
+                radius: round
+                // From the line's side, never narrower than its own rounding; the lock's from the middle.
+                width: callout.isIcon ? parent.width * p : Math.max(Math.min(1, p * 4) * 16, parent.width * p)
+                height: callout.isIcon ? width : parent.height
+                x: callout.isIcon ? (parent.width - width) / 2 : callout.drawnSide > 0 ? 0 : parent.width - width
+                y: callout.isIcon ? (parent.height - height) / 2 : 0
+            }
+        }
+        // The lock's hint, which has no text of its own: above the icon.
+        Text {
+            visible: callout.isIcon && callout.hinting
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: -height - 4
+            text: qsTr("Pidä painettuna")
+            color: Theme.accent
+            font.family: Theme.fontFamily
+            font.pixelSize: 13
         }
 
         TintedIcon {
@@ -127,7 +176,15 @@ Item {
             TapHandler {
                 id: tap
                 enabled: callout.shown && !callout.waiting && callout.tappable
-                onTapped: callout.tapped()
+                longPressThreshold: Theme.carCalloutHoldMs / 1000
+                onLongPressed: {
+                    callout.hinting = false
+                    callout.activated()
+                }
+                onTapped: {
+                    callout.hinting = true
+                    hint.restart()
+                }
             }
         }
     }

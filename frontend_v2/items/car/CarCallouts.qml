@@ -162,7 +162,7 @@ Item {
         shown: callouts.shown && callouts.arranged && placed
         onRestAtChanged: Qt.callLater(callouts.arrange)
         onLabelWidthChanged: Qt.callLater(callouts.arrange)
-        onTapped: {
+        onActivated: {
             waiting = true
             callouts.asked(part, wanted)
         }
