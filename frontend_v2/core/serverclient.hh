@@ -87,7 +87,8 @@ public:
     // Begins connecting and arms the reconnect loop. Call once after construction.
     void start();
 
-    // Writes an already-framed packet (build it with protocol::frame). Non-blocking.
+    // Writes an already-framed packet (build it with protocol::frame). Non-blocking. Dropped until
+    // the login is done, as while disconnected: the backend takes only the login before that.
     void sendPacket(const QByteArray &framed);
 
     // Logs in with the password: connects if needed and runs the SCRAM exchange.

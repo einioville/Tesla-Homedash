@@ -170,6 +170,14 @@ void ServerClient::setAuth(Auth auth, const QString &message) {
 }
 
 void ServerClient::sendPacket(const QByteArray &framed) {
+    // A packet written during the login reaches the backend where it expects the login's next
+    // message, and it refuses the login ("protocol"): the Trips view asking for its trips just
+    // as the dashboard connected left the panel on the password prompt. Dropped, not held: a car
+    // command sent late is worse than one not sent, and a view asks again as it is opened.
+    if (m_phase != Phase::Session) {
+        logger.debug(QStringLiteral("Dropped an outbound packet before the login | size=%1").arg(framed.size()));
+        return;
+    }
     // Non-blocking write. Qt drains the kernel send buffer on the next event-loop
     // iteration; outbound packets are commands and short JSON requests, so
     // back-pressure never builds. Do NOT add flush()/waitForBytesWritten: it
@@ -179,7 +187,8 @@ void ServerClient::sendPacket(const QByteArray &framed) {
 }
 
 void ServerClient::sendJson(quint8 type, const QJsonObject &body) {
-    sendPacket(protocol::frame(type, protocol::jsonRequestBody(body)));
+    // The login's own messages, the only ones the backend takes before the session.
+    m_socket->write(protocol::frame(type, protocol::jsonRequestBody(body)));
 }
 
 void ServerClient::onReadyRead() {
@@ -381,6 +390,13 @@ void ServerClient::onResult(const QJsonObject &result) {
         m_loginInFlight = false;
         setAuth(Auth::NoPassword, kNoPasswordMessage);
         m_socket->abort();
+        return;
+    }
+    if (reason == QLatin1String(protocol::AUTH_REASON_PROTOCOL) && !m_loginInFlight) {
+        // The saved login's exchange went wrong, which no password mends: try it again on the next
+        // connection rather than leave a panel nobody can reach on the password prompt.
+        m_socket->abort();
+        connectionLost();
         return;
     }
     if (reason == QLatin1String(protocol::AUTH_REASON_TOKEN)) {

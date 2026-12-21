@@ -119,6 +119,14 @@ is `backend/src/auth_service/CLAUDE.md`). Until the backend answers `AUTH_RESULT
 handled here and nothing is emitted — `connected` stays false, so no data model ever sees a session
 that has not logged in.
 
+- **Nothing but the login goes out before it is done.** `sendPacket` drops what a model sends until
+  the session, as while disconnected, and the login's own messages go straight to the socket
+  (`sendJson`). The backend takes only the login's next message there and refuses anything else as
+  `protocol`, which put the Pi on the password prompt when the Trips view asked for its trips as the
+  dashboard connected. Dropped rather than held, so no car command goes out late. **A saved login
+  refused as `protocol` is tried again** on the 10 s reconnect, never answered with the password
+  prompt: no password mends it, and the panel may be one nobody can reach to type one.
+
 - **The certificate is checked by hash, never by a CA.** `QueryPeer` takes it unvalidated (it is
   self-signed by design; Qt still emits `sslErrors`, and nothing listens). Its SHA-256 is SCRAM's
   channel binding at a password login and, once that succeeds, the **pin** stored beside the token. A
