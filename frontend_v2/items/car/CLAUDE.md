@@ -80,10 +80,13 @@ in, the charge port's is **Vapauta** / **Latauskaapeli**, the user's words.
 
 ## The home charger
 
-**Parked at home, the user's own charger stands beside the car**: the myenergi zappi in its weather
-cover on a timber pole, with a lamp above and a 6.5 m tethered cable, which goes into the car while
-a cable is in. Modelled by the user for this car (`P:\Tesla Model 3 work pt.2\Home_Zappi`, its
-`Dashboard_handoff.md` and `ZappiControls.json`), and kept like the car, out of git and the binary.
+**Parked at home, the user's own charger stands behind the car**, as at the user's home: the
+myenergi zappi in its weather cover on a timber pole on the car's centreline, 1.30 m behind the rear
+bumper and facing the car, with a lamp above and a 6.5 m tethered cable, which goes round the left
+rear corner into the car while a cable is in. Modelled by the user for this car
+(`P:\Tesla Model 3 work pt.2\Home_Zappi_Behind`, its `Dashboard_handoff.md` and
+`ZappiControls.json`), and kept like the car, out of git and the binary. The cable's path is the
+model's, so moving the charger takes a new export, not a change here.
 
 - **Where it lives:** `<GenericConfigLocation>/Tesla-Homedash/charger`, beside the car's folder: the
   handoff's `Zappi_Quick3D.zip` unpacked as it comes (`ZappiStation.qml`, `meshes/`, `maps/`,
@@ -110,6 +113,14 @@ a cable is in. Modelled by the user for this car (`P:\Tesla Model 3 work pt.2\Ho
   once. **The first cable state heard is set, not played** (`cable.settled`, half a second after the
   car is measured and the charge state known), so a car already plugged in at startup, or a
   reconnect's snapshot, comes up seated. Each move renders only while it plays.
+- **While the car charges, a green pulse runs along the cable into the car** every
+  `Theme.carPulseIntervalMs` (3 s): a tenth of the cable long, in the battery bar's charging green,
+  starting slow at the zappi and speeding up (t²) over `carPulseTravelMs` (1.2 s), the user's pick
+  of four. `fitTether()` swaps the moving lead's own material, `Zappi_Tether`, for `tetherMaterial`
+  (`resources/car/tether.{vert,frag}`), which keeps the model's colour and roughness and adds the
+  pulse at `head`, along the lead's u (0 at the zappi, 1 at the plug). An export whose lead shares
+  the coils' material keeps its cable plain. Only while the plug is in, the charger fully shown and
+  the card live; stepped every `carPulseStepMs`, so 36 redraws a pulse and none between.
 - **The lamp is on between sunset and sunrise at the home** (`WeatherUtil.dayness`, the Weather
   view's sun times, looked at once a minute while at home): its lens glows, and a warm `SpotLight`
   from the lamp aims at the middle of the car's roof. **The scene's only light, scoped to the car and

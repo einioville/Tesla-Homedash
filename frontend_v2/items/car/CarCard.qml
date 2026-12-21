@@ -321,6 +321,7 @@ Item {
         chargerShown: card.atHome && card.parked
         cableConnected: card.pluggedIn
         cableKnown: Tesla.detailedChargeState !== ""
+        charging: card.charging
         chargerLampOn: card.night
         drl: card.lightsOn
         runningLights: card.lightsOn

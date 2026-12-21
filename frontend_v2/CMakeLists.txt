@@ -450,6 +450,8 @@ qt_add_resources(appfrontend_v2 "app_resources"
         resources/car/paint.frag
         resources/car/glass.vert
         resources/car/glass.frag
+        resources/car/tether.vert
+        resources/car/tether.frag
         resources/car/weather.vert
         resources/car/weather.frag
         config/map-providers/satellite

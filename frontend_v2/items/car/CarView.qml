@@ -55,13 +55,15 @@ Item {
     property real windowFR: 0
     property real windowRL: 0
     property real windowRR: 0
-    // The home charger (CarModel.chargerSource): its place beside the car is in the model's own
+    // The home charger (CarModel.chargerSource): its place by the car is in the model's own
     // coordinates, so it is loaded beside the car under the same scale and centring, never fitted
     // on its own. Shown while `chargerShown`, the camera taking it in as `home` comes to 1.
     property url chargerSource
     property bool chargerShown: false
     // A cable in the car: the port opens, and with the charger shown its plug then goes in.
     property bool cableConnected: false
+    // The car taking charge: with the charger shown and its plug in, pulses run along its cable.
+    property bool charging: false
     // Whether cableConnected is the car's report: the first one heard is shown as it is, not played.
     property bool cableKnown: true
     // The charger's lamp, a warm spot on the car's roof (`SpotLight` below), and its status
@@ -535,6 +537,77 @@ Item {
         }
     }
 
+    // The charger's cable while the car charges: a green pulse in the battery bar's charging green
+    // runs from the zappi into the car, starting slow and speeding up (t², the user's choice in a
+    // protoboard round), every carPulseIntervalMs. Stepped on a timer only while it runs, as the
+    // cable glows for hours. Only an export whose moving lead has a material of its own,
+    // Zappi_Tether, with its u along the cable (tether.vert), takes it; the rest keep their cable.
+    CustomMaterial {
+        id: tetherMaterial
+
+        property bool fitted: false
+        property color cableColor
+        property real cableRoughness
+        property color pulseColor: Theme.carBatteryCharging
+        property real pulseStrength: 4
+        property real pulseLength: 0.1
+        property real head: -1
+
+        shadingMode: CustomMaterial.Shaded
+        cullMode: Material.NoCulling
+        vertexShader: "qrc:/resources/car/tether.vert"
+        fragmentShader: "qrc:/resources/car/tether.frag"
+    }
+    function fitTether() {
+        const found = [chargerLoader.item]
+        for (let i = 0; i < found.length; ++i) {
+            const node = found[i]
+            for (const child of node.children)
+                found.push(child)
+            if (!(node instanceof Model) || node.objectName !== "Zappi_Tether")
+                continue
+            const own = node.materials[0]
+            if (!(own instanceof PrincipledMaterial) || own.objectName !== "Zappi_Tether")
+                return
+            tetherMaterial.cableColor = own.baseColor
+            tetherMaterial.cableRoughness = own.roughness
+            node.materials = [tetherMaterial]
+            tetherMaterial.fitted = true
+            return
+        }
+    }
+    Timer {
+        interval: Theme.carPulseIntervalMs
+        repeat: true
+        triggeredOnStart: true
+        running: root.live && root.charging && root.home >= 1 && plug.progress >= 1 && tetherMaterial.fitted
+        onTriggered: {
+            pulse.started = Date.now()
+            pulse.start()
+        }
+        onRunningChanged: {
+            if (!running) {
+                pulse.stop()
+                tetherMaterial.head = -1
+            }
+        }
+    }
+    Timer {
+        id: pulse
+
+        property real started
+
+        interval: Theme.carPulseStepMs
+        repeat: true
+        onTriggered: {
+            const t = (Date.now() - started) / Theme.carPulseTravelMs
+            // Run on past the plug by the pulse's length, so it leaves the cable whole.
+            tetherMaterial.head = t < 1 ? t * t * (1 + tetherMaterial.pulseLength) : -1
+            if (t >= 1)
+                stop()
+        }
+    }
+
     // The first cable state heard, at the start or once the car is measured, is shown as it is: a
     // car already plugged in comes up with its port open and the plug in.
     Timer {
@@ -804,6 +877,7 @@ Item {
                         Loader3D {
                             id: chargerLoader
                             source: root.chargerSource
+                            onLoaded: root.fitTether()
                         }
                     }
                 }
