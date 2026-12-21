@@ -41,22 +41,25 @@ Item {
     // change or a seek back.
     property bool dropped: false
 
-    // The answer, held while the card drops away: Media clears it on a track change.
+    // What the card names: Media's next track, but for the card on its way down, which
+    // keeps the one it rose with while Media has moved on.
     property string title
     property string artists
     property string imageUrl
 
     onAskingChanged: if (asking) Media.requestNext()
 
+    function takeNext() {
+        if (Media.nextTitle.length === 0 || card.visible && !shown)
+            return
+        title = Media.nextTitle
+        artists = Media.nextArtists
+        imageUrl = Media.nextImageUrl
+    }
+
     Connections {
         target: Media
-        function onNextChanged() {
-            if (Media.nextTitle.length === 0)
-                return
-            root.title = Media.nextTitle
-            root.artists = Media.nextArtists
-            root.imageUrl = Media.nextImageUrl
-        }
+        function onNextChanged() { root.takeNext() }
         function onProgressMsChanged() {
             if (root.remainingMs > Theme.mediaUpNextLeadMs + root.askAheadMs) {
                 root.dropped = false
@@ -96,6 +99,7 @@ Item {
         width: 300
         height: 112
         visible: slide.y < root.hiddenOffset
+        onVisibleChanged: root.takeNext()
 
         transform: Translate {
             id: slide

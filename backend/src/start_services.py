@@ -685,9 +685,9 @@ def _register_handlers(
 
     # Handlers receive (payload, writer); fire-and-forget commands ignore the
     # writer, request/response handlers (below) reply to it via server.send_to.
-    server.register_handler(protocol.MEDIA_SKIP,                 lambda _p, _w: mm.skip_forward())
-    server.register_handler(protocol.MEDIA_SKIP_BACKWARD,        lambda _p, _w: mm.skip_backward())
-    server.register_handler(protocol.MEDIA_PAUSE_PLAY,           lambda _p, _w: mm.pause_play())
+    server.register_handler(protocol.MEDIA_SKIP,                 mm.skip_forward)
+    server.register_handler(protocol.MEDIA_SKIP_BACKWARD,        mm.skip_backward)
+    server.register_handler(protocol.MEDIA_PAUSE_PLAY,           mm.set_playing)
     server.register_handler(protocol.MEDIA_SET_PROGRESS,         _set_progress)
     server.register_handler(protocol.MEDIA_GET_NEXT,             lambda _p, w: mm.send_next(w))
     server.register_handler(protocol.TESLA_SWITCH_CLIMATE_STATE, lambda _p, _w: vehicle.switch_climate_state())

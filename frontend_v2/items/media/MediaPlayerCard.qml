@@ -58,7 +58,6 @@ Item {
             MediaCover {
                 Layout.alignment: Qt.AlignHCenter
                 coverSize: 160
-                slide: true
                 active: card.active
             }
 

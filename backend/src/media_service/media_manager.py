@@ -50,20 +50,58 @@ class MediaManager:
         self.__autoplay_radio = bool(media.get("autoplayRadio"))
         self.__resume_radio_after_spotify = bool(media.get("resumeRadioAfterSpotify"))
 
-    async def pause_play(self) -> None:
-        logger.debug("Media command: pause_play")
-        if self.__active_player:
-            await self.__active_player.pause_play()
+    async def set_playing(self, request: bytes, client) -> None:
+        '''
+        Plays or pauses, then answers MEDIA_COMMAND_DONE.
+        Arguments:
+            request (bytes): MEDIA_PAUSE_PLAY's payload.
+            client (StreamWriter): The client that asked.
+        '''
+        if len(request) < 5:
+            logger.warning("MEDIA_PAUSE_PLAY: payload too short (%d bytes)", len(request))
+            return
+        playing = request[4] != 0
+        logger.debug("Media command: %s", "play" if playing else "pause")
+        await self.__run_command(lambda player: player.set_playing(playing), request, client)
 
-    async def skip_forward(self) -> None:
+    async def skip_forward(self, request: bytes, client) -> None:
+        '''
+        Skips to the next track or station, then answers MEDIA_COMMAND_DONE.
+        Arguments:
+            request (bytes): MEDIA_SKIP's payload.
+            client (StreamWriter): The client that asked.
+        '''
         logger.debug("Media command: skip_forward")
-        if self.__active_player:
-            await self.__active_player.skip_forward()
+        await self.__run_command(lambda player: player.skip_forward(), request, client)
 
-    async def skip_backward(self) -> None:
+    async def skip_backward(self, request: bytes, client) -> None:
+        '''
+        Skips to the previous track or station, then answers MEDIA_COMMAND_DONE.
+        Arguments:
+            request (bytes): MEDIA_SKIP_BACKWARD's payload.
+            client (StreamWriter): The client that asked.
+        '''
         logger.debug("Media command: skip_backward")
-        if self.__active_player:
-            await self.__active_player.skip_backward()
+        await self.__run_command(lambda player: player.skip_backward(), request, client)
+
+    async def __run_command(self, command, request: bytes, client) -> None:
+        '''
+        Gives the active player a display's command and tells the display when it is
+        over.  The player has sent the state it led to by then, or nothing when it
+        failed: the display has shown its own guess since the tap, and settles on
+        what it was last sent.
+        Arguments:
+            command (callable): Takes the player and returns the command's coroutine.
+            request (bytes): The command's payload, opening with the display's number
+                for it, which the answer echoes.
+            client (StreamWriter): The client that asked.
+        '''
+        try:
+            if self.__active_player:
+                await command(self.__active_player)
+        finally:
+            await self.__server.send_to(
+                client, protocol.frame(protocol.MEDIA_COMMAND_DONE, request[:4]))
 
     async def send_next(self, client) -> None:
         '''

@@ -50,34 +50,41 @@ connecting display's snapshot.
   to years anyway.
 - **Up to 10 decoded covers stay in memory** by URL (`m_covers`, served as `image://media/<hash>`),
   with their k-means colours, decoded together on a worker. A URL already there shows at once — the
-  snapshot after a reconnect, the next track off the same album, a cover a skip was expected to
-  bring. **A load is never cancelled**: one the backend has moved past lands in memory and is shown
-  only if it is still the URL named last (`m_wantedCoverUrl`). A failed or stalled fetch (20 s
-  without a byte) keeps the shown picture and logs a warning. Eviction is least recently used, never
-  the shown, wanted or neighbour covers; a radio's lap of stations fits.
-- **The covers either side are learnt and loaded ahead** (`learnNeighbours`): a cover named under a
-  new item (title + artists, the same player) records the two items as neighbours, forward or back as
-  `coverDirection` says; forward on Spotify, the queue's `nextImageUrl` wins over what followed last
-  time. `coverAfterSkip(direction)` answers which cover a skip will bring when it is in memory — the
-  current one for a skip back more than 5 s into a Spotify track, which the backend's
-  `skip_backward` turns into a restart — so the Media view's swipe slides to it before the backend
-  answers (`../items/media/MediaCover.qml`).
-- **What plays next** (`nextTitle`, `nextArtists`, `nextImageUrl`) is asked for, not streamed:
-  `requestNext()` sends `MEDIA_GET_NEXT`, answered to this display alone from Spotify's queue
-  (`backend/src/media_service/CLAUDE.md`). Two asks a track, both only while the Media view is
-  current, so a display elsewhere costs the backend nothing: the cover swipe's, 3 s into a Spotify
-  track (the queue can lag a track change), and the *Seuraavaksi* card's
-  (`../items/media/MediaUpNext.qml`), `askAheadMs` (6 s) before it is due at
-  `Theme.mediaUpNextLeadMs` (20 s, fixed by choice: the card's only setting is its switch), catching
-  a song queued meanwhile. **A new title or duration clears the answer** — what was next is now
-  playing — so a failed ask leaves the card hidden rather than naming the track already playing. The
-  card drops 1 s before the end, on a timer armed from each progress update, so it is gone before the
-  next track arrives and the cover slides; it keeps its own copy while it drops, and loads its cover
-  with a QML `Image`, outside the cache above.
-- **`coverDirection`** is the way the cover slides in (`MediaCover.qml`, `slide`): -1 when
-  `skipBackward()` (the back button, or a swipe right over the cover) was called within 8 s before
-  the change — the backend's Spotify call and next poll, or the radio's stream fetch, then the
-  cover's own fetch — and 1 otherwise, a skip from the phone included. Only a new picture slides.
+  snapshot after a reconnect, the next track off the same album, the item a skip brings. **A load is
+  never cancelled**: one the display has moved past lands in memory and is shown only if it is still
+  the current item's (`m_item.cover`). A failed or stalled fetch (20 s without a byte) keeps the shown
+  picture and logs a warning. Eviction is least recently used, never the shown, wanted or neighbour
+  covers; a radio's lap of stations fits.
+- **A skip shows at the tap** (`skip()`), from the buttons and the swipe alike: title, artists,
+  duration, cover and its colours move to the item known to lie that way, and the progress to 0.
+  Until the backend answers with `MEDIA_COMMAND_DONE`, its reports only fill `m_reported`, since they
+  tell of the tracks on the way; the answer counts only when it carries the latest skip's number, so
+  a burst never shows the ones between. `settleSkip()` then shows what was reported: nothing new when
+  the guess was right, the old item when the skip failed, the cover sliding back the other way. No
+  answer in 10 s, or a lost connection, settles it too. A skip to an item not known, or from one,
+  shows nothing but `coverWaits` until then.
+- **Play and pause show at the tap too** (`pausePlay()`), by the same numbered commands and answer:
+  `MEDIA_IS_PLAYING` only fills `m_reportedPlaying` meanwhile. The display sends the state it wants,
+  not a switch, so two quick taps cannot cross with a state the backend has yet to see.
+- **The play order** is `m_upcoming` and `m_played` either side of `m_placed`. `moveTo()` moves along
+  them by title and artists, whoever caused the change, and gives the way it went (`coverDirection`):
+  a skip from the phone or a track ending moves them as a tap does. For Spotify they are the queue's
+  head and the tracks seen to play since it took over. An item in neither, after a jump from the phone
+  or several skips past the known ones, empties both: a guess that is wrong slides in and out again,
+  which is worse than a cover that waits. For the radio `m_upcoming` is the ring of the other stations, its last the previous one.
+- **Covers are loaded ahead**, five forward and three back, so a skip finds its own in memory.
+- **Back over 5 s into a Spotify track starts it over**: a seek to 0, decided here from what the
+  display shows, not by the backend.
+- **What plays next** is asked for (`requestNext()`, `MEDIA_GET_NEXT`), and answered to this display
+  alone (`backend/src/media_service/CLAUDE.md`). `MediaCover.qml` asks while its view is current:
+  at once when nothing is known to be next, and 3 s into each Spotify track, since the queue can lag
+  a track change. The *Seuraavaksi* card (`../items/media/MediaUpNext.qml`) asks again `askAheadMs`
+  (6 s) before it is due at `Theme.mediaUpNextLeadMs` (20 s, fixed by choice: the card's only setting
+  is its switch), catching a song queued meanwhile. An ask during a skip waits for its end, and an
+  answer that arrives during one is dropped and asked for again: there is no telling which side of the
+  skip it was read on. The card drops 1 s before the end, on a timer armed from each progress update,
+  so it is gone before the next track arrives and the cover slides; it keeps its own copy while it
+  drops, and loads its cover with a QML `Image`, outside the cache above.
 
 ## `QmlNetworkFactory` — `qmlnetworkfactory.hh`
 

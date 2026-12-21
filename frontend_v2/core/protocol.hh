@@ -35,9 +35,9 @@ inline constexpr quint8 MEDIA_STREAM_IMAGE_URL = 0x13;
 inline constexpr quint8 MEDIA_STREAM_NAME = 0x15;
 inline constexpr quint8 MEDIA_STREAM_PROGRESS = 0x16;
 inline constexpr quint8 MEDIA_STREAM_DURATION = 0x17;
-inline constexpr quint8 MEDIA_SKIP = 0x18;
-inline constexpr quint8 MEDIA_SKIP_BACKWARD = 0x19;
-inline constexpr quint8 MEDIA_PAUSE_PLAY = 0x1A;
+inline constexpr quint8 MEDIA_SKIP = 0x18;           // F->B: request(4B), the command's own number
+inline constexpr quint8 MEDIA_SKIP_BACKWARD = 0x19;  // F->B: request(4B)
+inline constexpr quint8 MEDIA_PAUSE_PLAY = 0x1A;     // F->B: request(4B) + playing(1B)
 inline constexpr quint8 MEDIA_IS_PLAYING = 0x1B;
 inline constexpr quint8 MEDIA_SET_PROGRESS = 0x1C;
 inline constexpr quint8 MEDIA_STREAM_ARTISTS = 0x1D;
@@ -46,10 +46,13 @@ inline constexpr quint8 MEDIA_STREAM_TYPE = 0x1E;
 // gets count(1B) + count*level(1B) frames, low to high frequency.
 inline constexpr quint8 MEDIA_SPECTRUM_WATCH = 0x1F;
 inline constexpr quint8 MEDIA_SPECTRUM = 0x20;
-// What plays next: GET_NEXT (empty) asks, NEXT answers to the asker with name, artists and
-// cover URL as three len(2B) + UTF-8 strings, all empty when nothing is queued.
+// What plays next: GET_NEXT (empty) asks, NEXT answers to the asker with count(1B) + count *
+// (name, artists, cover URL, each len(2B) + UTF-8, + duration_ms(4B)): the head of Spotify's
+// queue, or every radio station from the next one round to the current.
 inline constexpr quint8 MEDIA_GET_NEXT = 0x21;
 inline constexpr quint8 MEDIA_NEXT = 0x22;
+// Answers a skip or a pause/play with its number, after everything it changed has been sent.
+inline constexpr quint8 MEDIA_COMMAND_DONE = 0x23;   // B->F: request(4B)
 
 // Media-type byte values carried inside MEDIA_STREAM_TYPE payloads
 inline constexpr quint8 MEDIA_TYPE_RADIO = 0x01;

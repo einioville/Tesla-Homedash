@@ -26,6 +26,20 @@ _TERMINAL_OAUTH_ERRORS = frozenset({
     "invalid_grant", "invalid_client", "unauthorized_client", "invalid_scope",
 })
 
+# Spotify accepts a command before its own state shows it, usually by a second
+# or two.  The state is read this often until it does, and for at most this long.
+_SETTLE_POLL_S = 0.4
+_SETTLE_LIMIT_S = 6.0
+# After several commands in a row the state passes through the ones between, and can show
+# what the last one asks for before the first has taken: it counts only this long after.
+_BURST_SETTLE_S = 3.0
+# A seek shows once the progress read is this near the position asked for; the track
+# plays on meanwhile.
+_SEEK_SLACK_MS = 3000
+# What plays next, sent per ask: as many covers as a display loads ahead
+# (kCoversAhead in frontend_v2/core/media/mediadata.cpp).
+_NEXT_ITEMS = 5
+
 
 class SpotifyPlayer(BaseMediaPlayer):
     _POLL_IDLE = 10
@@ -57,6 +71,14 @@ class SpotifyPlayer(BaseMediaPlayer):
 
         # Serialises state updates (see _update_state).
         self._state_lock = asyncio.Lock()
+
+        # Play, pause, skips and seeks (see _command).  Sent to Spotify one at a time, in the
+        # order given; the epoch numbers them, and _settled is clear from the first
+        # of a burst until the state the last one led to has been sent.
+        self._command_lock = asyncio.Lock()
+        self._command_epoch = 0
+        self._settled = asyncio.Event()
+        self._settled.set()
 
         # Set when Spotify rejects the grant outright — most commonly the refresh
         # token's 6-month expiry. While it is set this player makes NO network
@@ -362,122 +384,155 @@ class SpotifyPlayer(BaseMediaPlayer):
         except Exception as e:
             logger.warning("Could not broadcast the Spotify auth state: %s", e)
 
-    async def _cooldown(self) -> None:
-        await asyncio.sleep(1)
-
     # ── Controls ──────────────────────────────────────────────────
 
-    async def pause_play(self) -> None:
-        if self._is_playing:
-            await self.pause()
-        else:
-            await self.play()
-
     async def play(self) -> None:
-        if not self._claimed:
-            return
-        result = await self._call_spotify(
-            self._spotify.start_playback,
-            device_id=self._current_device_id,
-        )
-        if result is _FAILED:
-            await self._cooldown()
-            return
-        await self._update_state()
+        '''Starts playback for a claim, which sends the state itself.'''
+        if self._claimed:
+            await self._call_spotify(
+                self._spotify.start_playback, device_id=self._current_device_id)
 
-    async def pause(self) -> None:
-        if not self._claimed:
-            return
-        result = await self._call_spotify(
-            self._spotify.pause_playback,
-            device_id=self._current_device_id,
-        )
-        if result is _FAILED:
-            await self._cooldown()
-            return
-        await self._update_state()
+    async def set_playing(self, playing: bool) -> None:
+        def changed(playback: dict) -> bool:
+            return bool(playback.get("is_playing")) == playing
+
+        await self._command(
+            self._spotify.start_playback if playing else self._spotify.pause_playback, changed)
 
     async def skip_forward(self) -> None:
-        if not self._claimed:
-            return
-        result = await self._call_spotify(
-            self._spotify.next_track,
-            device_id=self._current_device_id,
-        )
-        if result is _FAILED:
-            await self._cooldown()
-            return
-        await self._update_state()
+        await self._skip(self._spotify.next_track)
 
     async def skip_backward(self) -> None:
-        if not self._claimed:
-            return
+        await self._skip(self._spotify.previous_track)
 
-        progress = 0
-        if self._song_details:
-            progress = self._song_details.get("progress_ms", 0)
+    async def _skip(self, func) -> None:
+        '''
+        Skips, and returns once the displays have been sent the track it led to.
+        Arguments:
+            func (callable): spotipy's next_track or previous_track.
+        '''
+        song_id = self._song_id
+        progress_ms = (self._song_details or {}).get("progress_ms") or 0
 
-        if progress > 5000:
-            result = await self._call_spotify(
-                self._spotify.seek_track,
-                position_ms=0,
-                device_id=self._current_device_id,
-            )
-        else:
-            result = await self._call_spotify(
-                self._spotify.previous_track,
-                device_id=self._current_device_id,
-            )
+        def changed(playback: dict) -> bool:
+            # Progress that went back is the same track started over: it is next in
+            # the queue too, or repeated.
+            return (playback["item"].get("id") != song_id
+                    or (playback.get("progress_ms") or 0) < progress_ms)
 
-        if result is _FAILED:
-            await self._cooldown()
-            return
-        await self._update_state()
+        await self._command(func, changed)
 
     async def set_progress(self, progress_ms: int) -> None:
-        if not self._claimed:
-            return
         if progress_ms < 0:
             return
-        result = await self._call_spotify(
-            self._spotify.seek_track,
-            position_ms=progress_ms,
-            device_id=self._current_device_id,
-        )
-        if result is _FAILED:
-            await self._cooldown()
+
+        def changed(playback: dict) -> bool:
+            return abs((playback.get("progress_ms") or 0) - progress_ms) < _SEEK_SLACK_MS
+
+        await self._command(self._spotify.seek_track, changed, position_ms=progress_ms)
+
+    async def _command(self, func, changed, **kwargs) -> None:
+        '''
+        Gives Spotify a command, waits for its state to show it and sends that state
+        to the displays.  Until then nothing is sent: what Spotify still reports is
+        the state before the command, which the displays have already moved on from.
+        A command that fails sends the state as it is.  Commands given while one is
+        settling join it: one state goes out, after the last, and all return then.
+        Arguments:
+            func (callable): The spotipy method to call.
+            changed (callable): Whether a playback document shows the command done.
+            kwargs: The method's arguments besides the device.
+        '''
+        if not self._claimed:
             return
-        await self._update_state()
+        in_burst = not self._settled.is_set()
+        self._settled.clear()
+        self._command_epoch += 1
+        epoch = self._command_epoch
+        try:
+            async with self._command_lock:
+                result = await self._call_spotify(
+                    func, device_id=self._current_device_id, **kwargs)
+            if result is _FAILED:
+                playback = await self._read_playback()
+            else:
+                playback = await self._read_settled(changed, epoch, in_burst)
+            async with self._state_lock:
+                if epoch == self._command_epoch and playback is not _FAILED:
+                    await self._apply_playback(playback)
+        finally:
+            # Also when cancelled with its display's connection, or the polls
+            # would never start again.
+            if epoch == self._command_epoch:
+                self._settled.set()
+        await self._settled.wait()
+
+    async def _read_settled(self, changed, epoch: int, in_burst: bool):
+        '''
+        Reads Spotify's state until it shows a command done.  Returns it, the last
+        one read when _SETTLE_LIMIT_S is up, or _FAILED when a later command has
+        taken over or nothing could be read.
+        Arguments:
+            changed (callable): Whether a playback document shows the command done.
+            epoch (int): The command's number.
+            in_burst (bool): Whether it followed another still settling.
+        '''
+        deadline = self._loop.time() + _SETTLE_LIMIT_S
+        if in_burst:
+            await asyncio.sleep(_BURST_SETTLE_S)
+        while True:
+            playback = await self._read_playback()
+            if epoch != self._command_epoch:
+                return _FAILED
+            # Nothing playing is no answer yet: Spotify can report that between tracks.
+            if (playback is not _FAILED and playback and playback.get("item")
+                    and changed(playback)):
+                return playback
+            if self._loop.time() >= deadline:
+                # The end of the queue looks like this too.
+                logger.info("Spotify's state did not change within %.0f s of a command",
+                            _SETTLE_LIMIT_S)
+                return playback
+            await asyncio.sleep(_SETTLE_POLL_S)
 
     # ── Polling / state ───────────────────────────────────────────
 
     async def _update_state(self) -> None:
         '''
         Guarded entry point for a state refresh.  Skips if a refresh is already
-        running: this method is invoked both by the poll timer and inline after
-        control commands, and claim_media_control re-enters it via play() — so a
-        plain lock would deadlock and an unguarded body would race.  The
-        in-progress run (or the next tick) reflects the latest state.
+        running: the poll timer, a new grant and a new target device all call it,
+        and the run in progress (or the next tick) reflects the latest state.
+        Skips too while a command settles: _command sends the state then.
         '''
         if self._auth_error is not None:
             # Latched off by a terminal OAuth failure. The scheduler keeps firing;
             # this is where the poll stops costing anything.
             return
-        if self._state_lock.locked():
+        if self._state_lock.locked() or not self._settled.is_set():
             return
         async with self._state_lock:
-            await self._update_state_impl()
+            epoch = self._command_epoch
+            playback = await self._read_playback()
+            # Read before a command given meanwhile, so out of date.
+            if playback is _FAILED or epoch != self._command_epoch:
+                return
+            await self._apply_playback(playback)
 
-    async def _update_state_impl(self) -> None:
+    async def _read_playback(self):
+        '''Spotify's playback document, None when nothing plays, or _FAILED.'''
         # No `market`: with a user token Spotify filters by the account's own
         # country, which takes priority over the parameter anyway.
-        playback = await self._call_spotify(
+        return await self._call_spotify(
             self._spotify.current_playback, additional_types="episode"
         )
 
-        if playback is _FAILED:
-            return
-
+    async def _apply_playback(self, playback: dict | None) -> None:
+        '''
+        Takes Spotify's state as the player's own, under _state_lock: claims or
+        releases media control by it, and sends it to the displays while claimed.
+        Arguments:
+            playback (dict | None): The playback document, None when nothing plays.
+        '''
         # While claimed, the previous observation was on the target device, so
         # this is "was Spotify playing HERE when it let go" — read before the
         # fields below overwrite it with the new device's state.
@@ -617,12 +672,11 @@ class SpotifyPlayer(BaseMediaPlayer):
 
     async def stream_next(self, client=None) -> None:
         '''
-        Sends the first item of Spotify's queue as MEDIA_NEXT, all empty when
-        nothing is queued.  Read only when a display asks, not on every poll: a
-        display asks a few seconds into a track and again near its end, only
-        while its Media view shows.  Nothing is sent when the queue could not be read, so the display
-        shows nothing rather than a guess.  Like probe_playback, an independent
-        read that does not take _state_lock.
+        Sends the head of Spotify's queue as MEDIA_NEXT, empty when nothing is
+        queued.  Read only when a display asks, not on every poll
+        (media_service/CLAUDE.md).  Nothing is sent when the queue could not be
+        read, and the display keeps what it knew.  Like probe_playback, an
+        independent read that does not take _state_lock.
         Arguments:
             client (StreamWriter | None): The client that asked.
         '''
@@ -631,10 +685,7 @@ class SpotifyPlayer(BaseMediaPlayer):
         queue = await self._call_spotify(self._spotify.queue)
         if queue is _FAILED or not isinstance(queue, dict):
             return
-        upcoming = next((item for item in queue.get("queue") or [] if item), None)
-        if upcoming is None:
-            texts = ("", "", "")
-        else:
-            texts = (upcoming.get("name") or "", self._artist_text(upcoming),
-                     self._image_url(upcoming) or "")
-        await self._send_texts(protocol.MEDIA_NEXT, texts, client)
+        upcoming = [item for item in queue.get("queue") or [] if item][:_NEXT_ITEMS]
+        await self._send_next(
+            [(item.get("name") or "", self._artist_text(item), self._image_url(item) or "",
+              item.get("duration_ms") or 0) for item in upcoming], client)

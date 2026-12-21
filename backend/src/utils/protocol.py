@@ -19,9 +19,9 @@ MEDIA_STREAM_IMAGE_URL = 0x13  # B->F: len(2B) + UTF-8
 MEDIA_STREAM_NAME = 0x15
 MEDIA_STREAM_PROGRESS = 0x16
 MEDIA_STREAM_DURATION = 0x17
-MEDIA_SKIP = 0x18
-MEDIA_SKIP_BACKWARD = 0x19
-MEDIA_PAUSE_PLAY = 0x1A
+MEDIA_SKIP = 0x18           # F->B: request(4B) — the display's number for this command
+MEDIA_SKIP_BACKWARD = 0x19  # F->B: request(4B)
+MEDIA_PAUSE_PLAY = 0x1A     # F->B: request(4B) + playing(1B) — 1 to play, 0 to pause
 MEDIA_IS_PLAYING = 0x1B
 MEDIA_SET_PROGRESS = 0x1C
 MEDIA_STREAM_ARTISTS = 0x1D
@@ -30,10 +30,13 @@ MEDIA_STREAM_TYPE = 0x1E
 # says so, and only displays that do get the frames — to each, not a broadcast.
 MEDIA_SPECTRUM_WATCH = 0x1F  # F->B: on(1B) — 1 showing, 0 not; sent again after a reconnect
 MEDIA_SPECTRUM = 0x20        # B->F: count(1B) + count*level(1B, 0-255), low to high frequency
-# What plays after the current item, read from Spotify's queue when a display asks,
-# and sent to that display only.
+# What plays after the current item, sent only to the display that asks: the head of
+# Spotify's queue, or every radio station from the next one round to the current.
 MEDIA_GET_NEXT = 0x21  # F->B: (empty)
-MEDIA_NEXT = 0x22      # B->F: name, artists, cover URL, each len(2B) + UTF-8; all empty = nothing queued
+MEDIA_NEXT = 0x22      # B->F: count(1B) + count*(name, artists, cover URL, each len(2B) + UTF-8, + duration_ms(4B))
+# The answer to a skip or a pause/play, to the display that sent it: whatever the command
+# changed has been sent before this, and one that failed changed nothing.
+MEDIA_COMMAND_DONE = 0x23  # B->F: request(4B), echoed
 
 # Media-type byte values carried inside MEDIA_STREAM_TYPE payloads
 MEDIA_TYPE_RADIO = 0x01

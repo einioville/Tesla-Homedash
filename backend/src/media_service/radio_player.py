@@ -16,6 +16,8 @@ logger = logging.getLogger("media_service.radio_player")
 
 # A libVLC call slower than this is logged; the usual one takes milliseconds.
 SLOW_VLC_CALL_S = 2.0
+# A display's play waits this long for VLC to open the stream before it is answered.
+PLAY_LIMIT_S = 8.0
 
 
 class RadioPlayer(BaseMediaPlayer):
@@ -54,7 +56,9 @@ class RadioPlayer(BaseMediaPlayer):
         self.__channel_index = self.__channels.index(self.__channel)
 
         self.__stream_url: str | None = None
-        self.__image_url: str | None = None
+        # Each station's cover URL, None for one without, kept from its last lookup:
+        # a display shows a skip's cover before the station's own lookup answers.
+        self.__covers: dict[str, str | None] = {}
         # Why the last station lookup failed, or None after one that worked, and
         # when one last worked (epoch ms); the status view's Radio card reads both.
         self.__fetch_error: str | None = None
@@ -176,34 +180,54 @@ class RadioPlayer(BaseMediaPlayer):
 
         return await self.__async_loop.run_in_executor(self.__vlc_thread, timed)
 
+    async def __look_up(self, channel: str) -> dict:
+        '''
+        Reads a station's media document from the Nelonen Media API and keeps its
+        cover URL.  Raises what aiohttp or the JSON decoder does.
+        Arguments:
+            channel (str): A radioMediaIds key.
+        '''
+        async with aiohttp.ClientSession() as session:
+            async with session.get(
+                "https://mcc.nm-ovp.nelonenmedia.fi/v2/media/"
+                + str(self.__media_ids[channel]),
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as response:
+                response.raise_for_status()
+                data = await response.json()
+
+        media = (
+            data.get("clip", {})
+                .get("playback", {})
+                .get("media", {})
+        )
+        self.__covers[channel] = self.__pick_cover(
+            media.get("images", {}).get("square", {})
+        )
+        return media
+
+    async def __fetch_cover(self, channel: str) -> None:
+        '''
+        Looks a station up for its cover alone.  A failure leaves the cover
+        unknown, to be looked up at the next ask.
+        Arguments:
+            channel (str): A radioMediaIds key.
+        '''
+        try:
+            await self.__look_up(channel)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+            logger.warning("Failed to fetch the cover of %s: %s: %s", channel, type(e).__name__, e)
+
     async def __fetch_radio_station(self, channel: str) -> None:
         '''
-        Fetches the stream URL and image URL for a channel from the Nelonen
-        Media API.
+        Looks a station up to tune to it.
         Arguments:
             channel (str): A radioMediaIds key.
         '''
         self.__stream_url = None
-        self.__image_url = None
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    "https://mcc.nm-ovp.nelonenmedia.fi/v2/media/"
-                    + str(self.__media_ids[channel]),
-                    timeout=aiohttp.ClientTimeout(total=10),
-                ) as response:
-                    response.raise_for_status()
-                    data = await response.json()
-
-            media = (
-                data.get("clip", {})
-                    .get("playback", {})
-                    .get("media", {})
-            )
+            media = await self.__look_up(channel)
             self.__stream_url = media.get("streamUrls", {}).get("audioHls", {}).get("url")
-            self.__image_url = self.__pick_cover(
-                media.get("images", {}).get("square", {})
-            )
             if not self.__stream_url:
                 logger.warning("Nelonen API response missing streamUrls.audioHls.url for %s", channel)
                 self.__fetch_error = "Asemalle ei löytynyt lähetystä"
@@ -257,9 +281,6 @@ class RadioPlayer(BaseMediaPlayer):
         '''
         channel = self.__channel
         logger.info("Loading radio player for channel: %s", channel)
-        # Cleared before the unload: its MediaChanged event streams the cover, and
-        # must not send the last station's under the new name.
-        self.__image_url = None
         await self.__unload()
 
         await self.__fetch_radio_station(channel)
@@ -303,10 +324,6 @@ class RadioPlayer(BaseMediaPlayer):
         '''
         return bool(self.__vlc_player.is_playing())
 
-    async def pause(self) -> None:
-        async with self.__tuning:
-            await self.__vlc_call(self.__vlc_player.pause)
-
     async def play(self) -> None:
         '''Plays the current station, loading it first unless it is already in VLC.'''
         async with self.__tuning:
@@ -315,11 +332,19 @@ class RadioPlayer(BaseMediaPlayer):
             await self.__vlc_call(self.__vlc_player.play)
             logger.debug("Radio playback started for channel: %s", self.__loaded)
 
-    async def pause_play(self) -> None:
-        if self.__vlc_player.is_playing():
-            await self.pause()
-        else:
+    async def set_playing(self, playing: bool) -> None:
+        if playing:
             await self.play()
+        else:
+            async with self.__tuning:
+                await self.__vlc_call(self.__vlc_player.set_pause, 1)
+        # VLC takes either up on its own thread.  A station that would not load is
+        # not waited for.
+        deadline = self.__async_loop.time() + PLAY_LIMIT_S
+        while (self.is_playing() != playing and self.__async_loop.time() < deadline
+               and (self.__loaded or self.__tuning.locked())):
+            await asyncio.sleep(0.1)
+        await self.__stream_play_state()
 
     async def skip_forward(self) -> None:
         await self.__skip(1, "next")
@@ -329,8 +354,8 @@ class RadioPlayer(BaseMediaPlayer):
 
     async def __skip(self, step: int, label: str) -> None:
         '''
-        Moves to a neighbouring station and plays it.  Its name goes to the
-        displays at once, before the stream loads.
+        Moves to a neighbouring station and plays it.  Its name and cover go to
+        the displays at once, before the stream loads.
         Arguments:
             step (int): 1 for the next station, -1 for the previous one.
             label (str): "next" or "previous", for the log.
@@ -340,10 +365,28 @@ class RadioPlayer(BaseMediaPlayer):
         logger.info("Skipped to %s channel: %s", label, self.__channel)
         self.__remember_channel()
         await self.__stream_channel_name()
+        await self.__stream_channel_image()
         await self.play()
+        # Again for a station never looked up before: tuning to it found its cover.
+        await self.__stream_channel_image()
+
+    async def stream_next(self, client=None) -> None:
+        '''
+        Sends every station as MEDIA_NEXT, from the next one round to the current,
+        last.  A display places itself on the ring by the station it shows, so the
+        answer holds whichever skips it crosses on the way.
+        Arguments:
+            client (StreamWriter | None): The client that asked.
+        '''
+        await asyncio.gather(*(self.__fetch_cover(channel) for channel in self.__channels
+                               if channel not in self.__covers))
+        following = self.__channel_index + 1
+        ring = self.__channels[following:] + self.__channels[:following]
+        await self._send_next(
+            [(channel, "", self.__covers.get(channel) or "", 0) for channel in ring], client)
 
     async def __stream_channel_image(self, client=None) -> None:
-        await self._send_cover(self.__image_url, client)
+        await self._send_cover(self.__covers.get(self.__channel), client)
 
     async def __stream_channel_name(self, client=None) -> None:
         await self._send_text(protocol.MEDIA_STREAM_NAME, self.__channel, client)

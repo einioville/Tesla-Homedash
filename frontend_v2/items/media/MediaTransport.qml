@@ -3,7 +3,7 @@ import frontend_v2
 
 // Transport controls (skip back / play-pause / skip forward) shared by the
 // dashboard card and the fullscreen media view. buttonSize scales the icons and
-// spacing. The play/pause glyph follows the server's isPlaying echo, not the tap.
+// spacing.
 Row {
     id: root
 

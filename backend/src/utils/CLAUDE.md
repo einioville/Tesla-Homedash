@@ -59,17 +59,18 @@ with inbound messages capped at `MAX_PREAUTH_MSG_SIZE` (4 KB) — `../auth_servi
 | `0x15` | MEDIA_STREAM_NAME | B→F | `length(2B) + UTF-8` |
 | `0x16` | MEDIA_STREAM_PROGRESS | B→F | `progress_ms(4B)` |
 | `0x17` | MEDIA_STREAM_DURATION | B→F | `duration_ms(4B)` |
-| `0x18` | MEDIA_SKIP | F→B | (empty) |
-| `0x19` | MEDIA_SKIP_BACKWARD | F→B | (empty) |
-| `0x1A` | MEDIA_PAUSE_PLAY | F→B | (empty) |
+| `0x18` | MEDIA_SKIP | F→B | `request(4B)` — the display's own number for the command, echoed in `MEDIA_COMMAND_DONE` |
+| `0x19` | MEDIA_SKIP_BACKWARD | F→B | `request(4B)`, as above. Always the previous track or station: starting a track over is a seek to 0 |
+| `0x1A` | MEDIA_PAUSE_PLAY | F→B | `request(4B) + playing(1B)` — 1 to play, 0 to pause: the state wanted, not a switch |
 | `0x1B` | MEDIA_IS_PLAYING | B→F | `bool(1B)` |
 | `0x1C` | MEDIA_SET_PROGRESS | F→B | `progress_ms(4B)` |
 | `0x1D` | MEDIA_STREAM_ARTISTS | B→F | `length(2B) + UTF-8` |
 | `0x1E` | MEDIA_STREAM_TYPE | B→F | `media_type(1B)`: 0x01=radio, 0x02=spotify |
 | `0x1F` | MEDIA_SPECTRUM_WATCH | F→B | `on(1B)` — 1 while the display shows the spectrum, 0 when it stops; sent again after a reconnect (`../audio_service/CLAUDE.md`) |
 | `0x20` | MEDIA_SPECTRUM | B→F | `count(1B) + count × level(1B, 0–255)`, low to high frequency, ~30 a second to each watching display only, one flat frame when the sound stops |
-| `0x21` | MEDIA_GET_NEXT | F→B | (empty) — asks what plays after the current item; a display asks only near a track's end while its Media view shows (`../media_service/CLAUDE.md`) |
-| `0x22` | MEDIA_NEXT | B→F | `name, artists, cover URL`, each `length(2B) + UTF-8`; all empty = nothing queued. To the requester only, and nothing at all when the radio plays or the queue could not be read |
+| `0x21` | MEDIA_GET_NEXT | F→B | (empty) — asks what plays after the current item (`../media_service/CLAUDE.md`) |
+| `0x22` | MEDIA_NEXT | B→F | `count(1B) + count × (name, artists, cover URL, each length(2B) + UTF-8, + duration_ms(4B))`, nearest first: up to 5 of Spotify's queue, or every radio station from the next one round to the current. To the requester only, and nothing at all when the queue could not be read |
+| `0x23` | MEDIA_COMMAND_DONE | B→F | `request(4B)` echoed, answering `0x18`, `0x19` and `0x1A` — whatever the command changed has been sent before this; a failed one changed nothing. To the display that sent it only |
 | `0x36` | WEATHER_VIEW | B→F | `status(1B, always OK) + len(4B) + JSON` — `{meta, now, hourly, daily, astro, warnings}`, the Weather view's document (`../weather_service/CLAUDE.md`); **broadcast** every 10 min and in the on-connect snapshot |
 | `0x60` | TESLA_SWITCH_CLIMATE | F→B | (empty) |
 | `0x61` | TESLA_MINUS_TEMP | F→B | (empty) |

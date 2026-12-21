@@ -25,9 +25,6 @@ class BaseMediaPlayer:
     async def play(self) -> None:
         pass
 
-    async def pause(self) -> None:
-        pass
-
     async def stop(self) -> None:
         pass
 
@@ -37,8 +34,13 @@ class BaseMediaPlayer:
     async def skip_backward(self) -> None:
         pass
 
-    async def pause_play(self) -> None:
-        pass
+    async def set_playing(self, playing: bool) -> None:
+        '''
+        Plays or pauses for a display, and returns once the state that led to has
+        been sent.
+        Arguments:
+            playing (bool): True to play, False to pause.
+        '''
 
     async def set_progress(self, progress_ms: int) -> None:
         pass
@@ -48,11 +50,11 @@ class BaseMediaPlayer:
 
     async def stream_next(self, client=None) -> None:
         '''
-        Sends what plays after the current item as MEDIA_NEXT.  Nothing by
-        default: the radio has no queue, and a display never asks it.
+        Sends what plays after the current item as MEDIA_NEXT.
         Arguments:
             client (StreamWriter | None): The client that asked.
         '''
+        raise NotImplementedError
 
     async def _send(self, msg_type: int, payload: bytes, client=None) -> None:
         '''
@@ -73,21 +75,31 @@ class BaseMediaPlayer:
             text (str): The text.
             client (StreamWriter | None): One client, or None for every client.
         '''
-        await self._send_texts(msg_type, (text,), client)
+        await self._send(msg_type, self._pack_text(text), client)
 
-    async def _send_texts(self, msg_type: int, texts, client=None) -> None:
+    @staticmethod
+    def _pack_text(text: str) -> bytes:
         '''
-        Sends a packet of len(2B) + UTF-8 texts back to back (MEDIA_NEXT's three).
+        A text as len(2B) + UTF-8.
         Arguments:
-            msg_type (int): A protocol.MEDIA_* code.
-            texts (Iterable[str]): The texts, in wire order.
+            text (str): The text.
+        '''
+        raw = text.encode("utf-8")
+        return struct.pack("!H", len(raw)) + raw
+
+    async def _send_next(self, items, client=None) -> None:
+        '''
+        Sends what plays next, in order, as MEDIA_NEXT.
+        Arguments:
+            items (list[tuple[str, str, str, int]]): Per item its name, artists,
+                cover URL ("" for none) and duration in ms (0 for a station).
             client (StreamWriter | None): One client, or None for every client.
         '''
-        payload = b""
-        for text in texts:
-            raw = text.encode("utf-8")
-            payload += struct.pack("!H", len(raw)) + raw
-        await self._send(msg_type, payload, client)
+        payload = struct.pack("!B", len(items))
+        for name, artists, image_url, duration_ms in items:
+            payload += b"".join(map(self._pack_text, (name, artists, image_url)))
+            payload += struct.pack("!I", duration_ms)
+        await self._send(protocol.MEDIA_NEXT, payload, client)
 
     async def _send_cover(self, url: str | None, client=None) -> None:
         '''

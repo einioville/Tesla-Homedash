@@ -14,6 +14,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QVector3D>
 #include <QtConcurrent>
 
@@ -30,16 +31,19 @@ const Logger logger = Logger::get("media");
 constexpr qint64 kCoverCacheBytes = 50LL * 1024 * 1024;
 // Without a byte for this long, a cover fetch gives up.
 constexpr int kCoverTimeoutMs = 20 * 1000;
-// A cover change this soon after skipBackward() is the one it asked for: the backend's
-// Spotify call and next poll, or the radio's stream fetch, then the cover's own fetch.
-constexpr qint64 kSkipBackwardWindowMs = 8 * 1000;
-// Decoded covers kept in memory, 1-2 MB each: the current one, the two a skip would
-// bring, and recent ones — every station of a radio's lap.
-constexpr int kMemoryCovers = 10;
-// Neighbours learnt before the lists start over; a few hundred bytes each.
-constexpr int kLearntNeighbours = 1000;
-// The backend's SpotifyPlayer.skip_backward starts the track over past this.
+// Covers loaded ahead of a skip, either way. The backend sends as many of Spotify's
+// queue (_NEXT_ITEMS in media_service/spotify_player.py).
+constexpr int kCoversAhead = 5;
+constexpr int kCoversBack = 3;
+// Decoded covers kept in memory, 1-2 MB each: those, the one shown and the one wanted.
+constexpr int kMemoryCovers = kCoversAhead + kCoversBack + 2;
+// Played tracks remembered for skipping back, a few hundred bytes each.
+constexpr int kPlayedItems = 50;
+// Back, further than this into a Spotify track, starts it over.
 constexpr int kSpotifyRestartAfterMs = 5000;
+// Past the backend's own limits for a command to take: _SETTLE_LIMIT_S at Spotify,
+// PLAY_LIMIT_S for the radio.
+constexpr int kAnswerTimeoutMs = 10 * 1000;
 
 QString coverArtIdOf(const QString &id) {
     return QStringLiteral("image://media/") + id;
@@ -63,17 +67,30 @@ quint32 readU32(const QByteArray &payload) {
 
 MediaData::MediaData(ServerClient *server, std::shared_ptr<MediaImageCache> cache, QObject *parent)
     : QObject(parent), m_server(server), m_cache(std::move(cache)),
-      m_network(new QNetworkAccessManager(this)) {
+      m_network(new QNetworkAccessManager(this)), m_answerTimeout(new QTimer(this)) {
     auto *diskCache = new QNetworkDiskCache(m_network);
     diskCache->setCacheDirectory(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
                                  + QStringLiteral("/Tesla-Homedash/covers"));
     diskCache->setMaximumCacheSize(kCoverCacheBytes);
     m_network->setCache(diskCache);
 
+    m_answerTimeout->setSingleShot(true);
+    m_answerTimeout->setInterval(kAnswerTimeoutMs);
+    connect(m_answerTimeout, &QTimer::timeout, this, [this]() {
+        logger.warning(QStringLiteral("The backend did not answer a media command | request=%1")
+                           .arg(m_lastRequest));
+        settle(true, true);
+    });
+
     connect(server, &ServerClient::packetReceived, this, &MediaData::onPacket);
-    // The backend forgets a watcher with its connection.
     connect(server, &ServerClient::connectedChanged, this, [this]() {
-        if (m_server->connected() && spectrumWatched()) {
+        if (!m_server->connected()) {
+            // Its answers are lost with the connection.
+            settle(true, true);
+            return;
+        }
+        // The backend forgets a watcher with its connection.
+        if (spectrumWatched()) {
             sendSpectrumWatch();
         }
     });
@@ -84,37 +101,61 @@ void MediaData::onPacket(quint8 type, const QByteArray &payload) {
         case protocol::MEDIA_STREAM_IMAGE_URL: {
             QString value;
             if (readLenString(payload, value)) {
-                showCoverFrom(QUrl(value));
+                m_reported.cover = QUrl(value);
+                followReported(true);
             }
             break;
         }
         case protocol::MEDIA_STREAM_NAME: {
             QString value;
             if (readLenString(payload, value)) {
-                setTitle(value);
+                if (value != m_reported.title) {
+                    // Its own comes after, if it has one.
+                    m_reported.cover.clear();
+                }
+                m_reported.title = value;
+                // A station is nothing but its name.
+                followReported(m_mediaType == protocol::MEDIA_TYPE_RADIO);
             }
             break;
         }
         case protocol::MEDIA_STREAM_ARTISTS: {
             QString value;
             if (readLenString(payload, value)) {
-                setArtists(value);
+                m_reported.artists = value;
+                followReported(false);
             }
             break;
         }
         case protocol::MEDIA_STREAM_PROGRESS:
             if (payload.size() >= 4) {
-                setProgressMs(static_cast<int>(readU32(payload)));
+                m_reportedProgressMs = static_cast<int>(readU32(payload));
+                followReported(true);
+                if (m_pendingSkip == 0) {
+                    setProgressMs(m_reportedProgressMs);
+                }
             }
             break;
         case protocol::MEDIA_STREAM_DURATION:
             if (payload.size() >= 4) {
-                setDurationMs(static_cast<int>(readU32(payload)));
+                m_reported.durationMs = static_cast<int>(readU32(payload));
+                followReported(false);
+            }
+            break;
+        case protocol::MEDIA_COMMAND_DONE:
+            // In a burst only the latest one's: the state it leads to is still to come
+            // when an earlier one is answered.
+            if (payload.size() >= 4) {
+                const quint32 request = readU32(payload);
+                settle(request == m_pendingSkip, request == m_pendingPlaying);
             }
             break;
         case protocol::MEDIA_IS_PLAYING:
             if (!payload.isEmpty()) {
-                setIsPlaying(static_cast<quint8>(payload.at(0)) == 1);
+                m_reportedPlaying = static_cast<quint8>(payload.at(0)) == 1;
+                if (m_pendingPlaying == 0) {
+                    setIsPlaying(m_reportedPlaying);
+                }
             }
             break;
         case protocol::MEDIA_STREAM_TYPE:
@@ -125,13 +166,27 @@ void MediaData::onPacket(quint8 type, const QByteArray &payload) {
         case protocol::MEDIA_NEXT: {
             QDataStream stream(payload);
             stream.setByteOrder(QDataStream::BigEndian);
-            QString title, artists, imageUrl;
-            if (protocol::readString(stream, title) && protocol::readString(stream, artists)
-                    && protocol::readString(stream, imageUrl)) {
-                setNext(title, artists, imageUrl);
-            } else {
-                logger.warning(QStringLiteral("MEDIA_NEXT truncated | bytes=%1").arg(payload.size()));
+            quint8 count = 0;
+            stream >> count;
+            QList<MediaItem> items;
+            for (int i = 0; i < count; i++) {
+                MediaItem item;
+                QString cover;
+                quint32 durationMs = 0;
+                if (protocol::readString(stream, item.title) && protocol::readString(stream, item.artists)
+                        && protocol::readString(stream, cover)) {
+                    stream >> durationMs;
+                }
+                if (stream.status() != QDataStream::Ok || item.isNull()) {
+                    logger.warning(QStringLiteral("MEDIA_NEXT cut short | bytes=%1 items=%2 of %3")
+                                       .arg(payload.size()).arg(i).arg(count));
+                    break;
+                }
+                item.cover = QUrl(cover);
+                item.durationMs = static_cast<int>(durationMs);
+                items.append(item);
             }
+            setUpcoming(items);
             break;
         }
         case protocol::MEDIA_SPECTRUM: {
@@ -152,21 +207,156 @@ void MediaData::onPacket(quint8 type, const QByteArray &payload) {
     }
 }
 
-// The cover the backend names: shown at once when it is in memory, else when loaded.
-void MediaData::showCoverFrom(const QUrl &url) {
-    if (!url.isValid()) {
+// Shows the item the backend reports, unless a skip is pending. `whole` says all of it but
+// its cover has come, so the items either side can move with it: a name, its artists and
+// its duration come before the cover and the progress. `direction` is moveTo()'s.
+void MediaData::followReported(bool whole, int direction) {
+    if (m_pendingSkip != 0) {
         return;
     }
-    learnNeighbours(url);
-    m_wantedCoverUrl = url;
-    // The snapshot after a reconnect, the next track off the same album, or a cover
-    // a skip was expected to bring.
+    const int moved = whole ? moveTo(m_reported, direction) : 0;
+    if (moved != 0) {
+        setCoverDirection(moved);
+    }
+    setTitle(m_reported.title);
+    setArtists(m_reported.artists);
+    setDurationMs(m_reported.durationMs);
+    if (whole && m_placed.cover != m_item.cover) {
+        wantCover(m_placed.cover);
+    }
+    if (moved != 0) {
+        emit nextChanged();
+        loadNeighbourCovers();
+    }
+}
+
+// Makes `item` the current one and moves the items either side along with it. Returns the
+// way it went, 1 or -1, or 0 when it was the current one already. An item not among them
+// leaves nothing known that way, and counts as having gone `direction`.
+int MediaData::moveTo(const MediaItem &item, int direction) {
+    if (item.isNull()) {
+        return 0;
+    }
+    if (item.isSameAs(m_placed)) {
+        if (item.cover.isValid()) {
+            m_placed = item;
+        }
+        return 0;
+    }
+    const MediaItem from = std::exchange(m_placed, item);
+    const auto take = [this](const MediaItem &listed) {
+        if (!m_placed.cover.isValid()) {
+            m_placed.cover = listed.cover;
+        }
+    };
+    const auto indexIn = [&item](const QList<MediaItem> &items) {
+        const auto it = std::find_if(items.cbegin(), items.cend(), [&item](const MediaItem &other) {
+            return other.isSameAs(item);
+        });
+        return it == items.cend() ? -1 : static_cast<int>(it - items.cbegin());
+    };
+    const int ahead = indexIn(m_upcoming);
+
+    if (m_mediaType == protocol::MEDIA_TYPE_RADIO) {
+        if (ahead < 0) {
+            m_upcoming.clear();
+            return direction;
+        }
+        take(m_upcoming.at(ahead));
+        const bool nearerAhead = ahead * 2 < m_upcoming.size();
+        QList<MediaItem> ring = m_upcoming.mid(ahead + 1);
+        if (!from.isNull()) {
+            ring.append(from);
+        }
+        ring.append(m_upcoming.first(ahead));
+        m_upcoming = ring;
+        return nearerAhead ? 1 : -1;
+    }
+
+    // Both ways when two tracks alternate, so the way asked for is looked at first.
+    const int behind = indexIn(m_played);
+    if (behind >= 0 && (direction < 0 || ahead < 0)) {
+        take(m_played.at(behind));
+        QList<MediaItem> after = m_played.mid(behind + 1);
+        after.append(from);
+        m_upcoming = after + m_upcoming;
+        m_played.resize(behind);
+        return -1;
+    }
+    if (ahead < 0 && direction < 0) {
+        if (!from.isNull()) {
+            m_upcoming.prepend(from);
+        }
+        m_played.clear();
+        return -1;
+    }
+    if (ahead < 0 && !m_upcoming.isEmpty()) {
+        // Not what was to come: a jump, to another playlist say, with its own past.
+        m_upcoming.clear();
+        m_played.clear();
+        return 1;
+    }
+    if (!from.isNull()) {
+        m_played.append(from);
+    }
+    if (ahead >= 0) {
+        take(m_upcoming.at(ahead));
+        m_played.append(m_upcoming.first(ahead));
+        m_upcoming.remove(0, ahead + 1);
+    }
+    if (m_played.size() > kPlayedItems) {
+        m_played.remove(0, m_played.size() - kPlayedItems);
+    }
+    return 1;
+}
+
+// The item a skip that way brings, null when it is not known.
+MediaItem MediaData::neighbour(int direction) const {
+    if (direction > 0) {
+        return m_upcoming.value(0);
+    }
+    const QList<MediaItem> &before =
+        m_mediaType == protocol::MEDIA_TYPE_RADIO ? m_upcoming : m_played;
+    return before.value(before.size() - 1);
+}
+
+void MediaData::setUpcoming(QList<MediaItem> items) {
+    if (m_pendingSkip != 0) {
+        // Read before the skip or after it, there is no telling which.
+        m_asksNextAfterSkip = true;
+        return;
+    }
+    const auto current = std::find_if(items.cbegin(), items.cend(), [this](const MediaItem &item) {
+        return item.isSameAs(m_placed);
+    });
+    if (m_mediaType == protocol::MEDIA_TYPE_RADIO) {
+        // Every station, from the one after the backend's: turned to start after ours.
+        if (current != items.cend()) {
+            const auto at = current - items.cbegin();
+            items = items.mid(at + 1) + items.first(at);
+        }
+    } else if (current != items.cend() && current == items.cbegin()) {
+        // The queue lags a track change: its first is the one that has started.
+        items.removeFirst();
+    }
+    // Still nothing: MediaCover asks again whenever this empties.
+    if (items.isEmpty() && m_upcoming.isEmpty()) {
+        return;
+    }
+    m_upcoming = items;
+    emit nextChanged();
+    loadNeighbourCovers();
+}
+
+// Makes a cover the current item's: shown at once when it is in memory, else when loaded.
+// Without one the picture shown stays.
+void MediaData::wantCover(const QUrl &url) {
+    m_item.cover = url;
     if (m_covers.contains(url)) {
         showCover(url);
     } else {
         loadCover(url);
     }
-    loadNeighbourCovers();
 }
 
 // Fetches and decodes a cover into memory, and shows it if it is wanted by then.
@@ -188,7 +378,7 @@ void MediaData::loadCover(const QUrl &url) {
         reply->deleteLater();
         // The picture shown stays, as it would for a cover the backend could not name.
         if (reply->error() != QNetworkReply::NoError) {
-            m_coverLoads.remove(url);
+            dropCover(url);
             logger.warning(QStringLiteral("Cover art fetch failed | url=%1 error=%2")
                                .arg(url.toString(), reply->errorString()));
             return;
@@ -196,15 +386,16 @@ void MediaData::loadCover(const QUrl &url) {
         auto *watcher = new QFutureWatcher<DecodedCover>(this);
         connect(watcher, &QFutureWatcher<DecodedCover>::finished, this, [this, watcher, url]() {
             watcher->deleteLater();
-            m_coverLoads.remove(url);
             const DecodedCover result = watcher->result();
             if (result.image.isNull()) {
+                dropCover(url);
                 logger.warning(QStringLiteral("Cover art decode produced a null image | url=%1")
                                    .arg(url.toString()));
                 return;
             }
+            m_coverLoads.remove(url);
             keepCover(url, result);
-            if (url == m_wantedCoverUrl) {
+            if (url == m_item.cover) {
                 showCover(url);
             }
         });
@@ -222,6 +413,14 @@ void MediaData::loadCover(const QUrl &url) {
     });
 }
 
+// Ends a load that brought no picture.
+void MediaData::dropCover(const QUrl &url) {
+    m_coverLoads.remove(url);
+    if (url == m_item.cover) {
+        setCoverWaits(false);
+    }
+}
+
 void MediaData::keepCover(const QUrl &url, const DecodedCover &cover) {
     m_cache->put(cover.id, cover.image);
     m_covers.insert(url, {cover.id, cover.color, cover.palette});
@@ -229,8 +428,7 @@ void MediaData::keepCover(const QUrl &url, const DecodedCover &cover) {
     m_coverUse.append(url);
 
     // The least recently used goes first, never one that is shown, wanted or next to it.
-    const QList<QUrl> kept = {m_coverUrl, m_wantedCoverUrl, neighbourCoverUrl(1),
-                              neighbourCoverUrl(-1)};
+    const QList<QUrl> kept = neighbourCovers() << m_coverUrl << m_item.cover;
     for (int i = 0; m_covers.size() > kMemoryCovers && i < m_coverUse.size();) {
         const QUrl old = m_coverUse.at(i);
         if (kept.contains(old)) {
@@ -253,105 +451,86 @@ void MediaData::showCover(const QUrl &url) {
     m_coverUse.removeOne(url);
     m_coverUse.append(url);
     m_coverUrl = url;
+    const bool waited = std::exchange(m_coverWaits, false);
     const QString id = coverArtIdOf(cover.id);
     // Two URLs can serve the picture already shown.
-    if (id == m_coverArtId) {
-        return;
+    if (id != m_coverArtId) {
+        m_coverArtId = id;
+        emit coverArtIdChanged();
+        setDominantColor(cover.color);
+        setPalette(cover.palette);
     }
-    m_coverDirection = changeDirection();
-    m_skipBackward.invalidate();
-    m_coverArtId = id;
-    emit coverArtIdChanged();
-    setDominantColor(cover.color);
-    setPalette(cover.palette);
+    if (waited) {
+        emit coverWaitsChanged();
+    }
 }
 
-// Called with every cover URL the backend names. One named under a new item (another
-// title or artists, the same player) makes the two items neighbours, either way round.
-// The name comes before the cover: Spotify's poll sends it first, and a radio skip at once.
-void MediaData::learnNeighbours(const QUrl &url) {
-    const QString key = m_title + QChar(0x1f) + m_artists;
-    if (m_mediaType == m_itemType && !m_itemKey.isEmpty() && key != m_itemKey) {
-        if (m_nextCovers.size() > kLearntNeighbours) {
-            m_nextCovers.clear();
-            m_previousCovers.clear();
-        }
-        if (changeDirection() < 0) {
-            m_previousCovers.insert(m_itemKey, url);
-            m_nextCovers.insert(key, m_itemCoverUrl);
-        } else {
-            m_nextCovers.insert(m_itemKey, url);
-            m_previousCovers.insert(key, m_itemCoverUrl);
-        }
+// The covers of the items a few skips either way bring, nearest first.
+QList<QUrl> MediaData::neighbourCovers() const {
+    const QList<MediaItem> &before =
+        m_mediaType == protocol::MEDIA_TYPE_RADIO ? m_upcoming : m_played;
+    QList<QUrl> covers;
+    for (int i = 0; i < std::min<int>(kCoversAhead, m_upcoming.size()); i++) {
+        covers.append(m_upcoming.at(i).cover);
     }
-    m_itemKey = key;
-    m_itemType = m_mediaType;
-    m_itemCoverUrl = url;
-}
-
-QUrl MediaData::neighbourCoverUrl(int direction) const {
-    if (direction < 0) {
-        return m_previousCovers.value(m_itemKey);
+    for (int i = 1; i <= std::min<int>(kCoversBack, before.size()); i++) {
+        covers.append(before.at(before.size() - i).cover);
     }
-    // Spotify's queue, once asked this track, over the track that followed last time.
-    if (m_mediaType == protocol::MEDIA_TYPE_SPOTIFY && !m_nextImageUrl.isEmpty()) {
-        return QUrl(m_nextImageUrl);
-    }
-    return m_nextCovers.value(m_itemKey);
+    return covers;
 }
 
 void MediaData::loadNeighbourCovers() {
-    loadCover(neighbourCoverUrl(1));
-    loadCover(neighbourCoverUrl(-1));
-}
-
-int MediaData::changeDirection() const {
-    return m_skipBackward.isValid() && m_skipBackward.elapsed() < kSkipBackwardWindowMs ? -1 : 1;
-}
-
-QString MediaData::coverAfterSkip(int direction) const {
-    if (direction < 0 && m_mediaType == protocol::MEDIA_TYPE_SPOTIFY
-            && m_progressMs > kSpotifyRestartAfterMs) {
-        return m_coverArtId;
+    const QList<QUrl> covers = neighbourCovers();
+    for (const QUrl &url : covers) {
+        loadCover(url);
     }
-    const auto it = m_covers.constFind(neighbourCoverUrl(direction));
-    return it == m_covers.cend() ? QString() : coverArtIdOf(it->id);
+}
+
+void MediaData::setCoverDirection(int value) {
+    if (m_coverDirection == value) {
+        return;
+    }
+    m_coverDirection = value;
+    emit coverDirectionChanged();
+}
+
+void MediaData::setCoverWaits(bool value) {
+    if (m_coverWaits == value) {
+        return;
+    }
+    m_coverWaits = value;
+    emit coverWaitsChanged();
 }
 
 void MediaData::setTitle(const QString &value) {
-    if (m_title == value) {
+    if (m_item.title == value) {
         return;
     }
-    m_title = value;
+    m_item.title = value;
     emit titleChanged();
-    // A new track: what was next is now playing, or was skipped past.
-    setNext({}, {}, {});
 }
 
 void MediaData::setArtists(const QString &value) {
-    if (m_artists == value) {
+    if (m_item.artists == value) {
         return;
     }
-    m_artists = value;
+    m_item.artists = value;
     emit artistsChanged();
 }
 
+// Announced even when the value repeats: the seek bar runs on its own clock in between,
+// and has to come back to it.
 void MediaData::setProgressMs(int value) {
-    if (m_progressMs == value) {
-        return;
-    }
     m_progressMs = value;
     emit progressMsChanged();
 }
 
 void MediaData::setDurationMs(int value) {
-    if (m_durationMs == value) {
+    if (m_item.durationMs == value) {
         return;
     }
-    m_durationMs = value;
+    m_item.durationMs = value;
     emit durationMsChanged();
-    // Two tracks can share a title (a cover, a remaster); rarely a length as well.
-    setNext({}, {}, {});
 }
 
 void MediaData::setIsPlaying(bool value) {
@@ -367,32 +546,135 @@ void MediaData::setMediaType(int value) {
         return;
     }
     m_mediaType = value;
+    // The other player's neighbours, and commands it will not answer for any more.
+    m_pendingSkip = 0;
+    m_lostSkips = 0;
+    m_pendingPlaying = 0;
+    m_asksNextAfterSkip = false;
+    m_answerTimeout->stop();
+    m_placed = {};
+    m_upcoming.clear();
+    m_played.clear();
     emit mediaTypeChanged();
+    emit nextChanged();
+    setCoverWaits(false);
 
     // Radio only sends name/image/play-state, so clear the Spotify-only fields
     // on a switch to radio — otherwise stale track metadata bleeds across.
     if (value == protocol::MEDIA_TYPE_RADIO) {
-        setArtists(QString());
+        m_reported.artists.clear();
+        m_reported.durationMs = 0;
+        m_reportedProgressMs = 0;
         setProgressMs(0);
-        setDurationMs(0);
+    }
+    followReported(false);
+    setIsPlaying(m_reportedPlaying);
+}
+
+// Sends a command the backend answers with its number, which this returns.
+quint32 MediaData::sendCommand(quint8 type, const QByteArray &argument) {
+    QByteArray payload;
+    QDataStream stream(&payload, QIODevice::WriteOnly);
+    stream.setByteOrder(QDataStream::BigEndian);
+    stream << ++m_lastRequest;
+    m_server->sendPacket(protocol::frame(type, payload + argument));
+    m_answerTimeout->start();
+    return m_lastRequest;
+}
+
+// Ends the wait for the latest skip, the latest pause or play, or both, where there is one.
+void MediaData::settle(bool skip, bool playing) {
+    if (playing && m_pendingPlaying != 0) {
+        m_pendingPlaying = 0;
+        setIsPlaying(m_reportedPlaying);
+    }
+    if (skip && m_pendingSkip != 0) {
+        settleSkip();
+    }
+    if (m_pendingSkip == 0 && m_pendingPlaying == 0) {
+        m_answerTimeout->stop();
     }
 }
 
 void MediaData::skipForward() {
-    m_skipBackward.invalidate();
-    m_server->sendPacket(protocol::frame(protocol::MEDIA_SKIP));
-    logger.info(QStringLiteral("Skip forward command issued"));
+    skip(protocol::MEDIA_SKIP, 1);
 }
 
 void MediaData::skipBackward() {
-    m_skipBackward.start();
-    m_server->sendPacket(protocol::frame(protocol::MEDIA_SKIP_BACKWARD));
-    logger.info(QStringLiteral("Skip backward command issued"));
+    if (m_mediaType == protocol::MEDIA_TYPE_SPOTIFY && m_progressMs > kSpotifyRestartAfterMs) {
+        setProgress(0);
+        return;
+    }
+    skip(protocol::MEDIA_SKIP_BACKWARD, -1);
 }
 
+// Asks for a skip and shows what it should bring at once. From here to settleSkip() the
+// backend's reports are only noted: they tell of the tracks on the way.
+void MediaData::skip(quint8 type, int direction) {
+    if (!m_server->connected()) {
+        return;
+    }
+    // Once a pending skip has gone to an item not known, neither is the one after it.
+    const MediaItem next = m_lostSkips > 0 ? MediaItem() : neighbour(direction);
+    m_lostSkips += next.isNull() ? 1 : 0;
+    m_pendingSkip = sendCommand(type);
+
+    logger.info(QStringLiteral("Skip %1 command issued | request=%2 expected=%3")
+                    .arg(direction > 0 ? QStringLiteral("forward") : QStringLiteral("backward"))
+                    .arg(m_pendingSkip)
+                    .arg(next.isNull() ? QStringLiteral("unknown") : next.title));
+    setCoverDirection(direction);
+    if (next.isNull()) {
+        setProgressMs(0);
+        setCoverWaits(true);
+        return;
+    }
+    moveTo(next, direction);
+    setTitle(next.title);
+    setArtists(next.artists);
+    setDurationMs(next.durationMs);
+    setProgressMs(0);
+    wantCover(next.cover);
+    if (m_coverUrl != next.cover) {
+        setCoverWaits(true);
+    }
+    emit nextChanged();
+    loadNeighbourCovers();
+}
+
+// The skip is over: shows what the backend has reported by then, which is nothing new
+// when the guess was right, and the item from before the skip when it failed.
+void MediaData::settleSkip() {
+    m_pendingSkip = 0;
+    if (m_lostSkips > 1) {
+        // Items not known were skipped past, so what was known lies next to them, not
+        // to the one this has come to.
+        m_placed = {};
+        m_upcoming.clear();
+        m_played.clear();
+    }
+    m_lostSkips = 0;
+    followReported(true, m_coverDirection);
+    setProgressMs(m_reportedProgressMs);
+    if (!m_coverLoads.contains(m_item.cover)) {
+        setCoverWaits(false);
+    }
+    if (std::exchange(m_asksNextAfterSkip, false) && m_server->connected()) {
+        requestNext();
+    }
+}
+
+// Asks for the state wanted rather than a switch, so that the backend need not agree on
+// the one it is in: Spotify's lags, and a second tap can come before the first has taken.
 void MediaData::pausePlay() {
-    m_server->sendPacket(protocol::frame(protocol::MEDIA_PAUSE_PLAY));
-    logger.info(QStringLiteral("Pause/play command issued"));
+    if (!m_server->connected()) {
+        return;
+    }
+    setIsPlaying(!m_isPlaying);
+    m_pendingPlaying = sendCommand(protocol::MEDIA_PAUSE_PLAY, QByteArray(1, m_isPlaying ? 1 : 0));
+    logger.info(QStringLiteral("%1 command issued | request=%2")
+                    .arg(m_isPlaying ? QStringLiteral("Play") : QStringLiteral("Pause"))
+                    .arg(m_pendingPlaying));
 }
 
 void MediaData::setProgress(int ms) {
@@ -402,24 +684,16 @@ void MediaData::setProgress(int ms) {
     stream << static_cast<quint32>(ms);
     m_server->sendPacket(protocol::frame(protocol::MEDIA_SET_PROGRESS, payload));
     logger.info(QStringLiteral("Seek command issued | position=%1ms").arg(ms));
+    setProgressMs(ms);
 }
 
 void MediaData::requestNext() {
-    m_server->sendPacket(protocol::frame(protocol::MEDIA_GET_NEXT));
-    logger.debug(QStringLiteral("Next track requested"));
-}
-
-void MediaData::setNext(const QString &title, const QString &artists, const QString &imageUrl) {
-    if (m_nextTitle == title && m_nextArtists == artists && m_nextImageUrl == imageUrl) {
+    if (m_pendingSkip != 0) {
+        m_asksNextAfterSkip = true;
         return;
     }
-    m_nextTitle = title;
-    m_nextArtists = artists;
-    m_nextImageUrl = imageUrl;
-    emit nextChanged();
-    if (!imageUrl.isEmpty()) {
-        loadNeighbourCovers();
-    }
+    m_server->sendPacket(protocol::frame(protocol::MEDIA_GET_NEXT));
+    logger.debug(QStringLiteral("Next track requested"));
 }
 
 void MediaData::setDominantColor(const QColor &value) {

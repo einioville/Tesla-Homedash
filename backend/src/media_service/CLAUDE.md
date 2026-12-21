@@ -19,22 +19,37 @@
   the senders every media packet goes through — `_send`, `_send_text`, `_send_cover` — so a new
   field or player frames nothing by hand.
 - **`spotify_player.py`** (`SpotifyPlayer`) polls the Spotify Web API via spotipy on an APScheduler
-  interval (10 s idle / 2 s active). `_update_state` is **serialised by `self._state_lock`**: it
-  runs both on the timer and inline after every control command, and `claim_media_control` re-enters
-  it via `play()`, so the guard (`if self._state_lock.locked(): return`) prevents both a deadlock and
-  double claim/release. On detecting playback on `spotifyDeviceId` it claims control and streams
+  interval (10 s idle / 2 s active). `_update_state` is **serialised by `self._state_lock`**: the
+  timer, a new grant and a new target device all call it, and the guard
+  (`if self._state_lock.locked(): return`) prevents a double claim/release. The claim's own `play()`
+  runs under that lock, so it only starts playback: a user's play goes through `set_playing()`. On detecting playback on `spotifyDeviceId` it claims control and streams
   name/artists/duration/cover URL/progress/play-state; controls call `start/pause/next/previous/seek`.
   **Talks to:** Spotify Web API (run in an executor), `MediaManager`. *(If `spotifyDeviceId` is
   wrong, controls silently no-op — the `_current_device_id` vs `_target_device_id` comparison drives
   claim/release.)*
-- **What plays next** (`MEDIA_GET_NEXT` → `MEDIA_NEXT`, the Media view's *Seuraavaksi* card) is the
-  first item of Spotify's queue (`GET /me/player/queue`, covered by `SPOTIFY_SCOPE`), read by
-  `SpotifyPlayer.stream_next` **only when a display asks** and sent to that display alone. It is
-  not polled: a display asks only while its Media view shows, twice a track — a few seconds in,
-  for the cover its swipe slides to, and a few seconds before its card is due — so the lead time
-  is each display's own (`frontend_v2/core/CLAUDE.md`, *Media*) and a backend with no display on
-  the Media view makes no queue calls. A song queued after the ask
-  is not seen until the next ask. A failed read sends nothing, and an empty queue three empty texts.
+- **A play, pause, skip or seek settles before anything is sent** (`SpotifyPlayer._command`).
+  Spotify accepts the command a second or two before its own state shows it, so the state read right
+  after is the old one. It is read every 0.4 s until it shows the change (playing or paused, another
+  track, the same one started over, or the position asked for), 6 s at most, and the polls stand
+  aside meanwhile: the displays have moved on at the tap, and a report of the old state would pull
+  them back. Commands go to Spotify one at a time, in order. **A burst settles once, 3 s after its
+  last command**: until then the state passes through the tracks between, each of which looks like a
+  skip that took, and shows "playing" for a pause and a play that have yet to show at all. A failed
+  command sends the state as it is.
+- **Every display command is answered** with `MEDIA_COMMAND_DONE` (`MediaManager.__run_command`),
+  also when it failed, so a display holding its own guess always learns when to settle on what it
+  was sent (`frontend_v2/core/CLAUDE.md`, *Media*). The radio's play and pause wait for VLC to take
+  them up first (`RadioPlayer.set_playing`, 8 s at most): its "playing" event comes well after the
+  call returns.
+- **What plays next** (`MEDIA_GET_NEXT` → `MEDIA_NEXT`) is what a display skips along and loads
+  covers from, and the Media view's *Seuraavaksi* card. `SpotifyPlayer` sends the first five items of
+  Spotify's queue (`GET /me/player/queue`, covered by `SPOTIFY_SCOPE`), read **only when a display
+  asks** and sent to that display alone. It is not polled: a display asks once or twice a track while
+  the dashboard or its Media view shows (`frontend_v2/core/CLAUDE.md`, *Media*), and one showing
+  neither makes no queue calls. A song queued after the ask is not seen until the next ask. A failed
+  read sends nothing, and an empty queue no items. `RadioPlayer` sends all its stations as a ring,
+  looking up the covers it lacks first; it keeps each cover URL from then on, so a skip sends the
+  new station's name and cover at once, before its stream loads.
 - **`radio_player.py`** (`RadioPlayer`) plays Nelonen Media HLS streams through libVLC, fetching the
   stream + art URL per station, cycling stations on skip, and restarting on VLC error/end events
   (guarded by `__intentional_stop`). **Talks to:** Nelonen API (aiohttp), libVLC, `MediaManager`.
@@ -54,7 +69,7 @@
   `stop` all hold `__tuning`, and a load records the station it put in VLC (`__loaded`): a burst of
   skips loads only the station each waiting skip finds current, so it ends on the last one without
   a load per skip, and a `stop()` from a Spotify claim waits for a load in flight instead of being
-  undone by its `play()`. A skip sends the station's name before the stream loads.
+  undone by its `play()`.
 - **`setup/spotify_setup.py`**: a one-off helper (run during setup) that completes the OAuth
   handshake and prints the active Connect device id for `config.json`. Not part of the runtime.
 
