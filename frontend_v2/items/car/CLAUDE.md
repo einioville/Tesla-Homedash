@@ -293,6 +293,8 @@ The model is a prototype the maintainer will go on editing in Blender.
   `Car.qml`, `meshes/` and `maps/`. The `CarModel` singleton (`core/carmodel.{hh,cpp}`) looks for
   `Car.qml` once at startup: QML caches a loaded component by its URL and Quick 3D its meshes by
   path, so a new import shows at the next start. Without one the card says where the model goes.
+- **The newest car is the root `tesla.glb`** of the maintainer's model folder
+  (`P:\Tesla Model 3 work pt.2`); each revision's own folder beside it is a versioned copy.
 - **Importing:** `scripts/import-car-model.sh <model> [<textures folder>…]` converts with the Qt
   kit's `balsam` and replaces the folder whole (its header has the options). The display does no
   conversion. The Pi has no Qt SDK and so no `balsam`: convert on the dev box with the **same Qt
@@ -407,11 +409,6 @@ lids move apart. `CarView` sets them to a place (`wheels`) and never plays them.
 - **The front wheels stand straight**: Tesla streams no angle of the wheels or the steering wheel.
   `steeringAngle` is there for one: degrees on the road, left positive, to 20 either way, the
   animation turning the inner wheel farther by itself. Only a review sets it, from its scenario.
-- **The brakes ride the same nodes**: each `BrakeDisc_` inside its `Wheel_Roll_`, the front
-  `BrakeCaliper_`s inside the `Wheel_Steer_`s, so they roll and steer with no code of their own.
-  The rear calipers stand still: the import lifts them out of `Wheel_Controls` with its place folded
-  in, which nothing moves. Their red, `Brake | Performance red`, is a clear-coated metal, so
-  `CarView` draws it as paint in its own colour (*Which format*).
 
 ## The lights
 
@@ -450,19 +447,19 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
 
 ## What it costs the Pi
 
-- **The import merges the car into 34 meshes with a subset per material**, the body and each part
+- **The import merges the car into 26 meshes with a subset per material**, the body and each part
   the model animates (`--optimizeMeshes --optimizeGraph`; an animated node is kept apart by itself):
-  the source's 1 085 parts would be as many draw calls, the merged car is 233 a view (334 k
+  the source's 1 081 parts would be as many draw calls, the merged car is 198 a view (287 k
   triangles), twice that parked, with the reflection. Parts whose vertices carry different
   attributes do not merge even with the same material: the parts made for the doors and lids have no
   UV map, which splits each material they share with the rest. The same car with only its doors takes
-  66, with nothing that opens, in one mesh, 21. The wheels and the brakes add a mesh each, and every
-  lamp a subset. The brakes are 40-odd of the draw calls and 53 k of the triangles, mostly hidden
-  behind the spokes.
+  66, with nothing that opens, in one mesh, 21. The wheels add a mesh each, and every lamp a subset.
+  **The car has no brakes**: a model with discs and calipers took 35 more draw calls a view and 53 k
+  more triangles, for parts mostly hidden behind the spokes.
 - **The import adds levels of detail** (`--generateMeshLevelsOfDetail`), which Qt picks
   by the car's size on screen, each camera with its `levelOfDetailBias`. Counted on the dashboard's
-  card (indices drawn, three to a triangle): the full car 1 003 110; driving 35 496; the reflection
-  90 972 parked. **Parked the main camera takes the full car** (bias 0, rising with `drive`): the
+  card (indices drawn, three to a triangle): the full car 862 110; driving 29 061; the reflection,
+  at half the size, 41 193 parked. **Parked the main camera takes the full car** (bias 0, rising with `drive`): the
   automatic choice there opens holes in the windscreen and dents the bonnet. Driving and in the
   reflection the two look alike (the driving view's car sparkles less, its sub-pixel triangles
   gone). For an edited `Car.qml` whose model changed only in shape, convert into a scratch folder
