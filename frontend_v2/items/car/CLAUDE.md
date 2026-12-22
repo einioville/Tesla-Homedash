@@ -211,7 +211,7 @@ on it never drawing farther back.
   - **The edges are every road's outline taken together**, so a junction is an opening in them,
     and lane lines stop short of a crossing road (`core/map/roadmesh.hh`). Roads at different levels
     cross without opening into each other, but a bridge or a tunnel and the road up to it run on as
-    one. Tunnels show only from inside one.
+    one. Tunnels show only from inside one. Where the width changes the road tapers.
   - **Widths and lanes are guessed from the road's class**: the data carries no lane counts. A
     main road of two lanes each way, drawn one carriageway per direction in OSM, comes out a
     two-lane carriageway with a dashed line; one-way secondary and smaller streets one unmarked

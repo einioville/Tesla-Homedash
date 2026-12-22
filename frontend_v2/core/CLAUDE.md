@@ -405,6 +405,12 @@ the tiles.
   circles — against a brute-force outline of 300 places in three Finnish towns, at 57 of them, this
   at one — and took ten times as long. Lane lines are sampled every 2 m and dropped inside a
   crossing road.
+- **A change of width is tapered, never capped** (`roadmesh.cpp`, `endOf`, `kTaper`): the widths are
+  by class, so one road changes width wherever its class or `oneway` does, and a round end on the
+  wider piece stood out as a knob. A plain join narrows the wider road over its last 10 m. At a fork
+  the narrower branches start at the wider road's width instead — narrowing that road would pinch it
+  just before it parts. Edges, what they hide and lane lines all follow the tapered width; the
+  car's lane (`laneOffset`) keeps the class's.
 - **Which roads open into each other is `Meeting`'s**: those at one level wherever they touch, and two
   at different levels only round where one ends on the other. Outlined level by level instead, a
   bridge and the road up to it each ended in a half circle there: a full circle across the road at
@@ -413,11 +419,12 @@ the tiles.
 - **Every road's corners are rounded first** (`roadmesh.cpp`, `roundedRoads`): a quadratic curve
   at each point, reaching along each side up to half the line and a reach by class (12 m on a
   minor street, 60 m on a motorway), so OSM's few points round a bend draw no angles. Two pieces
-  of one road meeting end to end — an OSM way split, a tile's edge — share one curve, each taking
-  half; at a junction the curve keeps within 30 cm of the shared point, so the roads ending there
-  still meet it. The edges' corners get 3 m kerbs. The mesh also records each road's
-  length along it and where another road meets one of its points (`along`, `links`), the graph
-  `RoadFollower` drives on.
+  of one road meeting end to end — an OSM way split, a tile's edge — have their ends made one
+  point and share one curve, each taking half (the few centimetres between two tiles' own ends
+  made the next curve double back, and both edges were lost for 30 m); at a junction the curve
+  keeps within 30 cm of the shared point, so the roads ending there still meet it. The edges'
+  corners get 3 m kerbs. The mesh also records each road's length along it and where another road
+  meets one of its points (`along`, `links`), the graph `RoadFollower` drives on.
 - **The camera trails the car** (`chase()`): its heading follows the car's on a spring of 3/s with
   nothing fed forward — 2r/3 behind through a bend turning r degrees a second, 30° at most — and
   its place on a spring of 3/s fed 85 % of the car's speed, so the car runs 0.1 s of road ahead
