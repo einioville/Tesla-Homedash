@@ -38,6 +38,12 @@ class ServerClient;
  * Qt runs the application's filters before an object's own, so IdleWatcher has
  * seen the tap — the wake — before it is dropped here.
  *
+ * Waking drops the panel's output and brings it back about a second later, and the
+ * compositor forgets the dropped one after 5 s. A GUI thread held up for longer by
+ * the first frame's shaders then binds an output that is gone, a protocol error that
+ * ends the application. So `settled` holds the views back (Main.qml) from the panel
+ * going dark until its output has held still.
+ *
  * Registered with the QML engine as the singleton `Display` (see main.cpp).
  * Not named `Screen`: QtQuick already attaches a `Screen` type to every Item.
  */
@@ -58,6 +64,9 @@ class ScreenPower : public QObject {
     // protocol::DISPLAY_FAULT_* (0 none, 1 wlopm refused, 2 output lost after a
     // wake). The Options view explains it; OUTPUT_LOST also stops power-offs.
     Q_PROPERTY(int fault READ fault NOTIFY stateChanged)
+    // False from the panel going dark until it is lit and its output has held
+    // still: the time in which nothing heavy may be drawn.
+    Q_PROPERTY(bool settled READ settled NOTIFY settledChanged)
 
 public:
     explicit ScreenPower(QObject *parent = nullptr);
@@ -67,6 +76,7 @@ public:
     bool off() const { return m_off; }
     bool available() const { return m_available; }
     int fault() const { return m_fault; }
+    bool settled() const { return m_settled; }
 
     void setEnabled(bool enabled);
     void setTimeoutMs(int timeoutMs);
@@ -93,6 +103,7 @@ signals:
     void enabledChanged();
     void timeoutMsChanged();
     void stateChanged();
+    void settledChanged();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -110,8 +121,13 @@ private:
     void onTimeout();
     void request(bool off);
     void onPacket(quint8 type, const QByteArray &payload);
+    void onScreensChanged();
+    void setSettled(bool settled);
+    // Unsettled for `ms` more, or for what is left of a longer wait under way.
+    void settleIn(int ms);
 
     QTimer m_timer;
+    QTimer m_settleTimer;
     // When onActivity() last asked for the panel back. Activity arrives per input
     // event (every touch move), so while a wake is failing — wlopm blocked by a
     // VNC server, say — an unthrottled retry would spawn a process per event.
@@ -125,6 +141,7 @@ private:
     bool m_off = false;
     bool m_available = false;
     int m_fault = 0;
+    bool m_settled = true;
 };
 
 #endif  // FRONTEND_V2_SCREENPOWER_HH

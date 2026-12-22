@@ -1,5 +1,6 @@
 #include "screenpower.hh"
 
+#include <QGuiApplication>
 #include <QMouseEvent>
 #include <QWindow>
 
@@ -17,6 +18,11 @@ constexpr int kMinTimeoutMs = 30 * 1000;
 // A wake that works is answered in milliseconds and ends the retries, so this
 // only ever bites while waking keeps failing.
 constexpr int kWakeRetryMs = 2000;
+
+// How long a lit panel is given to drop its output, which the reference Pi's does
+// 1.3 s after every wake, and how long the output must then hold still.
+constexpr int kOutputDropMs = 2000;
+constexpr int kOutputStillMs = 1000;
 
 // Where a pointer event falls in a stroke: the first contact, the last release,
 // or anything else pointed (moves, a wheel, a hover).
@@ -56,6 +62,10 @@ ScreenPower::ScreenPower(QObject *parent) : QObject(parent) {
     m_timer.setSingleShot(true);
     m_timer.setInterval(m_timeoutMs);
     connect(&m_timer, &QTimer::timeout, this, &ScreenPower::onTimeout);
+    m_settleTimer.setSingleShot(true);
+    connect(&m_settleTimer, &QTimer::timeout, this, [this] { setSettled(true); });
+    connect(qGuiApp, &QGuiApplication::screenAdded, this, &ScreenPower::onScreensChanged);
+    connect(qGuiApp, &QGuiApplication::screenRemoved, this, &ScreenPower::onScreensChanged);
 }
 
 void ScreenPower::attachServer(ServerClient *client) {
@@ -134,6 +144,11 @@ void ScreenPower::onActivity() {
         m_lastWake.start();
         request(false);
     }
+    // Dark by the word of a backend that is gone: the panel may be lit, and a touch
+    // has to bring the views back on it.
+    if (!m_settled && !dark() && !m_settleTimer.isActive()) {
+        settleIn(kOutputStillMs);
+    }
     if (m_enabled) {
         m_timer.start(m_timeoutMs);
     }
@@ -204,8 +219,36 @@ void ScreenPower::onPacket(quint8 type, const QByteArray &payload) {
                                     ? QStringLiteral("output lost after wake")
                                     : QStringLiteral("power change refused")));
     }
+    const bool switched = off != m_off;
     m_available = available;
     m_off = off;
     m_fault = fault;
+    if (switched && off) {
+        m_settleTimer.stop();
+        setSettled(false);
+    } else if (switched) {
+        settleIn(kOutputDropMs);
+    }
     emit stateChanged();
+}
+
+void ScreenPower::onScreensChanged() {
+    // Only where the panel is switched at all: a monitor plugged into a desktop
+    // is no reason to blank the views.
+    if (m_available && !dark()) {
+        settleIn(kOutputStillMs);
+    }
+}
+
+void ScreenPower::setSettled(bool settled) {
+    if (settled == m_settled) {
+        return;
+    }
+    m_settled = settled;
+    emit settledChanged();
+}
+
+void ScreenPower::settleIn(int ms) {
+    setSettled(false);
+    m_settleTimer.start(qMax(ms, m_settleTimer.remainingTime()));
 }

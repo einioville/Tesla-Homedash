@@ -191,7 +191,9 @@ Window {
         // GPU on the Pi); the ViewController keeps them resident, so returning is
         // instant. If the map reloads tiles on return, drop this one line — the
         // screensaver works without it.
-        visible: !screenSaver.active
+        // Nor on a dark panel, or before a waking one's output holds still: the
+        // first frame may have shaders to build (ScreenPower).
+        visible: !screenSaver.active && Display.settled
     }
 
     HomeIndicator {

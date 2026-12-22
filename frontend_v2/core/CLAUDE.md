@@ -293,6 +293,16 @@ filter on the window only swallows (below). Its settings are pushed from `Main.q
   lit the panel at its start, and a panel swallowing every touch could not be logged in to again.
   Probed offscreen against a fake backend: touch, mouse, an 800 ms hold through the wake, a cover
   swipe and a tap on the screensaver each reached the backend as the wake alone.
+- **The views are not drawn on a dark panel, nor until a waking one has settled** (`settled`, which
+  `Main.qml` binds the view host's `visible` to). The reference Pi's panel drops its output 1.3 s
+  after every wake and brings it back at once. wlroots destroys the dropped `wl_output` 5 s later,
+  and Qt binds it only when the GUI thread gets to it: a first frame that built 91 shaders for 18 s
+  bound one that was gone (`invalid global wl_output`), a protocol error, which ends the process.
+  So `settled` goes false with the panel and true again 2 s after it lights, or 1 s after the last
+  screen change if that is later; a screen change on a lit panel starts the 1 s too. Shaders can
+  still hold up the first frame, but with no output change waiting behind it. Across a lost
+  connection a touch brings the views back, as `off` may be stale (above). A host whose panel is
+  not switched (`available` false) never unsettles.
 - **Disarming (`enabled` false) wakes only a dark panel**: the Media view's hold (`Main.qml`,
   `../items/util/CLAUDE.md`) disarms and re-arms it at every pause and play.
 
