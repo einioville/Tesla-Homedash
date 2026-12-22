@@ -396,18 +396,26 @@ the tiles.
   first drive. Only the roads go on disk (`<GenericCacheLocation>/Tesla-Homedash/roads`, ~15 KB a
   tile against the 270 KB fetched), refreshed after half a year; a daily route costs no request.
 - **The mesh is never built per frame**: the roads within 300 m, on a `QtConcurrent` worker, again
-  every 120 m or once a burst of tiles has settled (2 s). Edges are the outline of every road at a
-  level stroked to its width (mitred: the line is rounded already) and merged
-  (`QPainterPath::simplified`), so junctions open; lane lines are sampled every 2 m and dropped
-  inside a crossing road. The vertices are metres west and north of the build's origin, and
-  `maproad.vert` turns them about the car by its heading: between builds only `carAt` and
-  `heading` change.
+  every 120 m or once a burst of tiles has settled (2 s). The vertices are metres west and north of
+  the build's origin, and `maproad.vert` turns them into the camera's frame: between builds only
+  `viewAt` and `viewHeading` change.
+- **The edges are cut line by line, never merged as shapes** (`roadmesh.cpp`, `EdgeLines`): each
+  road's two sides, less what runs inside a road it opens into, joined up again at the corners.
+  `QPainterPath::simplified` over the stroked roads lost whole sides of roads and left stray half
+  circles — against a brute-force outline of 300 places in three Finnish towns, at 57 of them, this
+  at one — and took ten times as long. Lane lines are sampled every 2 m and dropped inside a
+  crossing road.
+- **Which roads open into each other is `Meeting`'s**: those at one level wherever they touch, and two
+  at different levels only round where one ends on the other. Outlined level by level instead, a
+  bridge and the road up to it each ended in a half circle there: a full circle across the road at
+  either end of every bridge, culvert and underpass. By the same rule a bridge's point over a point
+  of the road below is no link (`links`), so the car does not turn off a bridge onto it.
 - **Every road's corners are rounded first** (`roadmesh.cpp`, `roundedRoads`): a quadratic curve
   at each point, reaching along each side up to half the line and a reach by class (12 m on a
   minor street, 60 m on a motorway), so OSM's few points round a bend draw no angles. Two pieces
   of one road meeting end to end — an OSM way split, a tile's edge — share one curve, each taking
   half; at a junction the curve keeps within 30 cm of the shared point, so the roads ending there
-  still meet it. The merged outline's corners get 3 m kerbs. The mesh also records each road's
+  still meet it. The edges' corners get 3 m kerbs. The mesh also records each road's
   length along it and where another road meets one of its points (`along`, `links`), the graph
   `RoadFollower` drives on.
 - **The camera trails the car** (`chase()`): its heading follows the car's on a spring of 3/s with

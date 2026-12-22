@@ -52,8 +52,8 @@ struct Profile {
 };
 Profile profile(const Road &road);
 
-// The mesh: road edges — the outline of every road at one level taken together, so a junction
-// is an opening in the edge lines, as in Tesla's view — and dashed lane lines, as ribbons of
+// The mesh: road edges — the outline of the roads that open into each other taken together, so a
+// junction is an opening in the edge lines, as in Tesla's view — and dashed lane lines, as ribbons of
 // triangles. The roads' corners are rounded first (build()), so a bend is a curve, not the angles
 // of OSM's points. A vertex is 7 floats: the position (x, 0, z), UV0 (metres across the line from its
 // middle, metres along it) and UV1 (the line's half-width, flags: 1 dashed, 2 in a tunnel).

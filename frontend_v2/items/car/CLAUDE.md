@@ -202,8 +202,9 @@ out to the road.
   `CarMotion` is live while the drive view shows; off the roads (a yard, a car park) and
   reversing, the car is where the map's car is.
   - **The edges are every road's outline taken together**, so a junction is an opening in them,
-    and lane lines stop short of a crossing road (`core/map/roadmesh.hh`). Bridges, the ground and
-    tunnels are outlined apart, and tunnels show only from inside one.
+    and lane lines stop short of a crossing road (`core/map/roadmesh.hh`). Roads at different levels
+    cross without opening into each other, but a bridge or a tunnel and the road up to it run on as
+    one. Tunnels show only from inside one.
   - **Widths and lanes are guessed from the road's class**: the data carries no lane counts. A
     main road of two lanes each way, drawn one carriageway per direction in OSM, comes out a
     two-lane carriageway with a dashed line; one-way secondary and smaller streets one unmarked
@@ -214,9 +215,8 @@ out to the road.
   past at the car's speed (`roadSpeed`, from `VehicleSpeed`, backwards in R) on a
   `FrameAnimation`, eased toward each report over about a second, and to a stop once the car's
   telemetry stops coming (`CarMotion.fresh`). The two cross over in 600 ms.
-- **Cost**: a mesh of the roads within 300 m, built on a worker every 120 m of driving — along two
-  logged drives 1–7 ms on the dev box, 100 ms at the densest, 2 000–10 000 vertices; the rounded
-  corners made it about five times slower, since merging the edges grows with their points —
+- **Cost**: a mesh of the roads within 300 m, built on a worker every 120 m of driving — in three
+  Finnish towns 8 ms at the median and 31 ms at the densest on a cloud machine, some 20 000 vertices —
   and between builds only two of the material's uniforms change. Nothing is built or placed
   while the card is not live (`RoadGeometry.active`); back on the dashboard mid-drive, the plain
   road stands in for the one build. A car standing at a light renders nothing, as parked —
