@@ -385,6 +385,13 @@ masked, 20 a second in a visible item.
   binding is compiled if `build/.rcc/qmlcache/*_<File>_qml.cpp` has `// expression for <name> at
   line N`.
 - `QT_QML_GENERATE_QMLLS_INI` is **deprecated since Qt 6.10** ("no replacement needed") — don't add
+- **Starting a `Timer` ticks every running animation there and then**, `restart()` included, once a
+  millisecond has passed since the last tick (`QUnifiedTimer::updateAnimationTimers`): QML timers run on
+  the animation clock. In a handler that runs within an animation's step that is a step inside a step.
+  Restarted at each move of a map following the car, `MapCameraWatch`'s timers moved the car again in
+  the middle of moving it: *Binding loop detected for property "latitude"* in the log up to once a
+  frame, and the frame's work repeated, on a slow machine and hardly ever on a fast one. From such a
+  handler, note the time and start the timer from `Qt.callLater`, if it is not running.
   it to `CMakeLists.txt`.
 
 ## Notifications

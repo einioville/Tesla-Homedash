@@ -15,10 +15,25 @@ Item {
 
     signal changed()
 
+    // When the camera last moved, ms since the epoch.
+    property double movedMs: 0
+
+    // Called every frame of a map that follows the car, so it touches no running timer, and starts
+    // one only once the frame's work is over: starting a Timer ticks every animation there and then
+    // if a millisecond has passed since the last tick, as on a slow machine it has. From in here
+    // that moved the car, and the map with it, a second time within the same step of the car.
     function moved() {
         if (!active)
             return
-        rest.restart()
+        movedMs = Date.now()
+        if (!rest.running || !pace.running)
+            Qt.callLater(root.arm)
+    }
+    function arm() {
+        if (!rest.running) {
+            rest.interval = restMs
+            rest.start()
+        }
         if (!pace.running)
             pace.start()
     }
@@ -33,10 +48,18 @@ Item {
         function onMapReadyChanged() { root.changed() }
     }
 
+    // Runs its time out, then on for what is left since the last move, if it moved meanwhile.
     Timer {
         id: rest
-        interval: root.restMs
-        onTriggered: root.changed()
+        onTriggered: {
+            const left = root.movedMs + root.restMs - Date.now()
+            if (left > 0 && left <= root.restMs) {
+                interval = left
+                start()
+            } else {
+                root.changed()
+            }
+        }
     }
 
     Timer {

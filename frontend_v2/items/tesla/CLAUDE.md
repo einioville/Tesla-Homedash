@@ -339,7 +339,8 @@ radar's minimap is no child of the `Map`: it lies over all of it, under the card
 
 **`MapCameraWatch.qml` is the one cue to redo work that depends on the view**: it fires once the
 map has rested and every so often while it keeps moving (RadarLayer 0.4 s / 1.5 s, PlaceLabels and
-RoadCameras 0.5 s / 2 s), so a map that follows the car does not refetch or re-choose every frame. Plain items declared inside a `Map` are its children and draw over the tiles,
+RoadCameras 0.5 s / 2 s), so a map that follows the car does not refetch or re-choose every frame. It
+touches no timer per frame either (`frontend_v2/CLAUDE.md`, *QML ↔ C++ traps*). Plain items declared inside a `Map` are its children and draw over the tiles,
 but `PlaceLabels` (a `MapItemView`) adds its items after everything declared, so declaration order
 alone would put the names over the car.
 
