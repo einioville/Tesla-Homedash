@@ -17,6 +17,7 @@ from .media_service.media_manager import MediaManager
 from .media_service.spotify_auth_service import SpotifyAuthService
 from .media_service.spotify_device_service import SpotifyDeviceService
 from .myenergi_service.myenergi_service import MyEnergiService
+from .range_service.range_service import RangeService
 from .server.server import Server
 from .system_service.log_level import LogLevel
 from .system_service.log_files import LogFiles
@@ -764,6 +765,11 @@ async def main():
     trip_loader = TripLoader(influx_handler, config)
     logger.debug("Trip loader initialized")
 
+    # The predicted range, a field of the vehicle: added before the server starts, so
+    # that every client's first snapshot has it.
+    range_service = RangeService(vehicle, influx_handler)
+    logger.debug("Range service initialized")
+
     # Spot pricing (issue #12). Constructed whether or not there is a charger: the live
     # price tile and the on-demand cost path both use it, and when it is disabled every
     # method no-ops and cost falls back to the flat tariff.
@@ -931,6 +937,8 @@ async def main():
         ]}
 
     system_status.register_probe("trips", "Matkat", _trips_health, loggers=("trip_service",))
+    system_status.register_probe("range", "Toimintamatka", range_service.health,
+                                 loggers=("range_service",))
     system_status.register_probe("auth", "Kirjautuminen", auth.health, loggers=("auth_service",))
     system_status.register_probe("audio", "Ääni", audio.health, loggers=("audio_service",))
     system_status.register_probe("display", "Näyttö", display.health, loggers=("display_service",))
@@ -1061,7 +1069,7 @@ async def main():
     # state; the runs themselves are started by a client and own their own task.
     # The system history samples forever and swallows its own failures.
     tasks = [t1, t2, t3, t4, t5, t6, audio.get_run_task(), display.get_run_task(),
-             updater.get_run_task(), system_history.get_run_task()]
+             updater.get_run_task(), system_history.get_run_task(), range_service.get_run_task()]
     if myenergi is not None:
         tasks.append(myenergi.get_run_task())
 

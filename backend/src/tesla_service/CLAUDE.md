@@ -40,6 +40,8 @@
   boundary-fill) — all served by request/response handlers that reply to the requesting client only.
   **Talks to:** `InfluxDBHandler` (write/read), `Server` (broadcast/send_to), Teslemetry REST
   (aiohttp).
+  **A field the backend works out itself** is added with `add_property` and set with `publish`, which
+  logs and broadcasts it like telemetry; the predicted range is one (`../range_service/CLAUDE.md`).
   **The doors come as one field**, `DoorState` (`{"DriverFront": true, …}`, true while open), which
   `_with_doors` splits into a bool field per door before the config lookup: `DoorDriverFront`,
   `DoorPassengerFront`, `DoorDriverRear`, `DoorPassengerRear`, and the frunk and the trunk as

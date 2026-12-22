@@ -237,7 +237,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 18
 
-            Stat { value: Format.num(Tesla.ratedRange, "", 0); unit: "km"; valueSize: 20 }
+            Stat { value: Format.num(Tesla.predictedRange, "", 0); unit: "km"; valueSize: 20 }
             Stat { value: Format.num(Tesla.batteryLevel, "", 0); unit: "%"; valueSize: 20 }
         }
     }

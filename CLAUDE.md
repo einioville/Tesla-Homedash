@@ -42,8 +42,8 @@ backend/                 # ★ uv project — uv.lock is authoritative, requirem
   src/start_services.py  # composition root — builds EVERY service (not just Tesla's), registers handlers
   src/server/            # ★ the TLS server on :6969 — login gate, fan-out, handler routing
   src/*_service/         # one directory per service, each ★ except trip_service/: auth, tesla, media,
-                         #   weather, trip, charging, myenergi, audio, display, system, config, update,
-                         #   usb_import, influxdb
+                         #   weather, trip, range, charging, myenergi, audio, display, system, config,
+                         #   update, usb_import, influxdb
   src/utils/             # ★ protocol.py (wire constants + frame()), process, atomic_write, timeline, config
 frontend_v2/             # ★ the Qt Quick/QML frontend (Main.qml, main.cpp)
   app/                   # Theme.qml (design tokens + settings façade), ViewController, Navigation, Format.js

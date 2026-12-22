@@ -68,6 +68,7 @@ int TeslaDataGen::valueTypeForStream(quint16 streamId) {
         case 61: return 1;
         case 62: return 1;
         case 63: return 1;
+        case 64: return 0;
         default: return -1;
     }
 }
@@ -136,6 +137,7 @@ bool TeslaDataGen::applyValue(quint16 streamId, const QVariant &value) {
         case 61: m_fpWindow = value.toString(); emit fpWindowChanged(); return true;
         case 62: m_rdWindow = value.toString(); emit rdWindowChanged(); return true;
         case 63: m_rpWindow = value.toString(); emit rpWindowChanged(); return true;
+        case 64: m_predictedRange = value.toDouble(); emit predictedRangeChanged(); return true;
         default: return false;
     }
 }

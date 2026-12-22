@@ -76,6 +76,7 @@ class TeslaDataGen : public QObject {
     Q_PROPERTY(QString fpWindow READ fpWindow NOTIFY fpWindowChanged)
     Q_PROPERTY(QString rdWindow READ rdWindow NOTIFY rdWindowChanged)
     Q_PROPERTY(QString rpWindow READ rpWindow NOTIFY rpWindowChanged)
+    Q_PROPERTY(double predictedRange READ predictedRange NOTIFY predictedRangeChanged)
 
 public:
     explicit TeslaDataGen(QObject *parent = nullptr) : QObject(parent) {}
@@ -142,6 +143,7 @@ public:
     QString fpWindow() const { return m_fpWindow; }
     QString rdWindow() const { return m_rdWindow; }
     QString rpWindow() const { return m_rpWindow; }
+    double predictedRange() const { return m_predictedRange; }
 
     // Expected protocol value_type (0=double,1=string,2=bool,3=location)
     // for a stream id, or -1 if the id is not in the registry.
@@ -210,6 +212,7 @@ signals:
     void fpWindowChanged();
     void rdWindowChanged();
     void rpWindowChanged();
+    void predictedRangeChanged();
 
 protected:
     // Sets the field bound to streamId from value (interpreted per the
@@ -279,6 +282,7 @@ private:
     QString m_fpWindow;
     QString m_rdWindow;
     QString m_rpWindow;
+    double m_predictedRange = 0.0;
 };
 
 #endif  // FRONTEND_V2_TESLADATA_GEN_HH

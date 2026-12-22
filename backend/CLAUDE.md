@@ -10,7 +10,8 @@ The backend is entirely asyncio. `start_services.main()` constructs every servic
 calls `_register_handlers` and `register_service` on the `Server`, runs
 `vehicle.init_async_dependent()`, then **`asyncio.gather`s the run tasks**: telemetry, the TCP
 server, `MediaManager.get_run_task()`, `WeatherService.get_run_task()`,
-`ConfigService.get_run_task()` (the restart watch), and — when charger credentials are set —
+`ConfigService.get_run_task()` (the restart watch), `RangeService.get_run_task()` (learns the
+consumption, then returns), and — when charger credentials are set —
 `MyEnergiService.get_run_task()`. (`trip_service` / `charging_service` are stateless
 request/response and have no run task.)
 

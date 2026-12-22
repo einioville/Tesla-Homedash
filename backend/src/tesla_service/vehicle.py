@@ -283,6 +283,34 @@ class Vehicle:
             if framed:
                 await self.__server.broadcast(framed)
 
+    def add_property(self, data_property_id: str, data_property: VehicleDataProperty) -> None:
+        '''
+        Adds a field the backend works out itself (the predicted range) beside the
+        car's own: a new client gets it, and it is logged and graphed as they are.
+        Arguments:
+            data_property_id (str): Its id, not one of config.json's.
+            data_property (VehicleDataProperty): The field, set with publish().
+        '''
+        self.__data[data_property_id] = data_property
+
+    async def publish(self, data_property_id: str, value, timestamp: int) -> None:
+        '''
+        Sets a field added with add_property, logs it when it is a logged one and
+        sends it to every client.
+        Arguments:
+            data_property_id (str): The field.
+            value: Its new value.
+            timestamp (int): When the value held, epoch-ms UTC.
+        '''
+        data_property = await self.get_data_property(data_property_id)
+        await data_property.update(value=value, timestamp=timestamp)
+        if await data_property.get_logging():
+            try:
+                await self.__influx_handler.write_tesla_data([await data_property.get_influxdb_point()])
+            except Exception as e:
+                logger.error("Failed to write %s to InfluxDB: %s", data_property_id, e)
+        await self.stream_data_property(data_property)
+
     async def stream_data_property(self, data_property: VehicleDataProperty) -> None:
         stream_data = await data_property.get_stream_data()
         if stream_data is not None:
