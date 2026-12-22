@@ -623,13 +623,15 @@ reachable underneath it.
 > activate `graphical-session.target` for the systemd user instance, so the frontend
 > service never triggers. In that case, skip the frontend service and use a plain XDG
 > autostart entry instead — a `.desktop` file the desktop session runs automatically when
-> the graphical session loads. Create `~/.config/autostart/tesla-homedash.desktop`:
+> the graphical session loads. Autostart does not restart anything, so have it run
+> `scripts/run-dashboard.sh`, which brings the dashboard back after a crash and makes the
+> Options view's restart button work. Create `~/.config/autostart/tesla-homedash.desktop`:
 >
 > ```ini
 > [Desktop Entry]
 > Type=Application
 > Name=Tesla-Homedash
-> Exec=env TESLA_HOMEDASH_FULLSCREEN=1 /home/youruser/Tesla-Homedash/frontend_v2/build/appfrontend_v2
+> Exec=/home/youruser/Tesla-Homedash/scripts/run-dashboard.sh
 > ```
 >
 > (Replace `youruser` with your username.) The desktop session runs it on login, which

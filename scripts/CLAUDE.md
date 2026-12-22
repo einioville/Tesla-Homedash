@@ -22,6 +22,10 @@
   configure (`CMAKE_GENERATOR`, `Qt6_DIR` in the cache): CMake refuses a new generator outright, and
   a new kit would otherwise go on building against the cached old one. A box that installs a newer
   Qt — picked by the glob — rebuilds from scratch once, the in-app updater included.
+- `run-dashboard.sh` starts the dashboard from XDG autostart and restarts it after a crash or the
+  Options view's restart (exit 42), where the systemd unit cannot be used (README, *Frontend*). It
+  ends with a clean exit, a SIGTERM (`pkill`), or the compositor it was started under
+  (`LABWC_PID`), whose next session starts its own.
 - `import-car-model.sh` converts the dashboard's car model with Qt's `balsam` into
   `~/.config/Tesla-Homedash/car`, the folder the frontend loads it from; its header has the usage.
   The model is bought and never enters git (`frontend_v2/items/car/CLAUDE.md`). No PowerShell twin:
