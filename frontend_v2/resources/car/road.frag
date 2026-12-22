@@ -4,8 +4,8 @@
 // `travelled` metres run the markings back past the car, and the road fades in with `fade`. It
 // fades out 8–21 m ahead, before the battery bar along the card's top, and 2.5–7 m behind the
 // car, before the stats in its bottom corners: distances fitted to CarView's driving camera at
-// its `fadeZoom`, times `reachScale` for the zoom it has. With the car turned by hand, its sides
-// face the camera: there it fades out 20–30 m away, likewise scaled.
+// its `fadeZoom`, times `reachScale` for the zoom it has. While the camera swings in behind the
+// car, its sides face the camera: there it fades out 20–30 m away, likewise scaled.
 // Unshaded output is not tonemapped, so the colours are the ones shown. Premultiplied: the
 // view's texture is.
 VARYING vec2 ground;

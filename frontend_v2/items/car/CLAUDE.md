@@ -141,15 +141,13 @@ model's, so moving the charger takes a new export, not a change here.
 
 ## The zoom
 
-**Two fingers, or the mouse wheel, bring the camera nearer or farther** (`CarView.zoom`, how many
-times nearer than the rest distance): parked 1–2.5, never farther than the rest view, which
-already holds the whole car; driving 0.6–2.5, out to see more road. The way home and the idle
-return take it back to 1 with the pose. It moves the camera *and* its pivot (`pivotZ`,
-`distanceScale`), so the picture grows about the car, not about the point the camera looks at:
-driving, the car keeps its place on the card. The roads' `reachScale` and the weather's `reach`
-divide by it too, which keeps their fades and box where they are on screen; zoomed out, more road
-comes into the same window. The weather's box never shrinks below the parked one, which must
-hold the car. At 2.5 the camera stays outside the car at every turn and tilt, checked on the
+**Two fingers, or the mouse wheel, bring the camera nearer** to the parked car (`CarView.zoom`, how
+many times nearer than the rest distance): 1–2.5, never farther than the rest view, which already
+holds the whole car. The way home and the idle return take it back to 1 with the pose, as does
+setting off. It moves the camera *and* its pivot (`pivotZ`, `distanceScale`), so the picture grows
+about the car, not about the point the camera looks at. The roads' `reachScale` and the weather's
+`reach` divide by it too, which keeps their fades and box where they are on screen while it eases
+back. The weather's box never shrinks below the parked one, which must hold the car. At 2.5 the camera stays outside the car at every turn and tilt, checked on the
 dashboard's card; a card of another shape needs checking again.
 
 ## Driving: the road under the car
@@ -158,12 +156,14 @@ dashboard's card; a card of another shape needs checking again.
 (`ShiftStateD`, `ShiftStateR`; P, N and a sleeping car's empty gear are parked). On the change
 `settle()` swings the car over `Theme.carDriveDuration` to `CarView.driveYaw` (straight from
 behind), `drivePitch` and `drive` 1, and back to the front three-quarter view when it ends — the
-yaw the short way round, and a jump when the dashboard is not current. Driving, the car turns
-under the finger as when parked, the roads with it, and a double tap or `carDriveIdleReturnMs`
-(10 s, a third of the parked wait: driving, the card is for the road) untouched brings it back to
-behind (`restYaw()`, `restPitch()` — functions, not bindings: why is beside them). `drive` has an animation of its own
-(`driveSwing`), so a finger that takes the car mid-swing stops the turn but not the camera's way
-out to the road.
+yaw the short way round, and a jump when the dashboard is not current (`restYaw()`, `restPitch()` —
+functions, not bindings: why is beside them). `drive` has an animation of its own (`driveSwing`), so
+a finger that takes the car on the way back stops the turn but not the camera's way in from the road.
+
+**Driving, no hand turns or zooms the car** (`CarCard.handled`), by the user's choice: on the Pi it
+lagged and at times froze the whole dashboard. A drag cut short by the car setting off leaves nothing
+behind. The wheels lean on the camera staying behind the car (*The wheels*), and the plain road's quad
+on it never drawing farther back.
 
 - **The camera looks down from above and behind, pulled well back** (`driveZoom`, 3.4 times the
   turntable's distance, about ±13 m either side of the car in view) and aimed `driveAhead` in
@@ -176,17 +176,24 @@ out to the road.
   frame; the car and its shadow sit in a node of their own at `carOffset`, turned by
   `carTurn`. On the plain road, and parked, there is no trailing: both are scaled by `drive` and
   `mapRoad.shown`.
+- **The road is in a view of its own under the car's**, so a step of it draws one flat model and not
+  the car: every view draws its whole scene again when anything in it changes, and the car is some
+  two hundred draw calls with MSAA. **The car's view draws only as the car moves in the picture**,
+  which `RoadGeometry` lets it do in steps of a quarter of a pixel (`kCarStepM`, `kCarStepDeg`):
+  replayed over 15 s of town driving, in 97 of 865 frames. So nothing else in the car's scene (`stage`)
+  may change per frame while driving, the wheels (*The wheels*) and the controls' points (*The points*)
+  among it. The road's view has no MSAA: its shaders smooth their own lines.
 - **The roads are lines only, as Tesla draws them**, white at 60 %: edges and dashed lane lines,
   3 m of line to 9 m of gap as Finnish roads are marked, in unshaded `CustomMaterial`s — the map's
   as ribbons whose middles `resources/car/maproad.frag` draws, the plain road as one flat quad
   whose lines `road.frag` works out per pixel, the quad only as wide and as long as its lines can
-  show (an eighth of the 40 × 160 m it would take to fill the view), since every pixel it covers
+  show (a fourteenth of the 40 × 160 m it would take to fill the view), since every pixel it covers
   runs the shader. Both fade out before the battery bar ahead and the
   bottom stats behind, at distances fitted to this camera at `fadeZoom` (2.1) and scaled by the
   zoom (`reachScale`): from farther away, looking farther ahead in step, the picture is the same
   one larger. A change to `drivePitch`, or to `driveAhead` out of step with the zoom, needs them
-  fitted again in both. With the car turned by hand its sides face the camera, and the roads
-  there fade out rather than running to the horizon.
+  fitted again in both. They fade out to the sides too, for the swing, in which the car's sides face
+  the camera.
 - **The roads are the map's**: OpenStreetMap's, round where the car is, its own and every other
   in sight, with junctions, bends and side roads — `RoadGeometry` over the `Roads` singleton
   (`core/CLAUDE.md`). Their corners are rounded into curves and a junction's kerbs into arcs:
@@ -221,16 +228,14 @@ out to the road.
   while the card is not live (`RoadGeometry.active`); back on the dashboard mid-drive, the plain
   road stands in for the one build. A car standing at a light renders nothing, as parked —
   the car shown stops with the speed reported, and with a feed that stops coming
-  (`core/CLAUDE.md`, `reportedSpeed`). Moving, the 3D
-  view draws every frame: under 1 ms a whole frame on the dev box; the Pi is not measured. On a
+  (`core/CLAUDE.md`, `reportedSpeed`). Moving, the road's
+  view draws every frame; the Pi is not measured. On a
   real drive the dashboard's map car keeps the window redrawing every frame anyway
   (`frontend_v2/CLAUDE.md`, *Motion that keeps running*), so the cost is the 3D view's own draw.
 - **The floor's pool and reflection fade out as the road fades in**, and at `drive` 1 the mirror
   is hidden, so it costs nothing while driving.
 - **Unshaded output is not tonemapped** and the view's texture is premultiplied: the road shaders
-  write premultiplied colour, blended One / OneMinusSrcAlpha. The map's mesh lies in metres round
-  where it was built, nowhere near the car, so its Model's bounds would sort it anywhere among the
-  floor's see-through quads: a `depthBias` sorts it farthest, drawn first, under the shadow.
+  write premultiplied colour, blended One / OneMinusSrcAlpha.
 
 ## The weather round the car
 
@@ -422,6 +427,10 @@ lids move apart. `CarView` sets them to a place (`wheels`) and never plays them.
   `RoadGeometry.travelled` says (`core/CLAUDE.md`), so they never slip on the road drawn under them
   (a logged 460 m drive replayed, stop included, to the centimetre), elsewhere the plain road's eased
   speed, backwards in R. A car rolling in N turns them on the turntable. The last place stays.
+- **Behind the driving car they turn only when the car is drawn again anyway** (`rollWheels()` on
+  `carPoseChanged`): in a bend, where a side of it shows, and as it changes speed. Along a straight it
+  is seen from straight behind, where they do not show turning, and a turn of them each frame would
+  draw the whole car each frame. On the plain road they stand.
 - **The plain road's speed follows the one reported while it does not run** (`onRoadSpeedChanged`): on
   the map's roads or off screen. Left at its last, it spun a parked car's wheels on for five seconds.
 - **The front wheels stand straight**: Tesla streams no angle of the wheels or the steering wheel.
@@ -460,6 +469,8 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
   stay as the lid swings away. The node of the same name without `POI_` takes it.
 - **`View3D.mapFrom3DScene` registers no dependency**, so `toView()` is handed what moves its answer,
   the camera's transform and the view's size, for the calling binding to read.
+- **Driving, they are followed no more** (`CarPoint.node` is null at `drive` 1): no control shows then,
+  and projecting them at each step of the car took two fifths of the GUI thread's time in a drive.
 - **`outline()` is about the car's upper edge**, for the labels to keep off: ten corners from the
   points' heights and the car's box.
 
@@ -487,7 +498,7 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
   whole window 30 times a second (measured), and the charging chevrons would step all night.
 - **A still car renders nothing.** The `View3D`s draw into their textures only when the scene changes,
   so frames come while a finger turns the car, through a flick's spin and the turn back to the
-  front, and while the road runs past it (*Driving*), and stop with them (`frontend_v2/CLAUDE.md`, *Motion that keeps running*). Leaving the
+  front, and while the road runs past it (*Driving*, the car itself in few of them), and stop with them (`frontend_v2/CLAUDE.md`, *Motion that keeps running*). Leaving the
   view mid-spin jumps it home instead of animating off screen.
 - **Lit only by a studio it also mirrors: a light probe from an HDR file**, after Tesla's own car
   view (rendered in Unreal Engine): a dark studio with a broad light overhead along the

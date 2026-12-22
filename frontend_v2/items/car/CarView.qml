@@ -23,9 +23,8 @@ Item {
     readonly property real maxPitch: 40
     property real pitch: homePitch
     // How many times nearer than its rest distance the camera stands: above 1 zoomed in, below
-    // it out. Camera and pivot come in together, so the picture grows about the car — driving,
-    // the car keeps its place on the card — and the roads' fades and the weather's box keep
-    // theirs on screen.
+    // it out. Camera and pivot come in together, so the picture grows about the car, and the
+    // roads' fades and the weather's box keep their place on screen.
     property real zoom: 1
 
     // 0 parked, 1 driving: the camera pulled back and aimed down the road ahead, the floor's
@@ -147,16 +146,17 @@ Item {
     }
 
     // One of the model's named points, followed as the car and the camera move. Nothing is
-    // worked out while both stand still.
+    // worked out while both stand still, nor once driving, when no control shows: following the
+    // car then would take some twenty projections at each of its steps.
     component CarPoint: QtObject {
         // As in the model, without its POI_.
         required property string name
-        readonly property Node node: framing.points[name]?.node ?? null
+        readonly property Node node: root.drive < 1 ? framing.points[name]?.node ?? null : null
         // In this view's pixels, z its distance past the camera's near plane, negative behind it:
         // where it is, and where it stands with its lid shut and open.
         readonly property vector3d at: project(node?.scenePosition)
-        readonly property vector3d shutAt: project(framing.points[name]?.shut, loader.sceneTransform)
-        readonly property vector3d openAt: project(framing.points[name]?.open, loader.sceneTransform)
+        readonly property vector3d shutAt: node ? project(framing.points[name].shut, loader.sceneTransform) : project()
+        readonly property vector3d openAt: node ? project(framing.points[name].open, loader.sceneTransform) : project()
         function project(place, carTransform) {
             return place ? root.toView(place, carTransform, camera.sceneTransform, view.width, view.height)
                          : Qt.vector3d(0, 0, -1)
@@ -741,6 +741,8 @@ Item {
     onRoadSpeedChanged: if (onMap || !live) road.speed = roadSpeed
 
     // The plain road and the wheels on it, and off any road the wheels alone: a car rolling in N.
+    // Driving, the car on the plain road is seen from straight behind, where its wheels do not
+    // show turning: they stand, as each turn would draw the car again.
     FrameAnimation {
         running: root.live && root.ready && (root.drive === 0 || mapRoad.shown < 1)
                  && (root.roadSpeed !== 0 || road.speed !== 0)
@@ -750,7 +752,7 @@ Item {
                 road.speed = root.roadSpeed
             // Whole dash periods (12 m, road.frag), so the wrap does not move them.
             road.travelled = (road.travelled + road.speed * frameTime) % 1200
-            if (!root.onMap)
+            if (!root.onMap && root.drive < 1)
                 wheels.roll(road.speed * frameTime)
         }
     }
@@ -931,87 +933,6 @@ Item {
                     }
                 }
             }
-
-            // The plain road, in the car's frame, while the map has no roads where the car is:
-            // in metres, since the car is 4.7 units long. Only where its lines can show, so
-            // the shader runs on few pixels that draw nothing: across them with a metre to
-            // spare, and from 20 m behind to 60 m ahead, past road.frag's fades at the
-            // farthest zoom. A hair below the shadow, so it is drawn under it; facing up, it
-            // stays out of the reflection, which is gone by then anyway.
-            Model {
-                visible: framing.measured && root.drive > 0 && mapRoad.shown < 1
-                source: "#Rectangle"
-                x: roadMaterial.planeAcross
-                y: root.floorY + 0.002
-                z: roadMaterial.planeAhead
-                eulerRotation.x: -90
-                scale: Qt.vector3d(roadMaterial.planeSize.x / 100, roadMaterial.planeSize.y / 100, 1)
-                materials: CustomMaterial {
-                    id: roadMaterial
-
-                    property real travelled: road.travelled
-                    property real fade: root.drive * (1 - mapRoad.shown)
-                    property real reachScale: root.driveZoom / root.zoom / root.fadeZoom
-                    property vector2d planeSize: Qt.vector2d(9.5, 80)
-                    property real planeAcross: 1.75
-                    property real planeAhead: 20
-
-                    shadingMode: CustomMaterial.Unshaded
-                    sourceBlend: CustomMaterial.One
-                    destinationBlend: CustomMaterial.OneMinusSrcAlpha
-                    vertexShader: "qrc:/resources/car/road.vert"
-                    fragmentShader: "qrc:/resources/car/road.frag"
-                }
-            }
-
-            // The map's roads round the car, the car put on its own and the rest turned and
-            // moved under it (core/map/roadgeometry.hh). Their bounds are the mesh's, nowhere
-            // near the car, so the sort is told they are the farthest of the floor's see-through
-            // quads: drawn first, under the shadow.
-            Model {
-                id: mapRoad
-
-                // 0–1, crossing over from the plain road once the map has the car's roads.
-                property real shown: mapRoads.mapped ? 1 : 0
-                Behavior on shown {
-                    enabled: root.live
-                    NumberAnimation { duration: 600 }
-                }
-
-                visible: framing.measured && root.drive > 0 && shown > 0
-                y: root.floorY + 0.002
-                depthBias: 10000
-                geometry: RoadGeometry {
-                    id: mapRoads
-                    network: Roads
-                    motion: root.motion
-                    // Not while the card is not live: the mesh would be built and placed for
-                    // no one, on a worker every 120 m of the drive.
-                    active: root.live && root.ready && root.drive > 0
-                    reversing: root.reversing
-
-                    property real rolled: 0
-                    onPoseChanged: {
-                        if (root.onMap)
-                            wheels.roll(travelled - rolled)
-                        rolled = travelled
-                    }
-                }
-                materials: CustomMaterial {
-                    property vector2d viewAt: mapRoads.viewAt
-                    property real viewHeading: mapRoads.viewHeading
-                    property real inTunnel: mapRoads.inTunnel ? 1 : 0
-                    property real fade: root.drive * mapRoad.shown
-                    property real reachScale: root.driveZoom / root.zoom / root.fadeZoom
-
-                    shadingMode: CustomMaterial.Unshaded
-                    sourceBlend: CustomMaterial.One
-                    destinationBlend: CustomMaterial.OneMinusSrcAlpha
-                    vertexShader: "qrc:/resources/car/maproad.vert"
-                    fragmentShader: "qrc:/resources/car/maproad.frag"
-                }
-            }
-
         }
     }
 
@@ -1049,6 +970,24 @@ Item {
         }
     }
 
+    // The car's camera again, for a view with a scene of its own.
+    component Eye: Node {
+        readonly property alias camera: eye
+
+        y: root.pivotY
+        z: root.pivotZ
+        eulerRotation.x: -root.pitch
+
+        // `view.camera`, not the `camera` id, which here is the property above.
+        PerspectiveCamera {
+            id: eye
+            fieldOfView: view.camera.fieldOfView
+            clipNear: view.camera.clipNear
+            clipFar: view.camera.clipFar
+            z: view.camera.z
+        }
+    }
+
     // The weather round the car (WeatherEffects.qml) in two views of its own, seen by the car's
     // camera: what the car may hide under the car's views, the rest over them (side 0 and 1,
     // resources/car/weather.vert). In the car's views it would share their scene, and every view
@@ -1061,23 +1000,10 @@ Item {
 
         anchors.fill: parent
         visible: framing.measured && root.weatherShown
-        camera: weatherCamera
+        camera: weatherEye.camera
         environment: SceneEnvironment { backgroundMode: SceneEnvironment.Transparent }
 
-        Node {
-            y: root.pivotY
-            z: root.pivotZ
-            eulerRotation.x: -root.pitch
-
-            // `view.camera`, not the `camera` id, which here is the View3D's own property.
-            PerspectiveCamera {
-                id: weatherCamera
-                fieldOfView: view.camera.fieldOfView
-                clipNear: view.camera.clipNear
-                clipFar: view.camera.clipFar
-                z: view.camera.z
-            }
-        }
+        Eye { id: weatherEye }
 
         Node {
             eulerRotation.y: root.yaw + root.frontQuarter
@@ -1246,6 +1172,102 @@ Item {
                 clipNear: camera.clipNear
                 clipFar: camera.clipFar
                 z: camera.z
+            }
+        }
+    }
+
+    // The road, in a view of its own under the car's: every step of it draws one flat model here,
+    // where in the car's view it would draw the whole car again, some two hundred draw calls.
+    // No MSAA, as its shaders smooth their own lines.
+    View3D {
+        anchors.fill: parent
+        visible: framing.measured && root.drive > 0
+        camera: roadEye.camera
+        environment: SceneEnvironment { backgroundMode: SceneEnvironment.Transparent }
+
+        Eye { id: roadEye }
+
+        Node {
+            eulerRotation.y: root.yaw + root.frontQuarter
+
+            // The plain road, in the car's frame, while the map has no roads where the car is:
+            // in metres, since the car is 4.7 units long. Only where its lines can show, so
+            // the shader runs on few pixels that draw nothing: across them with a metre to
+            // spare, and from 12.5 m behind to 35.5 m ahead, just past road.frag's fades.
+            Model {
+                visible: mapRoad.shown < 1
+                source: "#Rectangle"
+                x: roadMaterial.planeAcross
+                y: root.floorY + 0.002
+                z: roadMaterial.planeAhead
+                eulerRotation.x: -90
+                scale: Qt.vector3d(roadMaterial.planeSize.x / 100, roadMaterial.planeSize.y / 100, 1)
+                materials: CustomMaterial {
+                    id: roadMaterial
+
+                    property real travelled: road.travelled
+                    property real fade: root.drive * (1 - mapRoad.shown)
+                    property real reachScale: root.driveZoom / root.zoom / root.fadeZoom
+                    property vector2d planeSize: Qt.vector2d(9.5, 48)
+                    property real planeAcross: 1.75
+                    property real planeAhead: 11.5
+
+                    shadingMode: CustomMaterial.Unshaded
+                    sourceBlend: CustomMaterial.One
+                    destinationBlend: CustomMaterial.OneMinusSrcAlpha
+                    vertexShader: "qrc:/resources/car/road.vert"
+                    fragmentShader: "qrc:/resources/car/road.frag"
+                }
+            }
+
+            // The map's roads round the car, the car put on its own and the rest turned and
+            // moved under it (core/map/roadgeometry.hh).
+            Model {
+                id: mapRoad
+
+                // 0–1, crossing over from the plain road once the map has the car's roads.
+                property real shown: mapRoads.mapped ? 1 : 0
+                Behavior on shown {
+                    enabled: root.live
+                    NumberAnimation { duration: 600 }
+                }
+
+                visible: shown > 0
+                y: root.floorY + 0.002
+                geometry: RoadGeometry {
+                    id: mapRoads
+                    network: Roads
+                    motion: root.motion
+                    // Not while the card is not live: the mesh would be built and placed for
+                    // no one, on a worker every 120 m of the drive.
+                    active: root.live && root.ready && root.drive > 0
+                    reversing: root.reversing
+
+                    // The wheels roll as far as the car has gone. Driving, only as the car moves in
+                    // the picture, in a bend or changing speed, and is drawn again anyway: along a
+                    // straight it is seen from straight behind, where they do not show turning.
+                    property real rolled: 0
+                    function rollWheels() {
+                        if (root.onMap)
+                            wheels.roll(travelled - rolled)
+                        rolled = travelled
+                    }
+                    onPoseChanged: if (root.drive < 1) rollWheels()
+                    onCarPoseChanged: rollWheels()
+                }
+                materials: CustomMaterial {
+                    property vector2d viewAt: mapRoads.viewAt
+                    property real viewHeading: mapRoads.viewHeading
+                    property real inTunnel: mapRoads.inTunnel ? 1 : 0
+                    property real fade: root.drive * mapRoad.shown
+                    property real reachScale: root.driveZoom / root.zoom / root.fadeZoom
+
+                    shadingMode: CustomMaterial.Unshaded
+                    sourceBlend: CustomMaterial.One
+                    destinationBlend: CustomMaterial.OneMinusSrcAlpha
+                    vertexShader: "qrc:/resources/car/maproad.vert"
+                    fragmentShader: "qrc:/resources/car/maproad.frag"
+                }
             }
         }
     }

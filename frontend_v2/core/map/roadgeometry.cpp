@@ -39,6 +39,10 @@ constexpr double kChaseRate = 3.0;
 constexpr double kChaseFeed = 0.85;
 constexpr double kChaseReachM = 5.0;
 constexpr double kChaseLostM = 30.0;
+// The steps the car moves and turns by in the camera's frame: under a quarter of a pixel on the
+// dashboard's card, which shows some 26 m across 620 of them.
+constexpr float kCarStepM = 0.01f;
+constexpr float kCarStepDeg = 0.2f;
 
 // Pulls `offset` toward zero on a critically damped spring of `rate`, carrying its `velocity`.
 template <typename T>
@@ -352,7 +356,12 @@ void RoadGeometry::expose() {
     const double north = m_shown.y() - m_view.y();
     const double s = std::sin(heading);
     const double c = std::cos(heading);
-    m_carOffset = QVector2D(float(west * c + north * s), float(-west * s + north * c));
-    m_carTurn = float(std::remainder(m_facing - m_viewFacing, 360.0));
     emit poseChanged();
+    const QVector2D offset(float(west * c + north * s), float(-west * s + north * c));
+    const float turned = float(std::remainder(m_facing - m_viewFacing, 360.0));
+    if ((offset - m_carOffset).length() >= kCarStepM || std::abs(turned - m_carTurn) >= kCarStepDeg) {
+        m_carOffset = offset;
+        m_carTurn = turned;
+        emit carPoseChanged();
+    }
 }

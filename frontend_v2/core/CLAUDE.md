@@ -422,7 +422,9 @@ the tiles.
   nothing fed forward — 2r/3 behind through a bend turning r degrees a second, 30° at most — and
   its place on a spring of 3/s fed 85 % of the car's speed, so the car runs 0.1 s of road ahead
   of it, 5 m at most. `viewAt` and `viewHeading` are the frame the roads are drawn in;
-  `carOffset` and `carTurn` place the car in it. A jump of 30 m starts the camera over on the car.
+  `carOffset` and `carTurn` place the car in it, in steps too small to see with a signal of their own
+  (`carPoseChanged`), as each draws the whole car (`../items/car/CLAUDE.md`, *Driving*). A jump of
+  30 m starts the camera over on the car.
 - **`travelled` is what the 3D car's wheels roll**: the metres the car shown has gone the way it
   faces, backwards counted off, a jump of 30 m left out.
 - **The car drives along its lane by `RoadFollower`** (`roadfollower.hh` has the load-bearing

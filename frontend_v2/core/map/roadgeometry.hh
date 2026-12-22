@@ -38,6 +38,9 @@ class RoadNetwork;
  *    the car pulls a little ahead as it speeds up and settles back. The roads are drawn in the
  *    camera's frame (`viewAt`, `viewHeading`), the car where it is in it (`carOffset`,
  *    `carTurn`).
+ *  - **The car's place in that frame moves in steps too small to see** (kCarStepM, kCarStepDeg),
+ *    with a signal of its own: each step draws the whole 3D car again, and at a steady speed
+ *    along a straight there is none.
  */
 class RoadGeometry : public QQuick3DGeometry {
     Q_OBJECT
@@ -53,10 +56,10 @@ class RoadGeometry : public QQuick3DGeometry {
     // mesh's metres west and north of its origin — and its heading, radians clockwise from north.
     Q_PROPERTY(QVector2D viewAt READ viewAt NOTIFY poseChanged)
     Q_PROPERTY(float viewHeading READ viewHeading NOTIFY poseChanged)
-    // Where the car is in that frame: metres across (+ left) and along (+ ahead), and its turn
-    // from it, degrees clockwise.
-    Q_PROPERTY(QVector2D carOffset READ carOffset NOTIFY poseChanged)
-    Q_PROPERTY(float carTurn READ carTurn NOTIFY poseChanged)
+    // Where the car is in that frame, in steps: metres across (+ left) and along (+ ahead), and its
+    // turn from it, degrees clockwise.
+    Q_PROPERTY(QVector2D carOffset READ carOffset NOTIFY carPoseChanged)
+    Q_PROPERTY(float carTurn READ carTurn NOTIFY carPoseChanged)
     // Metres the car shown has gone the way it faces, backwards counted off, since it was first
     // placed: what its wheels have rolled, so they turn as the road passes under them.
     Q_PROPERTY(double travelled READ travelled NOTIFY poseChanged)
@@ -89,6 +92,7 @@ signals:
     void activeChanged();
     void reversingChanged();
     void poseChanged();
+    void carPoseChanged();
     void mappedChanged();
     void inTunnelChanged();
 

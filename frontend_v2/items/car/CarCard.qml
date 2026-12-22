@@ -12,9 +12,8 @@ import "../weather/WeatherUtil.js" as WeatherUtil
 // wheel. A double tap, or `Theme.carIdleReturnMs` untouched, turns it back to the front
 // three-quarter view and the zoom back. In D or R the camera swings behind it over
 // `Theme.carDriveDuration` and the roads round it pass under it, as in the car's driving
-// view; turned or zoomed by hand then, it comes back to behind the car the same ways, after
-// `Theme.carDriveIdleReturnMs`. The model is not in git (CLAUDE.md beside this
-// file); without one the card says where it goes.
+// view, and stays there: no hand turns or zooms it then, as the Pi cannot keep up with that.
+// The model is not in git (CLAUDE.md beside this file); without one the card says where it goes.
 //
 // Round the car, as in the car: the speed top left, the lock top right, the battery
 // across the top with the range and charge under it (and, while charging, the power and
@@ -64,12 +63,14 @@ Item {
     readonly property bool turning: drag.active || pinch.active || wheel.active
                                     || spin.running || settling.running || driveSwing.running
 
+    // Whether a hand may turn and zoom the car.
+    readonly property bool handled: car.ready && !driving
+
     // How near the pinch and the wheel may bring the camera, as `car.zoom`: at the nearest it
-    // stays clear of the car at every turn and tilt. Parked never farther than the rest view,
-    // which already holds the whole car; driving farther out, to see more of the roads.
+    // stays clear of the car at every turn and tilt. Never farther than the rest view, which
+    // already holds the whole car.
     readonly property real maxZoom: 2.5
-    readonly property real minZoom: driving ? 0.6 : 1
-    function zoomTo(zoom) { car.zoom = Math.max(minZoom, Math.min(maxZoom, zoom)) }
+    function zoomTo(zoom) { car.zoom = Math.max(1, Math.min(maxZoom, zoom)) }
 
     // Where the car rests when no one turns it: the front three-quarter view, or from behind
     // while driving. Functions, not bindings: onDrivingChanged runs before a binding on
@@ -379,7 +380,7 @@ Item {
     }
 
     // The camera's swing out to the road and back, apart from the turn: a finger that takes
-    // the car mid-swing stops the turn, and the road still comes all the way in.
+    // the car on the way back stops the turn, and the road still goes all the way out.
     NumberAnimation {
         id: driveSwing
         target: car
@@ -389,7 +390,7 @@ Item {
 
     Timer {
         id: idleReturn
-        interval: card.driving ? Theme.carDriveIdleReturnMs : Theme.carIdleReturnMs
+        interval: Theme.carIdleReturnMs
         onTriggered: if (!card.atRest()) card.goHome()
     }
 
@@ -404,7 +405,7 @@ Item {
         DragHandler {
             id: drag
             target: null
-            enabled: car.ready
+            enabled: card.handled
 
             property real startYaw
             property real startPitch
@@ -433,6 +434,9 @@ Item {
                     velocity.start(centroid.position.x)
                     return
                 }
+                // Cut short by the car setting off: it is on its way behind the car (goHome()).
+                if (card.driving)
+                    return
                 const v = turns ? velocity.release(centroid.position.x) : 0
                 if (Math.abs(v) < 50) {
                     idleReturn.restart()
@@ -478,7 +482,7 @@ Item {
         PinchHandler {
             id: pinch
             target: null
-            enabled: car.ready
+            enabled: card.handled
 
             property real startZoom: 1
 
@@ -489,7 +493,7 @@ Item {
                     settling.stop()
                     idleReturn.stop()
                     startZoom = car.zoom
-                } else {
+                } else if (!card.driving) {
                     idleReturn.restart()
                 }
             }
@@ -500,7 +504,7 @@ Item {
         WheelHandler {
             id: wheel
             target: null
-            enabled: car.ready
+            enabled: card.handled
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: (event) => {
                 spin.stop()
@@ -511,7 +515,7 @@ Item {
         }
 
         TapHandler {
-            enabled: car.ready
+            enabled: card.handled
             onDoubleTapped: card.goHome()
         }
     }

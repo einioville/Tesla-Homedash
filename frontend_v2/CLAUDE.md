@@ -356,7 +356,8 @@ a step, none between. The car on a map (`CarMotion`, `core/CLAUDE.md`) steps on 
 it moves, so a drive renders every frame on the view whose map is current; it stops once the car
 has reached its newest fix, so a parked car keeps no frames coming. The 3D car on the dashboard
 (`items/car/`) renders while a finger turns or zooms it, a flick spins it or it turns back to the front, and
-every frame while it drives with the dashboard current, and not while it stands — the home
+every frame while it drives with the dashboard current (the road under it, the car itself only as it
+moves in the picture), and not while it stands — the home
 charger's plug only for the 3 s it moves, and the charger's coming and going for its fade, and while
 the car charges at home 30 times a second for the 1.2 s of each 3 s that a pulse runs along its
 cable; its battery bar's chevrons step 20 times a second while the car charges and the
@@ -384,7 +385,6 @@ masked, 20 a second in a visible item.
   calling a JS function — but one made compilable loses them. Use the value in the result. A
   binding is compiled if `build/.rcc/qmlcache/*_<File>_qml.cpp` has `// expression for <name> at
   line N`.
-- `QT_QML_GENERATE_QMLLS_INI` is **deprecated since Qt 6.10** ("no replacement needed") — don't add
 - **Starting a `Timer` ticks every running animation there and then**, `restart()` included, once a
   millisecond has passed since the last tick (`QUnifiedTimer::updateAnimationTimers`): QML timers run on
   the animation clock. In a handler that runs within an animation's step that is a step inside a step.
@@ -392,6 +392,7 @@ masked, 20 a second in a visible item.
   the middle of moving it: *Binding loop detected for property "latitude"* in the log up to once a
   frame, and the frame's work repeated, on a slow machine and hardly ever on a fast one. From such a
   handler, note the time and start the timer from `Qt.callLater`, if it is not running.
+- `QT_QML_GENERATE_QMLLS_INI` is **deprecated since Qt 6.10** ("no replacement needed") — don't add
   it to `CMakeLists.txt`.
 
 ## Notifications
