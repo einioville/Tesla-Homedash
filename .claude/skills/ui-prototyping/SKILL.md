@@ -43,8 +43,9 @@ Three stages, in order. Start at the first one the request still needs.
   library comes by its resource path: `import "qrc:/qt/qml/frontend_v2/app/Format.js" as Format`.
 - **Canvas**: the element's size in its parent's layout. A dashboard card's comes from
   `views/DashboardView.qml`'s grid (`spanW`/`spanH`); the top-right 8×6 card is 625×464. A
-  whole view is 1280×800. Dashboard cards sit on `Theme.dashboardBackground`: give the round a
-  `backdrop.qml` of `Rectangle { color: Theme.dashboardBackground }`.
+  whole view is 1280×800 with `"window": true`. Dashboard cards sit on
+  `Theme.dashboardBackground`: give the round a `backdrop.qml` of
+  `Rectangle { color: Theme.dashboardBackground }`.
 - **Current** is the element exactly as its parent builds it: same wrapper, same properties.
   A component used on its own needs no file: `"type": "frontend_v2.CarCard"`. The dashboard's
   top-right card does: it is a `PagedCard` holding `CarCard` and `GridPhaseGraph`. Set
