@@ -57,6 +57,9 @@ in, the charge port's is **Vapauta** / **Latauskaapeli**, the user's words.
   is room, of the car, with each lid shut *and* open, so opening one moves no other. That needs
   where an open lid takes its point before it is open (`CarPoint.openAt`). While the car turns only
   the points are followed, and while it stands nothing is.
+- **The trunk's and the charge port's are placed as a pair**: their points stand so close that the best
+  place of one can leave the other none, at home above all. With no room for both the trunk's stays, but
+  at home the cable's.
 - **One with no place is not shown.** Seen straight from the front the trunk's line falls on the
   lock's, and from straight behind, with the lids open, the frunk's. Nor is the charge port's on the
   far side of the car (`CarPoint.facing`).
@@ -109,10 +112,11 @@ model's, so moving the charger takes a new export, not a change here.
   the card is as it was. `CarView.home` eases 0–1 over `Theme.carDriveDuration` as it comes and goes,
   the charger fading with it.
 - **The camera takes it in with the car still in the middle** (the user's choice over turning about
-  both): at `home` 1 the turntable's distance is fitted to the farthest corner of car and charger
-  from the car's axis (`homeFitted`), and the pivot rises to their middle (`pivotY`), so the charger
-  stays in sight at every turn and tilt. The mirror's camera and the weather's follow the pivot. The
-  charger's box is the one written into its QML (`boxMin`, `boxMax`): its meshes load only once shown.
+  both): at `home` 1 it stands as near as the charger's whole box, the pole's top with it, is in the
+  card while the car rests (`homeFitted`), 1.3 times as far off as without it. It keeps that distance as
+  the car is turned, the user's choice over backing off as each angle needs: the car keeps its size, and
+  the pole runs off the card's side for about a fifth of the way round. The charger's box is the one
+  written into its QML (`boxMin`, `boxMax`): its meshes load only once shown.
 - **Plugging in plays as the car does it**: the port opens (`ChargePort_Open`, 1.1 s), then the plug
   moves over (`connectionProgress` 0 to 1, linearly over the clip's own 3 s, which bends the cable
   with it). Unplugging is the reverse, the port shutting only once the plug is back in its holder;
@@ -142,13 +146,15 @@ model's, so moving the charger takes a new export, not a change here.
 ## The zoom
 
 **Two fingers, or the mouse wheel, bring the camera nearer** to the parked car (`CarView.zoom`, how
-many times nearer than the rest distance): 1–2.5, never farther than the rest view, which already
-holds the whole car. The way home and the idle return take it back to 1 with the pose, as does
+many times nearer than the rest distance), never farther than the rest view, which already holds the
+whole car. **It goes as near at home as anywhere** (`CarCard.maxZoom`), to a 2.5th of the distance the
+car alone rests at: 2.5 away, 3.3 at home, where the camera rests farther off (`CarView.backedOff`).
+There it stays outside the car at every turn and tilt, checked on the dashboard's card; a card of another
+shape needs checking again. The way home and the idle return take it back to 1 with the pose, as does
 setting off. It moves the camera *and* its pivot (`pivotZ`, `distanceScale`), so the picture grows
 about the car, not about the point the camera looks at. The roads' `reachScale` and the weather's
 `reach` divide by it too, which keeps their fades and box where they are on screen while it eases
-back. The weather's box never shrinks below the parked one, which must hold the car. At 2.5 the camera stays outside the car at every turn and tilt, checked on the
-dashboard's card; a card of another shape needs checking again.
+back. The weather's box never shrinks below the parked one, which must hold the car.
 
 ## Driving: the road under the car
 

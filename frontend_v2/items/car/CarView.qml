@@ -188,7 +188,10 @@ Item {
     }
 
     // Where the charger's box and the zappi stand on this view, for the controls to keep off: not its
-    // pole or lamp, which a label may cross. Empty while the charger is not all there.
+    // pole or lamp, which a label may cross. Empty while the charger is not all there. A binding on
+    // it follows the camera, by toView(): `home` is 1 before its last step out is taken, a long one
+    // where frames are slow, and the box as seen from there is somewhere else. And the turn, by each
+    // part's own `sceneTransform`: the car's changes first, while the parts still have their old one.
     function chargerRect() {
         if (home < 1 || !homeFrame.known)
             return Qt.rect(0, 0, 0, 0)
@@ -200,11 +203,11 @@ Item {
                 found.push(child)
             if (!(node instanceof Model) || !["Zappi_WeatherShield", "Zappi_Charger", "Zappi_Coils"].includes(node.objectName))
                 continue
-            const b = node.bounds
+            const b = node.bounds, place = node.sceneTransform
             for (let i = 0; i < 8; ++i) {
-                const at = view.mapFrom3DScene(node.mapPositionToScene(
+                const at = toView(place.times(
                     Qt.vector3d(i & 1 ? b.maximum.x : b.minimum.x, i & 2 ? b.maximum.y : b.minimum.y,
-                                i & 4 ? b.maximum.z : b.minimum.z)))
+                                i & 4 ? b.maximum.z : b.minimum.z)), null, camera.sceneTransform, view.width, view.height)
                 left = Math.min(left, at.x)
                 right = Math.max(right, at.x)
                 top = Math.min(top, at.y)
@@ -625,42 +628,23 @@ Item {
             cable.settled = false
     }
 
-    // 0 with the charger hidden, 1 with it beside the car and the camera taking it in: drawn back
-    // and raised so it holds the charger at every turn, the car staying on the turntable's axis.
+    // 0 with the charger hidden, 1 with it beside the car and the camera backed off to take it in, the
+    // car staying on the turntable's axis and in the middle.
     property real home: chargerShown && homeFrame.known ? 1 : 0
     Behavior on home {
         enabled: root.live && root.ready
         NumberAnimation { duration: Theme.carDriveDuration; easing.type: Easing.InOutCubic }
     }
-    // How high above the car's middle the camera's pivot stands: the middle of car and charger.
-    readonly property real pivotY: homeFrame.centre.y * home
+    // How many times farther off the camera rests than it does with the car alone.
+    readonly property real backedOff: camera.restDistance / camera.fitted
 
-    // The box round the car and the charger in the model's space: the charger's own, as the import
-    // wrote it into its QML (scripts/annotate-car-model.py), since its meshes load only once shown.
+    // The charger's box in the model's space is the one the import wrote into its QML
+    // (scripts/annotate-car-model.py), since its meshes load only once shown.
     QtObject {
         id: homeFrame
 
         readonly property var item: chargerLoader.item
         readonly property bool known: framing.measured && item !== null && item.boxMin !== undefined
-        readonly property vector3d carLo: framing.center.minus(framing.size.times(0.5))
-        readonly property vector3d carHi: framing.center.plus(framing.size.times(0.5))
-        readonly property vector3d lo: known ? Qt.vector3d(Math.min(item.boxMin.x, carLo.x), Math.min(item.boxMin.y, carLo.y),
-                                                           Math.min(item.boxMin.z, carLo.z))
-                                             : carLo
-        readonly property vector3d hi: known ? Qt.vector3d(Math.max(item.boxMax.x, carHi.x), Math.max(item.boxMax.y, carHi.y),
-                                                           Math.max(item.boxMax.z, carHi.z))
-                                             : carHi
-        // The middle of car and charger from the car's, in the scene; its height across them; and
-        // from the car's axis to their farthest corner over the floor.
-        readonly property vector3d centre: lo.plus(hi).times(0.5).minus(framing.center).times(framing.scale)
-        readonly property real height: (hi.y - lo.y) * framing.scale
-        readonly property real reach: {
-            let far = 0
-            for (const x of [lo.x, hi.x])
-                for (const z of [lo.z, hi.z])
-                    far = Math.max(far, Math.hypot(x - framing.center.x, z - framing.center.z))
-            return far * framing.scale
-        }
         // The lamp's place in the car's frame (Zappi_LampOrigin).
         readonly property vector3d lamp: {
             const found = known ? [item] : []
@@ -975,7 +959,6 @@ Item {
     component Eye: Node {
         readonly property alias camera: eye
 
-        y: root.pivotY
         z: root.pivotZ
         eulerRotation.x: -root.pitch
 
@@ -1140,7 +1123,7 @@ Item {
         layer.textureSize: Qt.size(explicitTextureWidth, explicitTextureHeight)
         layer.smooth: true
         layer.effect: ShaderEffect {
-            property real floorLine: root.screenFraction(root.floorY - root.pivotY, root.pitch, camera.z, -root.pivotZ)
+            property real floorLine: root.screenFraction(root.floorY, root.pitch, camera.z, -root.pivotZ)
             // Wet, the floor mirrors more and farther, as wet asphalt; under snow, hardly.
             property real reach: 0.3 + 0.3 * root.wet
             property real strength: (0.55 + 0.3 * root.wet) * (1 - 0.85 * root.snowCover) * (1 - root.drive)
@@ -1156,7 +1139,7 @@ Item {
         }
 
         Node {
-            y: 2 * root.floorY - root.pivotY
+            y: 2 * root.floorY
             z: root.pivotZ
             eulerRotation.x: root.pitch
 
@@ -1300,7 +1283,6 @@ Item {
         }
 
         Node {
-            y: root.pivotY
             z: root.pivotZ
             eulerRotation.x: -root.pitch
 
@@ -1322,20 +1304,40 @@ Item {
                 // height plus the footprint tilted into view fits down at maxPitch. One
                 // distance for every pitch: fitted to the pitch of the moment, the car
                 // shrank as it was tilted toward its roof. Driving, driveZoom times that.
-                z: root.distanceScale * (fitted + (homeFitted - fitted) * root.home)
+                z: root.distanceScale * restDistance
 
+                readonly property real restDistance: fitted + (homeFitted - fitted) * root.home
                 readonly property real fitted: {
-                    const s = framing.scale
-                    return fit(Math.hypot(framing.size.x * s, framing.size.z * s) / 2, framing.size.y * s)
-                }
-                // With the charger: as far round the car's axis as the car and the charger reach.
-                readonly property real homeFitted: fit(homeFrame.reach, homeFrame.height)
-                function fit(reach, height) {
+                    const reach = Math.hypot(framing.size.x, framing.size.z) / 2 * framing.scale
                     const p = root.maxPitch * Math.PI / 180
-                    const tall = (height * Math.cos(p) + 2 * reach * Math.sin(p)) / 2
+                    const tall = (framing.size.y * framing.scale * Math.cos(p) + 2 * reach * Math.sin(p)) / 2
                     const vHalf = fieldOfView / 2 * Math.PI / 180
                     const hHalf = Math.atan(Math.tan(vHalf) * view.width / Math.max(1, view.height))
                     return Math.max(reach / Math.tan(hHalf), tall / Math.tan(vHalf)) * 1.04
+                }
+                // With the charger beside the car: as near as its whole box, the pole's top with it, is
+                // in the card as the car rests, 8 px inside the edges. The same all round, by the user's
+                // choice over backing off as each angle needs: the car keeps its size as it is turned,
+                // and the pole runs off the card's side for about a fifth of the way round.
+                readonly property real homeFitted: {
+                    if (!homeFrame.known)
+                        return fitted
+                    const turn = root.frontQuarter * Math.PI / 180, tilt = root.homePitch * Math.PI / 180
+                    const tall = Math.tan(fieldOfView / 2 * Math.PI / 180) * (1 - 16 / Math.max(1, view.height))
+                    const wide = tall * view.width / Math.max(1, view.height)
+                    const lo = homeFrame.item.boxMin, hi = homeFrame.item.boxMax
+                    let far = fitted
+                    for (let i = 0; i < 8; ++i) {
+                        const p = Qt.vector3d(i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z)
+                                    .minus(framing.center).times(framing.scale)
+                        // Turned as the car is, then as the camera sees it: across, up and toward it.
+                        const across = p.x * Math.cos(turn) + p.z * Math.sin(turn)
+                        const out = p.z * Math.cos(turn) - p.x * Math.sin(turn)
+                        const up = p.y * Math.cos(tilt) - out * Math.sin(tilt)
+                        const toward = p.y * Math.sin(tilt) + out * Math.cos(tilt)
+                        far = Math.max(far, toward + Math.max(Math.abs(up) / tall, Math.abs(across) / wide))
+                    }
+                    return far
                 }
             }
         }

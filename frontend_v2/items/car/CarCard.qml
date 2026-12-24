@@ -67,10 +67,11 @@ Item {
     readonly property bool handled: car.ready && !driving
 
     // How near the pinch and the wheel may bring the camera, as `car.zoom`: at the nearest it
-    // stays clear of the car at every turn and tilt. Never farther than the rest view, which
-    // already holds the whole car.
-    readonly property real maxZoom: 2.5
+    // stays clear of the car at every turn and tilt, as near at home, where it rests farther off for
+    // the charger, as anywhere. Never farther than the rest view, which already holds the whole car.
+    readonly property real maxZoom: 2.5 * car.backedOff
     function zoomTo(zoom) { car.zoom = Math.max(1, Math.min(maxZoom, zoom)) }
+    onMaxZoomChanged: if (car.zoom > maxZoom) car.zoom = maxZoom
 
     // Where the car rests when no one turns it: the front three-quarter view, or from behind
     // while driving. Functions, not bindings: onDrivingChanged runs before a binding on

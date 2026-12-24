@@ -9,8 +9,8 @@ import frontend_v2
 // one side for as long as the view stands still, whether the lid is open or shut. They are worked
 // out as the controls come up: for each in turn the ones nearest what is wanted with which it is
 // clear, shut and open, of the others, of `keepClear`, of the home charger where it can be and,
-// where there is room, of the car. One with no place is not shown, nor one whose point is out of
-// sight.
+// where there is room, of the car; the trunk's and the charge port's together. One with no place is
+// not shown, nor one whose point is out of sight.
 Item {
     id: callouts
 
@@ -64,17 +64,14 @@ Item {
 
     // The car's upper edge every 16 px across: the hull of its outline.
     function skyline() {
-        const outline = carView.outline()
-        const edge = []
-        for (let x = 0; x <= width + 16; x += 16) {
-            let top = Infinity
-            for (const a of outline) {
-                for (const b of outline) {
-                    if (a.x <= x && b.x >= x && b.x > a.x)
-                        top = Math.min(top, a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x))
-                }
+        const outline = carView.outline().map(point => ({ x: point.x, y: point.y }))
+        const edge = new Array(Math.floor(width / 16) + 2).fill(Infinity)
+        for (const a of outline) {
+            for (const b of outline) {
+                const slope = (b.y - a.y) / (b.x - a.x)
+                for (let i = Math.max(0, Math.ceil(a.x / 16)); b.x > a.x && i < edge.length && i * 16 <= b.x; ++i)
+                    edge[i] = Math.min(edge[i], a.y + slope * (i * 16 - a.x))
             }
-            edge.push(top)
         }
         return edge
     }
@@ -91,52 +88,62 @@ Item {
             return
         }
         const edge = skyline()
-        // What the controls placed so far take, with their lids as they stand and either way.
-        const now = { lines: [], labels: [] }
-        const ever = { lines: [], labels: [] }
+        const atCharger = keptOfCharger.length > 0
         const inSight = at => at.z > 0 && at.x > 0 && at.x < width && at.y > 0 && at.y < height
-        let clear = kept
-        const fits = (label, line, taken) =>
-            label.x >= 8 && label.x + label.width <= width - 8 && label.y >= 8
-                && clear.every(box => apart(box, label, 0) && apart(box, line, 0))
-                && taken.labels.every(box => apart(box, label, 8) && apart(box, line, 5))
-                && taken.lines.every(box => apart(box, label, 5) && apart(box, line, 5))
-        // The cheapest rise and side that fit with the point at each of `places`, the shut one
-        // first, or null.
-        const choose = (control, places, taken) => {
-            let best = null
+        const inside = (one, boxes) =>
+            one.labels.every(label => label.x >= 8 && label.x + label.width <= width - 8 && label.y >= 8)
+                && boxes.every(box => one.labels.every(label => apart(box, label, 0)) && one.lines.every(line => apart(box, line, 0)))
+        const clear = (one, other) =>
+            one.labels.every(label => other.labels.every(box => apart(box, label, 8)) && other.lines.every(box => apart(box, label, 5)))
+                && one.lines.every(line => other.labels.concat(other.lines).every(box => apart(box, line, 5)))
+        // The places given so far. A place is a rise and a side with the labels and lines there: `ever`,
+        // with the lid shut and open, and `now`, as it stands.
+        const taken = []
+        // Every place the control can have, the one wanted most first: clear of the charger's box
+        // before over it, clear of the others `ever` before only `now` (its `lids`), and then the
+        // cheapest.
+        const choices = control => {
+            if (!control.point.facing || !inSight(control.restAt))
+                return []
+            const all = []
             for (const rise of control.rises) {
                 for (const side of control.isIcon ? [1] : [1, -1]) {
-                    const cost = Math.abs(rise - control.rises[0]) + (side < 0 ? 12 : 0)
-                                 + (!control.isIcon && overCar(control.labelAt(places[0], rise, side), edge) ? 60 : 0)
-                    if ((!best || cost < best.cost)
-                            && places.every(at => fits(control.labelAt(at, rise, side), control.lineFrom(at, rise), taken)))
-                        best = { cost, rise, side }
+                    const covers = places => ({ labels: places.map(at => control.labelAt(at, rise, side)),
+                                                lines: places.map(at => control.lineFrom(at, rise)) })
+                    all.push({ rise, side, order: all.length, ever: covers(control.places.filter(inSight)),
+                               now: covers([control.restAt]) })
                 }
             }
-            return best
-        }
-        for (const control of controls) {
-            const places = control.places.filter(inSight)
-            const seen = control.point.facing && inSight(control.restAt)
-            clear = kept.concat(keptOfCharger)
-            let best = seen ? choose(control, places, ever) ?? choose(control, [control.restAt], now) : null
-            if (!best && seen && keptOfCharger.length > 0) {
-                clear = kept
-                best = choose(control, places, ever) ?? choose(control, [control.restAt], now)
+            const found = []
+            for (const boxes of atCharger ? [kept.concat(keptOfCharger), kept] : [kept]) {
+                for (const lids of ["ever", "now"]) {
+                    const cost = one => Math.abs(one.rise - control.rises[0]) + (one.side < 0 ? 12 : 0)
+                                        + (!control.isIcon && overCar(one[lids].labels[0], edge) ? 60 : 0)
+                    found.push(...all.filter(one => inside(one[lids], boxes) && taken.every(other => clear(one[lids], other[lids])))
+                                     .map(one => Object.assign({ lids, cost: cost(one) }, one))
+                                     .sort((a, b) => a.cost - b.cost || a.order - b.order))
+                }
             }
-            control.placed = best !== null
-            if (!best)
-                continue
-            control.rise = best.rise
-            control.side = best.side
-            now.labels.push(control.labelAt(control.restAt, best.rise, best.side))
-            now.lines.push(control.lineFrom(control.restAt, best.rise))
-            for (const at of places) {
-                ever.labels.push(control.labelAt(at, best.rise, best.side))
-                ever.lines.push(control.lineFrom(at, best.rise))
-            }
+            return found
         }
+        const put = (control, choice) => {
+            control.placed = choice !== undefined
+            if (!choice)
+                return
+            control.rise = choice.rise
+            control.side = choice.side
+            taken.push(choice)
+        }
+        put(lock, choices(lock)[0])
+        put(frunk, choices(frunk)[0])
+        // The two at the tail stand so close that the best place of one can leave the other none: the
+        // trunk's is then the next that does leave one. With no room for both, the trunk's goes first,
+        // but at home the cable's, as the user wants it there.
+        const trunks = choices(trunk), ports = choices(chargePort)
+        const beside = choice => ports.find(port => clear(port[port.lids], choice[port.lids]))
+        const both = trunks.find(beside)
+        put(trunk, both ?? (atCharger && ports.length > 0 ? undefined : trunks[0]))
+        put(chargePort, both ? beside(both) : atCharger || trunks.length === 0 ? ports[0] : undefined)
         arranged = true
     }
 
