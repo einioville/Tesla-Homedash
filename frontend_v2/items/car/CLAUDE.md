@@ -23,8 +23,8 @@ while charging, the charge limit (`ChargeLimitSoc`) a tick — none at 100 %, wh
 mark the end, and none while the limit is unknown (0). The car is charging when
 `DetailedChargeState` contains "charging", the backend's test (`charging_loader._is_charging`):
 Complete, Stopped and Starting do not. While it charges, the way still to go to the limit is a
-faint band with chevrons running toward the limit, drawn once as one `Shape` and slid on a 50 ms
-`Timer` (`Theme.carChargeStepMs`) only while the dashboard is current: 20 redraws a second for as
+faint band with chevrons running toward the limit, drawn once as one `Shape` and slid on a
+`MotionTimer` (`Theme.carChargeStepMs`, 50 ms) only while the dashboard is current: 20 redraws a second for as
 long as the charge, where an `Animation` would be 60. The band is a rounded `Rectangle` and the
 chevrons are clipped short of its curve: `clip` cuts square, so clipped to the band's whole width
 they ran past it. Masked to the curve with `RoundedImage`'s `MultiEffect` recipe instead, they
@@ -279,7 +279,7 @@ else the symbol's.
   (to the whole of a ripple) passes through the car's box (`behindCar`). Under the car it is hidden
   only where the car is drawn, so a doubtful case goes there. What falls into the box is gone, as if
   it struck the car.
-- **Stepped every `Theme.carWeatherStepMs` (33 ms) on a Timer while `live` and something shows or
+- **Stepped every `Theme.carWeatherStepMs` (33 ms) on a `MotionTimer` while `live` and something shows or
   fades**, as the battery's chevrons are: 30 frames a second while it rains, snows or blows,
   measured; none in fog alone, with snow lying, or when clear — nor in a dry wind while driving,
   whose streaks of air are not shown. Every weather value as shown — what falls and blows, the

@@ -95,6 +95,8 @@ qt_add_executable(appfrontend_v2
     core/tesla/cartrack.hh
     core/tesla/cartrack.cpp
     core/frameticker.hh
+    core/motiontimer.hh
+    core/motiontimer.cpp
     core/tesla/carmotion.hh
     core/tesla/carmotion.cpp
     core/tesla/teslahistory.hh

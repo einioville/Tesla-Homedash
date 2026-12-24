@@ -582,29 +582,30 @@ Item {
         triggeredOnStart: true
         running: root.live && root.charging && root.home >= 1 && plug.progress >= 1 && tetherMaterial.fitted
         onTriggered: {
-            pulse.started = Date.now()
-            pulse.start()
+            pulse.age = 0
+            pulse.running = true
         }
         onRunningChanged: {
             if (!running) {
-                pulse.stop()
+                pulse.running = false
                 tetherMaterial.head = -1
             }
         }
     }
-    Timer {
+    MotionTimer {
         id: pulse
 
-        property real started
+        // Milliseconds since it set off.
+        property real age
 
         interval: Theme.carPulseStepMs
-        repeat: true
-        onTriggered: {
-            const t = (Date.now() - started) / Theme.carPulseTravelMs
+        onStep: (ms) => {
+            age += ms
+            const t = age / Theme.carPulseTravelMs
             // Run on past the plug by the pulse's length, so it leaves the cable whole.
             tetherMaterial.head = t < 1 ? t * t * (1 + tetherMaterial.pulseLength) : -1
             if (t >= 1)
-                stop()
+                running = false
         }
     }
 
@@ -1105,22 +1106,15 @@ Item {
     // each particle somewhere new.
     property real weatherClock: 0
 
-    Timer {
-        property double last: 0
-
+    MotionTimer {
         interval: Theme.carWeatherStepMs
-        repeat: true
         running: root.weatherEasing && (root.weatherShown || !root.fadesSettled)
-        onRunningChanged: last = Date.now()
-        onTriggered: {
-            const now = Date.now()
-            // A stall (a view switch, a slow frame) is not caught up all at once, and the clock
-            // set back is no step at all.
-            const ms = Math.max(0, Math.min(100, now - last))
-            root.weatherClock = (root.weatherClock + ms / 1000) % 7200
+        onStep: (ms) => {
+            // A stall (a view switch, a slow frame) is not caught up all at once.
+            const passed = Math.min(100, ms)
+            root.weatherClock = (root.weatherClock + passed / 1000) % 7200
             for (const fade of root.fades)
-                fade.step(ms / Theme.carWeatherFadeDuration)
-            last = now
+                fade.step(passed / Theme.carWeatherFadeDuration)
         }
     }
 

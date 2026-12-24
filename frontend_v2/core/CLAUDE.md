@@ -38,6 +38,13 @@ reads the frames.
   took half as long again on ~470 points as on the 39 cubics, and the polyline's joins speckled the
   translucent glow. Built only with `tracePath` (the line style), and again on a resize.
 
+## `MotionTimer` — `motiontimer.{hh,cpp}`
+
+What steps motion that goes on for minutes (`../CLAUDE.md`, *Motion that keeps running*): the backdrop's
+drift, a charge's chevrons, the weather round the 3D car, the pulse along the charger's cable, a radar
+loop's crossfade. All that run share one timer, at the shortest `interval` among them, so a step may come
+sooner than asked: motion goes by the milliseconds `step` gives, never by a fixed amount a step.
+
 ## `Media` — `media/mediadata.{hh,cpp}`
 
 The now-playing state and its cover. The backend sends the cover's URL (`MEDIA_STREAM_IMAGE_URL`,

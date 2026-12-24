@@ -8,9 +8,9 @@ import frontend_v2
 // where it would only mark the end). While charging, the way still to go to the limit is a
 // faint band with chevrons running along it toward the limit.
 //
-// The chevrons step on a Timer, Theme.carChargeStepMs apart, not an Animation: a car
-// charges for hours, and an Animation would redraw the whole dashboard every frame for
-// all of them (frontend_v2/CLAUDE.md, *Motion that keeps running*).
+// The chevrons step on a MotionTimer, not an Animation: a car charges for hours, and an
+// Animation would redraw the whole dashboard every frame for all of them
+// (frontend_v2/CLAUDE.md, *Motion that keeps running*).
 Item {
     id: bar
 
@@ -108,10 +108,10 @@ Item {
         color: "#a0ffffff"
     }
 
-    Timer {
+    // Ten pixels a second.
+    MotionTimer {
         interval: Theme.carChargeStepMs
-        repeat: true
         running: bar.charging && bar.active && bar.limitX > bar.fillWidth
-        onTriggered: bar.phase = (bar.phase + 0.5) % bar.chevronPitch
+        onStep: (ms) => bar.phase = (bar.phase + ms / 100) % bar.chevronPitch
     }
 }

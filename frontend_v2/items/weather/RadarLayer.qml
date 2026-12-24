@@ -62,7 +62,7 @@ Item {
     property int frame: frameCount - 1
     property bool playing: true
     // How long a step of the loop fades into the next, in ms; 0 cuts. The fade steps on a
-    // Timer, 20 times a second, not an Animation, which would redraw the window on every vsync
+    // MotionTimer, 20 times a second, not an Animation, which would redraw the window on every vsync
     // for as long as the loop plays (frontend_v2/CLAUDE.md, *Motion that keeps running*).
     property int fadeMs: 400
     // The fade under way: the frame fading out (-1, none) and how far the shown one is in, 0–1.
@@ -236,11 +236,11 @@ Item {
         fade = 0
         fadeStart = Date.now()
         frame = next
-        fadeTimer.restart()
+        fadeTimer.running = true
     }
 
     function stopFade() {
-        fadeTimer.stop()
+        fadeTimer.running = false
         fadeFrom = -1
         fade = 1
     }
@@ -407,11 +407,10 @@ Item {
         onTriggered: root.step()
     }
 
-    Timer {
+    MotionTimer {
         id: fadeTimer
         interval: 50
-        repeat: true
-        onTriggered: {
+        onStep: {
             var p = Math.min(1, (Date.now() - root.fadeStart) / root.fadeMs)
             root.fade = p * p * (3 - 2 * p)
             if (p >= 1)

@@ -30,6 +30,7 @@
 #include "core/media/mediadata.hh"
 #include "core/media/mediaimageprovider.hh"
 #include "core/media/spectrumlevels.hh"
+#include "core/motiontimer.hh"
 #include "core/notification/notificationhandler.hh"
 #include "core/paireddisplays.hh"
 #include "core/qmlnetworkfactory.hh"
@@ -334,6 +335,7 @@ int main(int argc, char* argv[]) {
     qmlRegisterType<SpectrumLevels>("frontend_v2", 1, 0, "SpectrumLevels");
     qmlRegisterType<LightningLayer>("frontend_v2", 1, 0, "LightningLayer");
     qmlRegisterType<CarMotion>("frontend_v2", 1, 0, "CarMotion");
+    qmlRegisterType<MotionTimer>("frontend_v2", 1, 0, "MotionTimer");
     qmlRegisterType<RoadGeometry>("frontend_v2", 1, 0, "RoadGeometry");
     qmlRegisterUncreatableType<RouteBands>("frontend_v2", 1, 0, "RouteBands",
                                            QStringLiteral("Trips.route and CurrentDrive.route hold one"));

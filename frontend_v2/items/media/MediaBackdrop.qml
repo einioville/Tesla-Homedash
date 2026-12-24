@@ -9,17 +9,17 @@ import frontend_v2
 // to say (`glows`), since it depends on what covers the backdrop there.
 //
 // Load-bearing:
-//  - The drift steps on a Timer, never an Animation. While any Animation runs, Qt
+//  - The drift steps on a MotionTimer, never an Animation. While any Animation runs, Qt
 //    Quick redraws the window on every frame, the map and every card with it; a
-//    Timer redraws it only when a step changes something. Measured on Qt 6.11: an
+//    timer redraws it only when a step changes something. Measured on Qt 6.11: an
 //    item moved every 50 ms by a Timer, 20 frames a second; by a NumberAnimation,
 //    60. The light has no edges and moves a few px a second, so the steps do not
-//    show. The pause's slow-down and dimming are stepped by the same Timer for the
+//    show. The pause's slow-down and dimming are stepped by the same timer for the
 //    same reason; only a new cover's colours animate, once per track.
 //  - A glow moves as a whole item with its gradient fixed inside it, so a step is
 //    a transform, not a new gradient.
 //  - Still off screen, under the screensaver (the view host is hidden) and with
-//    the panel off; paused and settled, the Timer stops as well.
+//    the panel off; paused and settled, the timer stops as well.
 Item {
     id: backdrop
 
@@ -72,18 +72,13 @@ Item {
 
     clip: true
 
-    Timer {
+    MotionTimer {
         interval: backdrop.tickMs
-        repeat: true
         running: backdrop.live && (backdrop.paceTarget > 0 || backdrop.pace > 0
                                    || backdrop.glow !== backdrop.glowTarget)
-        property double last: 0
-        onRunningChanged: last = Date.now()
-        onTriggered: {
-            var now = Date.now()
-            // A late tick (a busy frame) catches up, but never by more than a moment.
-            var dt = Math.min(0.25, (now - last) / 1000)
-            last = now
+        onStep: (ms) => {
+            // A late step (a busy frame) catches up, but never by more than a moment.
+            var dt = Math.min(0.25, ms / 1000)
             var step = dt * 1000 / Theme.backdropSettleDuration
             backdrop.pace = backdrop.toward(backdrop.pace, backdrop.paceTarget, step)
             backdrop.glow = backdrop.toward(backdrop.glow, backdrop.glowTarget,

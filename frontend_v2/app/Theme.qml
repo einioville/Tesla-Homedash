@@ -129,7 +129,7 @@ QtObject {
     readonly property int carDriveDuration: 1400
     readonly property int carIdleReturnMs: 30000
     // The battery bar's colour changes over carBatteryColorDuration; while charging its
-    // chevrons step half a pixel every carChargeStepMs (20 redraws a second, for hours).
+    // chevrons step every carChargeStepMs (20 redraws a second, for hours).
     readonly property int carBatteryColorDuration: 300
     readonly property int carChargeStepMs: 50
     // The charging power and time left open under the bar over carChargeStatsDuration as
