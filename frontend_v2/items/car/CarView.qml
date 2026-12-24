@@ -40,6 +40,8 @@ Item {
     property bool reversing: false
     // Whether the plain road and the weather may move; still, they render nothing.
     property bool live: false
+    // Whether the view is being turned or zoomed: the car is then drawn in less detail (`camera`).
+    property bool turning: false
     // Which doors and lids stand open. Each swings as the model animates it; a model without
     // its animation keeps it shut.
     property bool driverDoorOpen: false
@@ -976,7 +978,7 @@ Item {
     // camera: what the car may hide under the car's views, the rest over them (side 0 and 1,
     // resources/car/weather.vert). In the car's views it would share their scene, and every view
     // that imports a scene is redrawn whenever anything in either changes: every step would draw
-    // the car and its reflection again, and the reflection's layer, a frame late, a second frame.
+    // the car and its reflection again.
     component WeatherView: View3D {
         id: weatherView
 
@@ -1110,47 +1112,58 @@ Item {
     // without MSAA, for the Pi: at full size with MSAA it spun at 24.5 fps there, against 30.5,
     // with the reflected wheels and sills the sharper. Like the car, it draws only while the car
     // moves. Gone once driving: a road is no mirror.
-    View3D {
-        id: mirror
-        visible: root.drive < 1
-        anchors.fill: parent
-        importScene: stage
-        camera: mirrorCamera
-        explicitTextureWidth: Math.ceil(width / 2)
-        explicitTextureHeight: Math.ceil(height / 2)
-        // Drawn only through the effect: a View3D hidden or at opacity 0 renders nothing.
-        layer.enabled: true
-        layer.textureSize: Qt.size(explicitTextureWidth, explicitTextureHeight)
-        layer.smooth: true
-        layer.effect: ShaderEffect {
-            property real floorLine: root.screenFraction(root.floorY, root.pitch, camera.z, -root.pivotZ)
-            // Wet, the floor mirrors more and farther, as wet asphalt; under snow, hardly.
-            property real reach: 0.3 + 0.3 * root.wet
-            property real strength: (0.55 + 0.3 * root.wet) * (1 - 0.85 * root.snowCover) * (1 - root.drive)
-            fragmentShader: "qrc:/resources/shaders/carreflection.frag.qsb"
-        }
-        environment: SceneEnvironment {
-            backgroundMode: SceneEnvironment.Transparent
-            tonemapMode: SceneEnvironment.TonemapModeFilmic
-            lightProbe: studio
-            probeExposure: view.environment.probeExposure
-            probeOrientation: view.environment.probeOrientation
-            fog: view.environment.fog
-        }
+    //
+    // The effect below shows the view's own texture, and the view itself is clipped to nothing:
+    // hidden or at opacity 0 it would render nothing. Not through a layer, which takes the
+    // view's picture a frame late: every change of the car then redrew the whole window twice.
+    Item {
+        clip: true
 
-        Node {
-            y: 2 * root.floorY
-            z: root.pivotZ
-            eulerRotation.x: root.pitch
+        View3D {
+            id: mirror
+            visible: root.drive < 1
+            width: root.width
+            height: root.height
+            importScene: stage
+            camera: mirrorCamera
+            explicitTextureWidth: Math.ceil(width / 2)
+            explicitTextureHeight: Math.ceil(height / 2)
+            environment: SceneEnvironment {
+                backgroundMode: SceneEnvironment.Transparent
+                tonemapMode: SceneEnvironment.TonemapModeFilmic
+                lightProbe: studio
+                probeExposure: view.environment.probeExposure
+                probeOrientation: view.environment.probeOrientation
+                fog: view.environment.fog
+            }
 
-            PerspectiveCamera {
-                id: mirrorCamera
-                fieldOfView: camera.fieldOfView
-                clipNear: camera.clipNear
-                clipFar: camera.clipFar
-                z: camera.z
+            Node {
+                y: 2 * root.floorY
+                z: root.pivotZ
+                eulerRotation.x: root.pitch
+
+                PerspectiveCamera {
+                    id: mirrorCamera
+                    fieldOfView: camera.fieldOfView
+                    clipNear: camera.clipNear
+                    clipFar: camera.clipFar
+                    z: camera.z
+                }
             }
         }
+    }
+    ShaderEffect {
+        anchors.fill: parent
+        visible: mirror.visible
+
+        property var source: mirror
+        // OpenGL's textures begin at the bottom row, the other APIs' at the top.
+        property real fromBottom: GraphicsInfo.api === GraphicsInfo.OpenGL ? 1 : 0
+        property real floorLine: root.screenFraction(root.floorY, root.pitch, camera.z, -root.pivotZ)
+        // Wet, the floor mirrors more and farther, as wet asphalt; under snow, hardly.
+        property real reach: 0.3 + 0.3 * root.wet
+        property real strength: (0.55 + 0.3 * root.wet) * (1 - 0.85 * root.snowCover) * (1 - root.drive)
+        fragmentShader: "qrc:/resources/shaders/carreflection.frag.qsb"
     }
 
     // The road, in a view of its own under the car's: every step of it draws one flat model here,
@@ -1292,11 +1305,15 @@ Item {
                 fieldOfView: 28
                 // A car imported with levels of detail (scripts/import-car-model.sh) is drawn
                 // in as much detail as its size on the card needs while driving, from 3.4 times
-                // as far: a fortieth of its triangles zoomed out. Parked, in full: the
-                // automatic choice there opens holes in the glass and dents the bonnet. The
+                // as far: a fortieth of its triangles zoomed out. Parked, only as little less
+                // as leaves the paint whole (0.03, a quarter of the triangles gone), and while
+                // the view turns, which redraws the car at every step, 0.1: half the triangles,
+                // for a ripple in the doors' highlights that shows only at rest. More dents the
+                // bonnet and opens holes in the glass. Both hold for the car's size at its own
+                // rest distance, so they shrink as the camera backs off for the charger. The
                 // reflection, faded and seen from below, takes the automatic choice (the
                 // mirror camera's default bias): a seventh of the triangles, alike to the eye.
-                levelOfDetailBias: root.drive
+                levelOfDetailBias: Math.max(root.drive, (root.turning ? 0.1 : 0.03) / root.backedOff)
                 clipNear: 0.5
                 // Past the far end of the road.
                 clipFar: 300

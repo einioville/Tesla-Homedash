@@ -278,9 +278,8 @@ else the symbol's.
     free cell" and truncates the table to nothing, with only a warning.
 - **The weather is in two views of its own, under and over the car's** (`WeatherView` in
   `CarView`), never in the car's scene: **every view that imports a scene redraws when anything in
-  either changes**, so in the car's view each step would draw the car and its reflection again,
-  and the reflection's view, drawn through a layer, is a frame behind: a second frame for every
-  change. On its own, a step is one frame of two small views. What the car might hide goes under the car's
+  either changes**, so in the car's view each step would draw the car and its reflection again.
+  On its own, a step is one frame of two small views. What the car might hide goes under the car's
   views and the rest over them: in the shader, whether the line from the camera to the particle
   (to the whole of a ripple) passes through the car's box (`behindCar`). Under the car it is hidden
   only where the car is drawn, so a doubtful case goes there. What falls into the box is gone, as if
@@ -303,9 +302,6 @@ else the symbol's.
 - **Inside an inline `View3D` component, `camera` is the view's own property**, not the scene's
   `camera` id: `WeatherView`'s camera reads `view.camera`. As `camera.z` it binds to itself and
   stands at the car's middle, where nothing shows.
-
-The car's own views take two frames per change for the same reason — the reflection's layer, a
-frame behind — so a drag or a turn of the car redraws twice what it moves.
 
 ## The model comes from outside git — never commit it
 
@@ -494,10 +490,14 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
 - **The import adds levels of detail** (`--generateMeshLevelsOfDetail`), which Qt picks
   by the car's size on screen, each camera with its `levelOfDetailBias`. Counted on the dashboard's
   card (indices drawn, three to a triangle): the full car 862 110; driving 29 061; the reflection,
-  at half the size, 41 193 parked. **Parked the main camera takes the full car** (bias 0, rising with `drive`): the
-  automatic choice there opens holes in the windscreen and dents the bonnet. Driving and in the
-  reflection the two look alike (the driving view's car sparkles less, its sub-pixel triangles
-  gone). For an edited `Car.qml` whose model changed only in shape, convert into a scratch folder
+  at half the size, 41 193 parked. **Parked, the main camera's bias is only 0.03** (692 517): the
+  automatic choice opens holes in the windscreen and dents the bonnet, and from 0.04 the painted
+  parts take a lesser level one by one, seen as ripples in the doors' highlights. **While the view
+  turns or zooms (`turning`) it is 0.1** (457 338), as the car is then drawn again at every step and no
+  eye follows a highlight. Both are for the car at its own rest distance and shrink as the camera
+  backs off for the charger (`backedOff`): held at 0.03 there, five times as many pixels of the car at
+  rest differ from the full one. Driving and in the reflection the two look alike (the driving view's
+  car sparkles less, its sub-pixel triangles gone). For an edited `Car.qml` whose model changed only in shape, convert into a scratch folder
   (`--output`) and copy only its `meshes/` over the car's, which keeps the hand edits.
 - **The card is live only while it is seen**: the dashboard current, the views not under the
   screensaver and the panel not off (`DashboardView`). Hidden but live, its weather steps draw the
@@ -580,7 +580,10 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
   - **The scene is a node of its own (`stage`) that both views import**, Qt's way of sharing one
     scene. Owned by the main view and imported by the mirror declared before it, it drew in neither
     view — nothing at all, with no warning.
-  - **The mirror is drawn only through its layer's effect.** Hidden, or at opacity 0, a `View3D`
+  - **The mirror is shown by a `ShaderEffect` from its own texture**, and lies itself in an item
+    clipped to nothing. Through a layer of its own it was a frame late, and every change of the car, a
+    pulse along the charger's cable included, redrew the whole window twice. OpenGL's texture begins at the bottom
+    row, which the shader is told (`fromBottom`). Hidden, or at opacity 0, a `View3D`
     renders nothing, so its texture stays empty.
 - **A faint pool of light on the floor**, a round textured quad 1.9 car lengths across at opacity
   0.14, as Tesla's car stands on a lit floor; the card shows no beams or rays (the user's choice).

@@ -18,13 +18,16 @@ layout(std140, binding = 0) uniform buf {
     float reach;
     // The reflection's strength where it is clearest, 0–1.
     float strength;
+    // 1 where the source's first row is its bottom one, so it is upside down as it comes.
+    float fromBottom;
 };
 
 layout(binding = 1) uniform sampler2D source;
 
 void main()
 {
-    vec4 mirrored = texture(source, vec2(qt_TexCoord0.x, 1.0 - qt_TexCoord0.y));
+    float row = mix(1.0 - qt_TexCoord0.y, qt_TexCoord0.y, fromBottom);
+    vec4 mirrored = texture(source, vec2(qt_TexCoord0.x, row));
     float fade = 1.0 - smoothstep(floorLine, floorLine + reach, qt_TexCoord0.y);
     fragColor = mirrored * (fade * strength * qt_Opacity);
 }
