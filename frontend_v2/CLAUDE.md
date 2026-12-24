@@ -342,7 +342,20 @@ the whole window on every vsync, the map and every card with it: the threaded re
 a frame per animation tick and always presents it (`qsgthreadedrenderloop.cpp`). A running `Timer`
 does not; the window is redrawn only when a tick changes the scene. Measured on 6.11: an item moved
 by a 50 ms `Timer`, 20 frames a second; by a `NumberAnimation`, 60. So motion that goes on for
-minutes steps on a `Timer`, and animations are kept to moments. The cover-coloured backdrop of the
+minutes steps on a timer, and animations are kept to moments.
+
+**What counts is how many redraws there are**, as each is the whole window: 12 ms of the Pi's GPU,
+measured with music playing and each step of the backdrop drawn twice, 40 redraws a second for half
+of the GPU. Two rules keep them few:
+- **The timer is a `MotionTimer`** (`core/CLAUDE.md`), never a `Timer` of its own: all that run step
+  together. Rain, a charge at home and music redrew the window 84 times a second on timers of their
+  own, 30 on the one.
+- **Nothing that keeps moving is copied by a live `ShaderEffectSource` or a `layer`**: Qt redraws the
+  window once more after every change of what one copies, so 20 steps a second are 40 redraws. Read
+  the thing's own texture instead: a `View3D` is a texture provider (the 3D car's reflection), and so is
+  `SoftLight` (the backdrop's light, in the map's rounded corners).
+
+The cover-coloured backdrop of the
 dashboard and the Media view (`items/media/MediaBackdrop.qml`) is the case: 22 frames a second
 while music plays (its 20 and the seek bar's tick), none once paused. The spectrum
 (`items/media/MediaSpectrum.qml`, bars, line or off, in the Media view and behind the equalizer) redraws
@@ -351,7 +364,7 @@ the line), with the per-frame work in C++ (`SpectrumLevels`, `core/CLAUDE.md`). 
 (`items/tesla/CLAUDE.md`) renders every frame while a switch shows, and only then. A media title
 too long for its place (`items/util/MarqueeText.qml`) renders every frame for the few seconds it
 scrolls, once every `marqueeRestDuration` while the music plays. A radar loop's crossfade
-(`items/weather/RadarLayer.qml`) steps on a 50 ms `Timer` for 400 ms of each step: about 8 redraws
+(`items/weather/RadarLayer.qml`) steps every 50 ms for 400 ms of each step: about 8 redraws
 a step, none between. The car on a map (`CarMotion`, `core/CLAUDE.md`) steps on an animation while
 it moves, so a drive renders every frame on the view whose map is current; it stops once the car
 has reached its newest fix, so a parked car keeps no frames coming. The 3D car on the dashboard
@@ -367,7 +380,7 @@ with the panel off, the card counts as not current (`items/car/CLAUDE.md`, *What
 Pi*): a hidden view's `View3D` asks for a frame at each step all the same — 30 a second in rain
 with the view host hidden, measured.
 
-**A Timer's step inside an item hidden as an effect's source** (`visible: false` with
+**A timer's step inside an item hidden as an effect's source** (`visible: false` with
 `layer.enabled`, as `RoundedImage` hides its picture) **schedules no frame**: it shows only when
 something else redraws the window. Measured: the battery bar's chevrons drew 0 frames in 10 s so
 masked, 20 a second in a visible item.

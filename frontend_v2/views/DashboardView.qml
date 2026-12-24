@@ -78,7 +78,9 @@ Rectangle {
             x: view.cellX(0); y: view.cellY(0)
             width: view.spanW(8); height: view.spanH(6)
             isCurrent: view.isCurrent
-            background: background
+            light: backdrop.light
+            // The climate switch's water moves over the light then.
+            background: climateWave.shown ? background : null
             showRadar: Settings.values.homeMapLayerRadar === true
             radarInset: Settings.values.homeMapRadarInset === true
             radarOverlay: Settings.values.homeMapRadarOverlay === true

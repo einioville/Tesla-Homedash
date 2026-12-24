@@ -651,36 +651,44 @@ Item {
         restoreMode: Binding.RestoreNone
     }
 
-    // What lies under the card — the dashboard's background with its moving light
-    // and the climate switch's water — for the rounded corners; null paints them
-    // Theme.dashboardBackground.
+    // What lies under the card, for the rounded corners: the light of the dashboard's backdrop,
+    // over Theme.dashboardBackground, or, set only while something else moves there, the whole
+    // `background`. Its copy is live, and Qt redraws the window once more after every change of
+    // what a live one copies: kept for the light, that made the drift's 20 redraws a second 40.
+    property SoftLight light: null
     property Item background: null
 
-    // The background under the card, for the corners. A sixteenth of the size is
-    // enough for light with no edges, and cheap to redraw at each of the backdrop's
-    // steps; only the corner slivers ever show it.
+    // The background under the card, a sixteenth of the size: enough for light with no edges, as
+    // only the corner slivers ever show it.
     ShaderEffectSource {
         id: underCard
         visible: false
         width: root.width
         height: root.height
         sourceItem: root.roundedCorners ? root.background : null
-        sourceRect: {
-            const moved = root.x + root.y + root.width + root.height
-            const p = root.background ? root.mapToItem(root.background, 0, 0) : Qt.point(0, 0)
-            return Qt.rect(p.x, p.y, root.width, root.height)
-        }
+        sourceRect: Qt.rect(root.under(root.background).x, root.under(root.background).y, root.width, root.height)
         textureSize: Qt.size(Math.max(1, Math.ceil(root.width / 16)),
                              Math.max(1, Math.ceil(root.height / 16)))
         smooth: true
+    }
+    // Where the card's corner is on `item`, for a binding to follow as the card is placed: a
+    // method registers no dependency of its own.
+    function under(item) {
+        return item ? root.parent.mapToItem(item, root.x, root.y) : Qt.point(0, 0)
+    }
+    // A shape's fill takes a texture's own size for its place: this stretches each of its pixels
+    // over `cell` of the card's, from `at` on it.
+    function stretched(cell, at) {
+        const ratio = Screen.devicePixelRatio
+        return PlanarTransform.fromAffineMatrix(cell.width * ratio, 0, 0, cell.height * ratio, -at.x, -at.y)
     }
 
     // Rounded corners without masking the live map: routing this
     // constantly-repainting, interactive Map through a layer/MultiEffect mask
     // would force a full-surface FBO texture copy every frame. Instead we paint what lies under the card back
     // over the four corners: an odd-even Shape fills everything EXCEPT a rounded
-    // interior, leaving only the corner slivers covered, filled from `underCard`.
-    // A solid colour would show as dark squares on the moving backdrop. It costs
+    // interior, leaving only the corner slivers covered: the view's colour, and what lies on it.
+    // The colour alone would show as dark squares on the moving backdrop. It costs
     // nothing per map frame and — having no input handlers — lets
     // pan/pinch/wheel gestures fall straight through to the Map underneath. Gated
     // on roundedCorners so a full-screen map view can drop the overlay entirely.
@@ -696,7 +704,19 @@ Item {
             strokeWidth: 0
             strokeColor: "transparent"
             fillColor: Theme.dashboardBackground
-            fillItem: root.background ? underCard : null
+            PathRectangle { width: root.width; height: root.height; radius: 0 }
+            PathRectangle { width: root.width; height: root.height; radius: Theme.cardRadius }
+        }
+        ShapePath {
+            fillRule: ShapePath.OddEvenFill
+            strokeWidth: 0
+            strokeColor: "transparent"
+            fillColor: "transparent"
+            fillItem: root.background ? underCard : root.light
+            fillTransform: root.background
+                           ? root.stretched(Qt.size(root.width / underCard.textureSize.width,
+                                                    root.height / underCard.textureSize.height), Qt.point(0, 0))
+                           : root.light ? root.stretched(root.light.cell, root.under(root.light)) : Qt.matrix4x4()
             PathRectangle { width: root.width; height: root.height; radius: 0 }
             PathRectangle { width: root.width; height: root.height; radius: Theme.cardRadius }
         }

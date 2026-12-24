@@ -134,6 +134,8 @@ qt_add_executable(appfrontend_v2
     core/media/mediadata.cpp
     core/media/spectrumlevels.hh
     core/media/spectrumlevels.cpp
+    core/media/softlight.hh
+    core/media/softlight.cpp
     core/weather/weatherdata.hh
     core/weather/weatherdata.cpp
     core/weather/lightninglayer.hh

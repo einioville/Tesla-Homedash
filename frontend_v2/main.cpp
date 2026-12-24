@@ -29,6 +29,7 @@
 #include "core/map/roadnetwork.hh"
 #include "core/media/mediadata.hh"
 #include "core/media/mediaimageprovider.hh"
+#include "core/media/softlight.hh"
 #include "core/media/spectrumlevels.hh"
 #include "core/motiontimer.hh"
 #include "core/notification/notificationhandler.hh"
@@ -333,6 +334,7 @@ int main(int argc, char* argv[]) {
 
     qmlRegisterType<GraphSeries>("frontend_v2", 1, 0, "GraphSeries");
     qmlRegisterType<SpectrumLevels>("frontend_v2", 1, 0, "SpectrumLevels");
+    qmlRegisterType<SoftLight>("frontend_v2", 1, 0, "SoftLight");
     qmlRegisterType<LightningLayer>("frontend_v2", 1, 0, "LightningLayer");
     qmlRegisterType<CarMotion>("frontend_v2", 1, 0, "CarMotion");
     qmlRegisterType<MotionTimer>("frontend_v2", 1, 0, "MotionTimer");

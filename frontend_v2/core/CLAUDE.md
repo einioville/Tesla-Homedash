@@ -38,6 +38,20 @@ reads the frames.
   took half as long again on ~470 points as on the 39 cubics, and the polyline's joins speckled the
   translucent glow. Built only with `tracePath` (the line style), and again on a resize.
 
+## `SoftLight` — `media/softlight.{hh,cpp}`
+
+The backdrop's drifting light (`../items/media/MediaBackdrop.qml`, on the dashboard and the Media
+view), one small picture of half floats worked out on the CPU at each step (80 × 50 cells for the
+window, 0.2 ms on the dev box in a release build) and stretched over the item.
+
+- **Not drawn by the GPU, in place or through a layer.** In place its four gradients were 1.8 of the 5
+  million pixels every redraw of the dashboard shaded, whatever it was for; through a layer, each step
+  redraws the window twice (`../CLAUDE.md`, *Motion that keeps running*). The picture is within 4 levels
+  of 255 of the gradients drawn in place, nearly everywhere within 1.
+- **It is a texture provider**, and the map's rounded corners (`../items/tesla/TeslaMap.qml`) are filled
+  from it. A `ShapePath.fillItem` is placed by the texture's own size, so a small one needs a
+  `fillTransform` that stretches it (`stretched()`), or the fill shows the wrong part of it.
+
 ## `MotionTimer` — `motiontimer.{hh,cpp}`
 
 What steps motion that goes on for minutes (`../CLAUDE.md`, *Motion that keeps running*): the backdrop's
