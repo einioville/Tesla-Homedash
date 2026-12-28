@@ -337,16 +337,21 @@ else the symbol's.
   (to the whole of a ripple) passes through the car's box (`behindCar`). Under the car it is hidden
   only where the car is drawn, so a doubtful case goes there. What falls into the box is gone, as if
   it struck the car.
-- **Stepped every `Theme.carWeatherStepMs` (33 ms) on a `MotionTimer` while `live` and something shows or
-  fades**, as the battery's chevrons are: 30 frames a second while it rains, snows or blows,
-  measured; none in fog alone, with snow lying, or when clear — nor in a dry wind while driving,
+- **Stepped every `Theme.carWeatherStepMs` (50 ms) on a `MotionTimer` while `live` and something shows or
+  fades**, as the battery's chevrons are: 20 frames a second while it rains, snows or blows; none in fog alone, with snow lying, or when clear — nor in a dry wind while driving,
   whose streaks of air are not shown. Every weather value as shown — what falls and blows, the
   wet floor, the snow lying, the fog — is a `Fade` stepped on those steps, from where it was to
   what is wanted over `Theme.carWeatherFadeDuration`: a fade of what falls adds no frames to the
-  steps, the floor's or the fog's alone steps 30 times a second for its 3 s where an animation
+  steps, the floor's or the fog's alone steps 20 times a second for its 3 s where an animation
   would draw 60, and what stops falling fades out still moving; while the card is not live, each
   is set at once. The clock wraps every two hours, so the shader's
-  sines keep their precision. The Pi's cost is not measured.
+  sines keep their precision.
+  - **20 steps a second, as Nasu's and the backdrop's**, since each redraws the whole window: at 30
+    rain alone made half as many redraws again. A streak is about as long as it falls in a step
+    (0.35–0.65 m against 0.4), so it still reads as unbroken.
+  - What is the same for every particle at a step, the wind and its gusts' integral, is worked out
+    once in `WeatherEffects.qml` rather than at each vertex.
+  - Drawn at half size the streaks break into dots.
 - **The weather's frame is handed to the shader** (`carToWorld`, WeatherEffects' `sceneTransform`):
   for an instanced model Qt gives `MODEL_MATRIX` only the model's own local turn, and the car's
   turn and place above it go to the instances; read from it, the box round the car and the wind

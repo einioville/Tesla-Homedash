@@ -39,11 +39,16 @@ Node {
     property real clock: 0
 
     // m/s the air moves past the car, in its frame: its mean, and what the gusts add at their
-    // strongest (weather.vert swings between the two).
+    // strongest. The wind swings between the two over tens of seconds.
     readonly property real towardRad: weather.windToward * Math.PI / 180
     readonly property vector2d toward: Qt.vector2d(-Math.sin(towardRad), Math.cos(towardRad))
     readonly property vector2d windMean: toward.times(weather.wind).minus(Qt.vector2d(0, carSpeed))
     readonly property vector2d windGust: toward.times(weather.gust - weather.wind)
+    readonly property real gust: 0.5 + 0.25 * Math.sin(0.31 * clock) + 0.25 * Math.sin(0.83 * clock + 1.7)
+    readonly property vector2d wind: windMean.plus(windGust.times(gust))
+    // The gust's integral up to `clock`, as weather.vert's gustIntegral().
+    readonly property real gusted: 0.5 * clock - 0.25 * Math.cos(0.31 * clock) / 0.31
+                                   - 0.25 * Math.cos(0.83 * clock + 1.7) / 0.83
 
     readonly property real fallHeight: 6
 
@@ -92,6 +97,8 @@ Node {
             property real speed: layer.speed
             property vector2d windMean: root.windMean
             property vector2d windGust: root.windGust
+            property vector2d wind: root.wind
+            property real gusted: root.gusted
             property vector2d size: layer.size
             property color tint: layer.tint
         }

@@ -348,8 +348,8 @@ minutes steps on a timer, and animations are kept to moments.
 measured with music playing and each step of the backdrop drawn twice, 40 redraws a second for half
 of the GPU. Two rules keep them few:
 - **The timer is a `MotionTimer`** (`core/CLAUDE.md`), never a `Timer` of its own: all that run step
-  together. Rain, a charge at home and music redrew the window 84 times a second on timers of their
-  own, 30 on the one.
+  together. Rain at 30 steps a second, a charge at home and music redrew the window 84 times a
+  second on timers of their own, 30 on the one.
 - **Nothing that keeps moving is copied by a live `ShaderEffectSource` or a `layer`**: Qt redraws the
   window once more after every change of what one copies, so 20 steps a second are 40 redraws. Read
   the thing's own texture instead: a `View3D` is a texture provider (the 3D car's reflection), and so is
@@ -375,10 +375,10 @@ charger's plug only for the 3 s it moves, and the charger's coming and going for
 the car charges at home 30 times a second for the 1.2 s of each 3 s that a pulse runs along its
 cable. Nasu, the plush round the parked car, steps 20 times a second; she and the pulse are drawn in
 views of their own, so the window is redrawn but not the car. Its battery bar's chevrons step 20 times a second while the car charges and the
-dashboard is current, and the weather round it 30 times a second while rain, snow or a wind of
+dashboard is current, and the weather round it 20 times a second while rain, snow or a wind of
 4 m/s or more is reported near the home and the dashboard is current. Under the screensaver and
 with the panel off, the card counts as not current (`items/car/CLAUDE.md`, *What it costs the
-Pi*): a hidden view's `View3D` asks for a frame at each step all the same — 30 a second in rain
+Pi*): a hidden view's `View3D` asks for a frame at each step all the same — 20 a second in rain
 with the view host hidden, measured.
 
 **A timer's step inside an item hidden as an effect's source** (`visible: false` with
