@@ -38,9 +38,14 @@ function between(a, b, t) {
     return place(mix(a.x, b.x, t), mix(a.z, b.z, t), mix(a.yaw, b.yaw, t));
 }
 
+// Somewhere beside the driver's door, facing ahead.
+function start() {
+    return place(1.70 + Math.random() * .32, .06 + Math.random() * 1.08, .08);
+}
+
 function create() {
     return {
-        here: place(1.70 + Math.random() * .32, .06 + Math.random() * 1.08, .08),
+        here: start(),
         age: 0,
         queue: [],
         elapsed: 0,
@@ -140,7 +145,8 @@ function still(s, seconds, kind, focus) {
     });
 }
 
-function steps(s, points, kind, rate) {
+// `to`, for a turn, is the heading she looks for while her body follows.
+function steps(s, points, kind, rate, to) {
     let l = foot(s.here, 1), r = foot(s.here, -1);
     const count = points.length - 1;
     const swing = kind === "walk" && count > 12 && s.trips > 0 && s.age - s.lastWave > 22 && Math.random() < .22;
@@ -174,6 +180,7 @@ function steps(s, points, kind, rate) {
             special: i >= first && i < first + span ? action : "",
             index: i - first,
             duration: rate * slow * (1 + turn * .4),
+            to: to,
             gaze: 0
         });
         l = left;
@@ -183,7 +190,7 @@ function steps(s, points, kind, rate) {
     s.here = points[count];
 }
 
-function turnTo(s, yaw) {
+function turnTo(s, yaw, focus) {
     const delta = wrap(yaw - s.here.yaw);
     if (Math.abs(delta) < .11)
         return;
@@ -193,7 +200,7 @@ function turnTo(s, yaw) {
         const t = i === 0 ? 0 : i === n ? 1 : (i - .5) / (n - 1);
         path.push(place(s.here.x, s.here.z, s.here.yaw + delta * t));
     }
-    steps(s, path, "turn", .242);
+    steps(s, path, "turn", .242, focus === undefined ? yaw : focus);
 }
 
 function trip(s, eye) {
@@ -234,7 +241,7 @@ function trip(s, eye) {
         const look = Math.atan2(clamp(p.x, -.89, .89) - p.x, clamp(p.z, -2.17, 2.17) - p.z);
         const diff = wrap(look - p.yaw);
         if (Math.abs(diff) > .65)
-            turnTo(s, look - Math.sign(diff) * .38);
+            turnTo(s, look - Math.sign(diff) * .38, look);
         still(s, 1.64 + Math.random() * 1.58, "inspect", wrap(look - s.here.yaw));
     } else {
         still(s, visible ? .93 + Math.random() * 2.9 : .42 + Math.random() * .76, "idle", 0);
@@ -242,17 +249,20 @@ function trip(s, eye) {
     s.trips++;
 }
 
+// Drops the walk under way, to go on from `here`.
+function restart(s, here) {
+    s.here = here;
+    s.queue = [];
+    s.next = 0;
+    s.elapsed = 0;
+}
+
 function advance(s, dt, eye, freeRear) {
-    // A newly displayed charger can occupy the space behind the car.
-    if (s.freeRear && !freeRear) {
-        if (s.current)
-            s.here = s.current;
-        if (!freeRear && !allowed(s.here.x, s.here.z, false))
-            s.here = place(1.84, .6, 0);
-        s.queue = [];
-        s.next = 0;
-        s.elapsed = 0;
-    }
+    // The rear closes for a charger, a cable or a lid: a walk that would go there ends. Caught
+    // in it, she stands until she is taken elsewhere (WanderingPiglet's `astray`).
+    if (s.freeRear && !freeRear && s.current
+            && s.queue.slice(s.next).some(k => !allowed(k.b.x, k.b.z, false)))
+        restart(s, s.current);
     s.freeRear = freeRear;
     s.elapsed += dt;
     s.age += dt;
@@ -279,9 +289,13 @@ function advance(s, dt, eye, freeRear) {
     const lift = smooth((t - .03) / .94);
     const active = moving ? (k.start ? smooth(t) : k.stop ? smooth(1 - t) : 1) : 0;
     const lead = moving ? wrap((s.queue[s.next + 1] || k).b.yaw - p.yaw) : 0;
-    const gaze = k.kind === "notice" ? smooth(t * 1.6) : smooth(t * 4) * smooth((1 - t) * 4);
-    const target = k.gaze * gaze + clamp(lead, -.52, .52) * active;
-    s.look = mix(s.look, target, 1 - Math.exp(-dt * 9));
+    // Turning, the head goes first and keeps to where she is turning, as the body catches up.
+    const gaze = k.kind === "notice" ? 1 : smooth((1 - t) * 4);
+    const target = k.kind === "turn" ? clamp(wrap(k.to - p.yaw), -.57, .57)
+                                     : k.gaze * gaze + clamp(lead, -.52, .52) * active;
+    // Never faster than a head turns, radians a second.
+    const quickest = 2.4 * dt;
+    s.look += clamp((target - s.look) * (1 - Math.exp(-dt * 9)), -quickest, quickest);
     return {
         x: p.x,
         z: p.z,

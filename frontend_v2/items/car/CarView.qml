@@ -558,47 +558,107 @@ Item {
     // The charger's cable while the car charges: a green pulse in the battery bar's charging green
     // runs from the zappi into the car, starting slow and speeding up (t², the user's choice in a
     // protoboard round), every carPulseIntervalMs. Stepped on a timer only while it runs, as the
-    // cable glows for hours. Only an export whose moving lead has a material of its own,
-    // Zappi_Tether, with its u along the cable (tether.vert), takes it; the rest keep their cable.
+    // cable glows for hours, and drawn in a view of its own (`pulseStage`): in the car's scene each
+    // step drew the car again. The car's view leaves its cable open for the glow under it to show
+    // through (tether.frag), so whatever hides the cable hides the glow. Only an export whose moving
+    // lead has a material of its own, Zappi_Tether, with its u along the cable (tether.vert), takes
+    // it; the rest keep their cable.
+    readonly property bool pulsing: live && charging && home >= 1 && plug.progress >= 1 && pulseLoader.glowing !== null
     CustomMaterial {
         id: tetherMaterial
 
         property bool fitted: false
         property color cableColor
         property real cableRoughness
+        property real open: root.pulsing ? 1 : 0
+
+        shadingMode: CustomMaterial.Shaded
+        cullMode: Material.NoCulling
+        fragmentShader: "qrc:/resources/car/tether.frag"
+    }
+    CustomMaterial {
+        id: pulseMaterial
+
         property color pulseColor: Theme.carBatteryCharging
-        property real pulseStrength: 4
         property real pulseLength: 0.1
         property real head: -1
 
         shadingMode: CustomMaterial.Shaded
         cullMode: Material.NoCulling
         vertexShader: "qrc:/resources/car/tether.vert"
-        fragmentShader: "qrc:/resources/car/tether.frag"
+        fragmentShader: "qrc:/resources/car/pulse.frag"
     }
-    function fitTether() {
-        const found = [chargerLoader.item]
+    // The cable of the charger loaded as `charger`, null where it cannot take the pulse.
+    function tetherOf(charger) {
+        const found = charger ? [charger] : []
         for (let i = 0; i < found.length; ++i) {
             const node = found[i]
+            if (node instanceof Model && node.objectName === "Zappi_Tether") {
+                const own = node.materials[0]
+                return own instanceof PrincipledMaterial && own.objectName === "Zappi_Tether" ? node : null
+            }
             for (const child of node.children)
                 found.push(child)
-            if (!(node instanceof Model) || node.objectName !== "Zappi_Tether")
-                continue
-            const own = node.materials[0]
-            if (!(own instanceof PrincipledMaterial) || own.objectName !== "Zappi_Tether")
-                return
-            tetherMaterial.cableColor = own.baseColor
-            tetherMaterial.cableRoughness = own.roughness
-            node.materials = [tetherMaterial]
-            tetherMaterial.fitted = true
-            return
         }
+        return null
+    }
+    function fitTether() {
+        const cable = tetherOf(chargerLoader.item)
+        if (!cable)
+            return
+        tetherMaterial.cableColor = cable.materials[0].baseColor
+        tetherMaterial.cableRoughness = cable.materials[0].roughness
+        cable.materials = [tetherMaterial]
+        tetherMaterial.fitted = true
+    }
+
+    // The glow alone: the charger once more, only its cable shown, as a scene of its own is what
+    // keeps the car's from being redrawn, and the model's skin bends the cable only within its scene.
+    Node {
+        id: pulseStage
+
+        Node {
+            eulerRotation.y: root.yaw + root.frontQuarter
+
+            Node {
+                scale: Qt.vector3d(framing.scale, framing.scale, framing.scale)
+                position: framing.center.times(-framing.scale)
+
+                Loader3D {
+                    id: pulseLoader
+
+                    property Model glowing: null
+
+                    active: root.charging && root.home > 0 && tetherMaterial.fitted
+                    source: root.chargerSource
+                    onLoaded: {
+                        const lead = root.tetherOf(item)
+                        const found = [item]
+                        for (let i = 0; i < found.length; ++i) {
+                            if (found[i] instanceof Model)
+                                found[i].visible = found[i] === lead
+                            for (const child of found[i].children)
+                                found.push(child)
+                        }
+                        lead.materials = [pulseMaterial]
+                        glowing = lead
+                    }
+                    onActiveChanged: if (!active) glowing = null
+                }
+            }
+        }
+    }
+    Binding {
+        target: pulseLoader.item
+        when: pulseLoader.item !== null
+        property: "connectionProgress"
+        value: plug.progress
     }
     Timer {
         interval: Theme.carPulseIntervalMs
         repeat: true
         triggeredOnStart: true
-        running: root.live && root.charging && root.home >= 1 && plug.progress >= 1 && tetherMaterial.fitted
+        running: root.pulsing
         onTriggered: {
             pulse.age = 0
             pulse.running = true
@@ -606,7 +666,7 @@ Item {
         onRunningChanged: {
             if (!running) {
                 pulse.running = false
-                tetherMaterial.head = -1
+                pulseMaterial.head = -1
             }
         }
     }
@@ -621,15 +681,16 @@ Item {
             age += ms
             const t = age / Theme.carPulseTravelMs
             // Run on past the plug by the pulse's length, so it leaves the cable whole.
-            tetherMaterial.head = t < 1 ? t * t * (1 + tetherMaterial.pulseLength) : -1
+            pulseMaterial.head = t < 1 ? t * t * (1 + pulseMaterial.pulseLength) : -1
             if (t >= 1)
                 running = false
         }
     }
-    // The charger's light brightens as each pulse leaves it, over a tenth of a second, and fades
-    // back, as the real one's beats with the charge: in the pulse's own steps, so it draws no more.
-    readonly property real chargerBeat: tetherMaterial.head < 0 ? 0
-        : Math.min(1, tetherMaterial.head / 0.01) * Math.max(0, 1 - tetherMaterial.head / 0.45)
+    // The charger's light on the floor brightens as each pulse leaves it, over a tenth of a second,
+    // and fades back, as the real one's beats with the charge: in the pulse's own steps, so it draws
+    // no more. The bolt keeps still: it is in the car's scene, which each step would draw again.
+    readonly property real chargerBeat: pulseMaterial.head < 0 ? 0
+        : Math.min(1, pulseMaterial.head / 0.01) * Math.max(0, 1 - pulseMaterial.head / 0.45)
 
     // The first cable state heard, at the start or once the car is measured, is shown as it is: a
     // car already plugged in comes up with its port open and the plug in.
@@ -655,7 +716,7 @@ Item {
         NumberAnimation { duration: Theme.carDriveDuration; easing.type: Easing.InOutCubic }
     }
     // How many times farther off the camera rests than it does with the car alone.
-    readonly property real backedOff: camera.restDistance / camera.fitted
+    readonly property real backedOff: (1 + floorMargin) * camera.restDistance / camera.fitted
 
     // The charger's box in the model's space is the one the import wrote into its QML
     // (scripts/annotate-car-model.py), since its meshes load only once shown.
@@ -701,8 +762,7 @@ Item {
         value: {
             // The colour in linear light, as an emission is given, five times over.
             const light = root.chargerLight
-            const strength = 5 * light.a * (1 + 0.8 * root.chargerBeat)
-            return Qt.vector3d(Math.pow(light.r, 2.2), Math.pow(light.g, 2.2), Math.pow(light.b, 2.2)).times(strength)
+            return Qt.vector3d(Math.pow(light.r, 2.2), Math.pow(light.g, 2.2), Math.pow(light.b, 2.2)).times(5 * light.a)
         }
     }
 
@@ -805,14 +865,60 @@ Item {
         }
     }
 
-    MotionTimer {
-        running: root.live && visitor.active && visitor.visible && visitor.status === Loader3D.Ready
-        interval: 50
-        onStep: (ms) => visitor.item.advance(ms / 1000)
+    // Nasu, on the floor while the car is parked (CLAUDE.md, *Nasu on the floor*). She fades out
+    // while a side door is open, and to be put elsewhere where the rear closes round her.
+    readonly property bool visitorStays: parked && ready && drive === 0
+    readonly property bool visitorWelcome: visitorStays && visitor.item !== null && !visitor.item.astray
+                                           && !driverDoorOpen && !passengerDoorOpen
+                                           && !rearLeftDoorOpen && !rearRightDoorOpen
+    property real visitorShown: visitorWelcome ? 1 : 0
+    Behavior on visitorShown {
+        enabled: root.live
+        NumberAnimation { duration: 350; easing.type: Easing.InOutQuad }
+    }
+    onVisitorShownChanged: {
+        if (visitorShown === 0 && visitor.item?.astray)
+            Qt.callLater(() => visitor.item?.reappear())
+    }
+    // Whether she is drawn over the car or under it: over it where she is beyond one of its sides
+    // and the camera is beyond the same one, so that nothing of the car can stand before her.
+    readonly property bool visitorInFront: {
+        const at = visitor.item?.position ?? Qt.vector3d(0, 0, 0)
+        const away = camera.z * Math.cos(pitch * Math.PI / 180)
+        const turn = (yaw + frontQuarter) * Math.PI / 180
+        const beyond = (she, eye, side) => she * eye > 0 && Math.abs(she) > side && Math.abs(eye) > side
+        return beyond(at.x, -away * Math.sin(turn), framing.size.x * framing.scale / 2)
+            || beyond(at.z, away * Math.cos(turn), framing.size.z * framing.scale / 2)
     }
 
-    // The scene both views draw: the car, its shadow, the floor's pool of light and the studio
-    // it is all lit by. A node of its own that each view imports, as Qt shares one scene
+    MotionTimer {
+        running: root.live && root.visitorShown > 0
+        interval: 50
+        onStep: (ms) => visitor.item?.advance(ms / 1000)
+    }
+
+    // Her scene, apart from the car's: every view that imports a scene is redrawn whenever anything
+    // in it changes, so in the car's each of her steps drew the car and its reflection again.
+    Node {
+        id: visitorStage
+
+        Node {
+            eulerRotation.y: root.yaw + root.frontQuarter
+
+            Loader3D {
+                id: visitor
+                active: root.visitorStays || root.visitorShown > 0
+                y: root.floorY
+                sourceComponent: WanderingPiglet {
+                    cameraYaw: -root.yaw - root.frontQuarter
+                    freeRear: !root.chargerShown && !root.cableConnected
+                              && !root.chargePortOpen && !root.trunkOpen
+                }
+            }
+        }
+    }
+
+    // The scene both views draw: the car, its shadow and the studio it is all lit by. A node of its own that each view imports, as Qt shares one scene
     // between views; owned by one view and imported by the other, it drew in neither.
     Node {
         id: stage
@@ -820,38 +926,6 @@ Item {
         Texture {
             id: studio
             source: "qrc:/resources/car/studio.ktx"
-        }
-
-        // A faint pool of the studio's light on the floor round the car, as under Tesla's.
-        // Round, so it need not turn with the car. It and the snow are drawn first, under the shadow
-        // and the charger's light (depthBias), which are sorted by how far off their middles are.
-        FloorDisc {
-            visible: framing.measured && root.drive < 1
-            y: root.floorY + 0.001
-            across: framing.carLength * 1.9
-            depthBias: 10
-            opacity: 0.14 * (1 - root.drive)
-            stops: [
-                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
-                GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0.6) },
-                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
-            ]
-        }
-
-        // Snow lying round the car while the station reports some: a soft white disc over the
-        // pool. Gone while driving, as the pool is.
-        FloorDisc {
-            visible: framing.measured && root.drive < 1 && opacity > 0
-            y: root.floorY + 0.0015
-            across: framing.carLength * 2.6
-            depthBias: 10
-            tint: "#e8edf2"
-            opacity: 0.8 * root.snowCover * (1 - root.drive)
-            stops: [
-                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
-                GradientStop { position: 0.6; color: Qt.rgba(1, 1, 1, 0.85) },
-                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
-            ]
         }
 
         Node {
@@ -901,21 +975,6 @@ Item {
                     }
                 }
 
-                // The visitor shares the car's floor and reflection, outside the imported
-                // model so neither the measured car box nor its paint pass includes her.
-                Loader3D {
-                    id: visitor
-                    active: root.parked && root.ready && root.drive === 0
-                    visible: !root.driverDoorOpen && !root.passengerDoorOpen
-                             && !root.rearLeftDoorOpen && !root.rearRightDoorOpen
-                    y: root.floorY
-                    sourceComponent: WanderingPiglet {
-                        cameraYaw: -root.yaw - root.frontQuarter
-                        freeRear: !root.chargerShown && !root.cableConnected
-                                  && !root.chargePortOpen && !root.trunkOpen
-                    }
-                }
-
                 // The charger's lamp by night, warm on the car's roof and the charger: a spot from
                 // the lamp aimed at the middle of the roof, lighting nothing but these two. The
                 // scene's only light, the studio staying as it is; the paint and the glass take it
@@ -931,22 +990,6 @@ Item {
                     coneAngle: 70
                     innerConeAngle: 25
                     castsShadow: false
-                }
-
-                // The charger's light on the floor round its pole.
-                FloorDisc {
-                    visible: root.home > 0 && opacity > 0
-                    position: Qt.vector3d(homeFrame.foot.x, root.floorY + 0.003, homeFrame.foot.z)
-                    across: 2.6
-                    tint: Qt.rgba(root.chargerLight.r, root.chargerLight.g, root.chargerLight.b, 1)
-                    opacity: (0.73 + 0.2 * root.chargerBeat) * root.chargerLight.a * root.home
-                    stops: [
-                        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
-                        GradientStop { position: 0.3; color: Qt.rgba(1, 1, 1, 0.72) },
-                        GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.32) },
-                        GradientStop { position: 0.8; color: Qt.rgba(1, 1, 1, 0.08) },
-                        GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
-                    ]
                 }
 
                 // A soft shadow under the car in place of shadow mapping: a lit ground would cover
@@ -1000,12 +1043,14 @@ Item {
         }
     }
 
-    // The car's camera again, for a view with a scene of its own.
+    // The car's camera again, for a view with a scene of its own, or mirrored below the floor.
     component Eye: Node {
+        property bool mirrored: false
         readonly property alias camera: eye
 
+        y: mirrored ? 2 * root.floorY : 0
         z: root.pivotZ
-        eulerRotation.x: -root.pitch
+        eulerRotation.x: mirrored ? root.pitch : -root.pitch
 
         // `view.camera`, not the `camera` id, which here is the property above.
         PerspectiveCamera {
@@ -1015,6 +1060,16 @@ Item {
             clipFar: view.camera.clipFar
             z: view.camera.z
         }
+    }
+
+    // The car's studio, exposure and fog, for the other views of what stands on its floor.
+    component Scenery: SceneEnvironment {
+        backgroundMode: SceneEnvironment.Transparent
+        tonemapMode: SceneEnvironment.TonemapModeFilmic
+        lightProbe: studio
+        probeExposure: view.environment.probeExposure
+        probeOrientation: view.environment.probeOrientation
+        fog: view.environment.fog
     }
 
     // The weather round the car (WeatherEffects.qml) in two views of its own, seen by the car's
@@ -1168,31 +1223,42 @@ Item {
             width: root.width
             height: root.height
             importScene: stage
-            camera: mirrorCamera
+            camera: mirrorEye.camera
             explicitTextureWidth: Math.ceil(width / 2)
             explicitTextureHeight: Math.ceil(height / 2)
-            environment: SceneEnvironment {
-                backgroundMode: SceneEnvironment.Transparent
-                tonemapMode: SceneEnvironment.TonemapModeFilmic
-                lightProbe: studio
-                probeExposure: view.environment.probeExposure
-                probeOrientation: view.environment.probeOrientation
-                fog: view.environment.fog
-            }
+            environment: Scenery {}
 
-            Node {
-                y: 2 * root.floorY
-                z: root.pivotZ
-                eulerRotation.x: root.pitch
+            Eye { id: mirrorEye; mirrored: true }
+        }
 
-                PerspectiveCamera {
-                    id: mirrorCamera
-                    fieldOfView: camera.fieldOfView
-                    clipNear: camera.clipNear
-                    clipFar: camera.clipFar
-                    z: camera.z
-                }
-            }
+        // Nasu's, drawn into the same effect.
+        View3D {
+            id: visitorMirror
+            visible: mirror.visible && root.visitorShown > 0
+            width: root.width
+            height: root.height
+            importScene: visitorStage
+            camera: visitorMirrorEye.camera
+            explicitTextureWidth: mirror.explicitTextureWidth
+            explicitTextureHeight: mirror.explicitTextureHeight
+            environment: Scenery {}
+
+            Eye { id: visitorMirrorEye; mirrored: true }
+        }
+
+        // The glow in the charger's cable.
+        View3D {
+            id: pulseMirror
+            visible: mirror.visible && root.pulsing
+            width: root.width
+            height: root.height
+            importScene: pulseStage
+            camera: pulseMirrorEye.camera
+            explicitTextureWidth: mirror.explicitTextureWidth
+            explicitTextureHeight: mirror.explicitTextureHeight
+            environment: Scenery { fog: null }
+
+            Eye { id: pulseMirrorEye; mirrored: true }
         }
     }
     ShaderEffect {
@@ -1200,6 +1266,11 @@ Item {
         visible: mirror.visible
 
         property var source: mirror
+        property var visitor: visitorMirror
+        property real visitorShown: root.visitorShown
+        property real visitorInFront: root.visitorInFront ? 1 : 0
+        property var pulse: pulseMirror
+        property real pulsing: root.pulsing ? 1 : 0
         // OpenGL's textures begin at the bottom row, the other APIs' at the top.
         property real fromBottom: GraphicsInfo.api === GraphicsInfo.OpenGL ? 1 : 0
         property real floorLine: root.screenFraction(root.floorY, root.pitch, camera.z, -root.pivotZ)
@@ -1305,6 +1376,101 @@ Item {
         }
     }
 
+    // The floor round the car, in a view of its own under Nasu's and the car's: in the car's, it
+    // would be drawn over her where she is behind the car, and each step of the charger's light
+    // would draw the car again.
+    View3D {
+        anchors.fill: parent
+        visible: framing.measured && root.drive < 1
+        camera: floorEye.camera
+        environment: Scenery {}
+
+        Eye { id: floorEye }
+
+        // A faint pool of the studio's light on the floor round the car, as under Tesla's.
+        // Round, so it need not turn with the car. It and the snow are drawn first, under the
+        // charger's light (depthBias), as they are sorted by how far off their middles are.
+        FloorDisc {
+            y: root.floorY + 0.001
+            across: framing.carLength * 1.9
+            depthBias: 10
+            opacity: 0.14 * (1 - root.drive)
+            stops: [
+                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
+                GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0.6) },
+                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
+            ]
+        }
+
+        // Snow lying round the car while the station reports some: a soft white disc over the
+        // pool. Gone while driving, as the pool is.
+        FloorDisc {
+            visible: opacity > 0
+            y: root.floorY + 0.0015
+            across: framing.carLength * 2.6
+            depthBias: 10
+            tint: "#e8edf2"
+            opacity: 0.8 * root.snowCover * (1 - root.drive)
+            stops: [
+                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
+                GradientStop { position: 0.6; color: Qt.rgba(1, 1, 1, 0.85) },
+                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
+            ]
+        }
+
+        Node {
+            eulerRotation.y: root.yaw + root.frontQuarter
+
+            // The charger's light on the floor round its pole.
+            FloorDisc {
+                visible: root.home > 0 && opacity > 0
+                position: Qt.vector3d(homeFrame.foot.x, root.floorY + 0.003, homeFrame.foot.z)
+                across: 2.6
+                tint: Qt.rgba(root.chargerLight.r, root.chargerLight.g, root.chargerLight.b, 1)
+                opacity: (0.73 + 0.2 * root.chargerBeat) * root.chargerLight.a * root.home
+                stops: [
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
+                    GradientStop { position: 0.3; color: Qt.rgba(1, 1, 1, 0.72) },
+                    GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.32) },
+                    GradientStop { position: 0.8; color: Qt.rgba(1, 1, 1, 0.08) },
+                    GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
+                ]
+            }
+        }
+    }
+
+    // Nasu, over the car's view or under it (`visitorInFront`).
+    View3D {
+        anchors.fill: parent
+        z: root.visitorInFront ? 1 : 0
+        visible: root.visitorShown > 0
+        opacity: root.visitorShown
+        importScene: visitorStage
+        camera: visitorEye.camera
+        environment: Scenery {
+            antialiasingMode: SceneEnvironment.MSAA
+            antialiasingQuality: SceneEnvironment.Medium
+        }
+
+        Eye { id: visitorEye }
+    }
+
+    // The glow in the charger's cable, seen through the car's view, which adds the cable's own light
+    // and fog.
+    View3D {
+        anchors.fill: parent
+        visible: root.pulsing
+        importScene: pulseStage
+        camera: pulseEye.camera
+        environment: Scenery {
+            fog: null
+            antialiasingMode: SceneEnvironment.MSAA
+            antialiasingQuality: SceneEnvironment.Medium
+        }
+
+        Eye { id: pulseEye }
+    }
+
     View3D {
         id: view
         anchors.fill: parent
@@ -1403,12 +1569,13 @@ Item {
         }
     }
 
-    WeatherView { side: 1 }
+    WeatherView { side: 1; z: 1 }
 
     // Fog round the car: a haze over the card's edges, clear where the car stands, which the
     // car's own fog (`view`'s Fog) carries into its far side.
     Shape {
         anchors.fill: parent
+        z: 1
         visible: root.fog > 0
         opacity: root.fog
         ShapePath {

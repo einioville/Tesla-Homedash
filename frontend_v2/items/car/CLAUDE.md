@@ -11,21 +11,35 @@ the controls over it, each a `CarCallout.qml`. `BatteryBar.qml` is the bar at th
 
 ## Nasu on the floor
 
-In Park, a `Loader3D` on `carPlace` adds the plush to the shared main and reflection
-scene. It is a sibling of the imported model, outside the bounds and paint pass.
-The parked camera backs off to leave space for the feet. A 50 ms `MotionTimer`
-steps the pose only on the current card. A side door opening hides the visitor,
-and leaving Park unloads it.
+The plush that wanders round the car while it is parked (`piglet/`). Only her mesh and maps are
+bundled; the car and the charger stay outside git.
+
+- **She has a scene of her own (`visitorStage`), in two views of her own**: herself, and her
+  reflection, which `carreflection.frag` lays with the car's, the nearer over the farther. Every view
+  that imports a scene is redrawn whenever anything in it changes, so in the car's `stage` each of
+  her 20 steps a second drew the car and its reflection again: 400 draw calls and 880 000 vertices
+  a step, against 4 and 48 000. On the software renderer (`llvmpipe`, 4 threads) a step took 79 ms
+  and she got 12.7 a second, against 15 ms and all 20. The Pi's cost is not measured.
+- **Her view goes over the car's or under it** (`visitorInFront`), as no depth is shared: over it where
+  she is beyond one of the car's sides and the camera is beyond the same one. That holds as
+  `Wander.js` keeps her clear of the car. The floor's pool and snow are a view of their own under
+  both, or they would be drawn over her behind the car.
+- **She fades in and out** (`visitorShown`): in once parked, out while a side door is open and on
+  leaving Park, which then unloads her. When the rear closes round her, for the charger, a cable or
+  the trunk (`freeRear`), she is `astray`: she fades out and comes back by the driver's door.
+- The parked camera stands 13 % farther off for her (`floorMargin`), which `backedOff` counts, so the
+  nearest zoom and the paint's level of detail are for the same distance as without her.
 
 `piglet/Wander.js` chooses a new curved walk after each pause. Distances are in
-metres around the centred 4.7 m car. The sampled curves must clear the closed car
-and leave the rear free for the charger, cable or open trunk. The alternating feet
-land at the next support position and the two leg joints reach each ankle. This
-also lets the toy turn with short steps. `Motion.js` holds the upper-body rotations
+metres around the centred 4.7 m car. The alternating feet land at the next support position and the
+two leg joints reach each ankle, so no foot slides, turning on the spot included. Her head turns
+first and her body follows it. `Motion.js` holds the upper-body rotations
 sampled at 30 Hz from the five plush actions in rig order (chest, head, both
 ears and tips, both arms and paws). `Plush.qml` binds them to the Qt 6.12 skin.
-Only the independently modelled plush mesh and maps are bundled. The external
-car and charger assets are still separate.
+
+She stands 40 to 80 px tall, so her mesh carries two levels of detail, 16 000 and 8 000 triangles of
+its 29 000, and her maps are 512 × 768. At 2 000 triangles an eye and the eyebrows went. The levels
+join vertices only where position and UV agree, or the shirt's pink would run into the skin.
 
 ## The stats round the car
 
@@ -151,11 +165,19 @@ model's, so moving the charger takes a new export, not a change here.
 - **While the car charges, a green pulse runs along the cable into the car** every
   `Theme.carPulseIntervalMs` (3 s): a tenth of the cable long, in the battery bar's charging green,
   starting slow at the zappi and speeding up (t²) over `carPulseTravelMs` (1.2 s), the user's pick
-  of four. `fitTether()` swaps the moving lead's own material, `Zappi_Tether`, for `tetherMaterial`
-  (`resources/car/tether.{vert,frag}`), which keeps the model's colour and roughness and adds the
-  pulse at `head`, along the lead's u (0 at the zappi, 1 at the plug). An export whose lead shares
-  the coils' material keeps its cable plain. Only while the plug is in, the charger fully shown and
-  the card live; stepped every `carPulseStepMs`, so 36 redraws a pulse and none between.
+  of four. Only while the plug is in, the charger fully shown and the card live (`pulsing`); stepped
+  every `carPulseStepMs`, so 36 redraws of the window a pulse and none for it between.
+  - **The glow is a view of its own under the car's (`pulseStage`), seen through the cable.** In the
+    car's scene each step drew the car, the charger and their reflection again, 460 draw calls.
+    `fitTether()` gives the moving lead `tetherMaterial` (`tether.frag`): the model's colour and
+    roughness, but while `pulsing` written with alpha 0, so what lies under the car's view shows
+    through the cable and nowhere else. The car's own depth thus decides where the glow is hidden.
+    Under it a second copy of the charger, only its cable shown, is black but for the pulse at
+    `head`, along the lead's u (`pulse.frag`; 0 at the zappi, 1 at the plug). A second copy, as the
+    model's skin and the shared scene would tie it to the car's. The reflection has its own.
+  - On `llvmpipe` (4 threads) a redraw while charging averaged 39 ms and 16 a second, and takes
+    16 ms at the full 24. The Pi's cost is not measured.
+  - An export whose lead shares the coils' material keeps its cable plain (`tetherOf()`).
 - **The lamp is on between sunset and sunrise at the home** (`WeatherUtil.dayness`, the Weather
   view's sun times, looked at once a minute while at home): its lens glows, and a warm `SpotLight`
   from the lamp aims at the middle of the car's roof. **The scene's only light, scoped to the car and
@@ -168,10 +190,11 @@ model's, so moving the charger takes a new export, not a change here.
   `Theme.carChargerLights`; how the backend knows is in `backend/src/myenergi_service/CLAUDE.md`): the
   bolt, and a pool of the same colour on the floor round the pole's foot, since the bolt is a pixel or two
   at rest. The user's pick over the bolt alone, a glow behind the charger and an icon over it. Dark with no
-  car connected, and while the state is not known. While the car charges both brighten as each pulse
-  leaves along the cable (`chargerBeat`), in the pulse's own steps, so they draw no frame of their own.
-  The snow and the studio's pool are drawn before it (`depthBias`): sorted by distance alone, the snow
-  lay over it and all but hid it.
+  car connected, and while the state is not known. While the car charges the pool brightens as each
+  pulse leaves along the cable (`chargerBeat`), in the pulse's own steps, so it draws no frame of its own.
+  It lies in the floor's view, so a step does not draw the car again; the bolt is in the car's scene and
+  keeps still. The snow and the studio's pool are drawn before it (`depthBias`): sorted by distance
+  alone, the snow lay over it and all but hid it.
 
 ## The zoom
 
@@ -611,14 +634,13 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
     scene. Owned by the main view and imported by the mirror declared before it, it drew in neither
     view — nothing at all, with no warning.
   - **The mirror is shown by a `ShaderEffect` from its own texture**, and lies itself in an item
-    clipped to nothing. Through a layer of its own it was a frame late, and every change of the car, a
-    pulse along the charger's cable included, redrew the whole window twice. OpenGL's texture begins at the bottom
+    clipped to nothing. Through a layer of its own it was a frame late, and every change of the car
+    redrew the whole window twice. OpenGL's texture begins at the bottom
     row, which the shader is told (`fromBottom`). Hidden, or at opacity 0, a `View3D`
     renders nothing, so its texture stays empty.
 - **A faint pool of light on the floor**, a round textured quad 1.9 car lengths across at opacity
   0.14, as Tesla's car stands on a lit floor; the card shows no beams or rays (the user's choice).
-  It lies a hair below the shadow, so it is the farther of the two transparent quads and drawn
-  under it, and it faces up, so the mirror's camera culls it out of the reflection.
+  It and the snow are in a view of their own under the car's (*Nasu on the floor*).
 - **A soft shadow from a textured quad** under the car, turning with it, instead of a shadow map:
   a lit ground would hide the card behind, and a shadow map is redrawn at every turn.
 - **MSAA**, `antialiasingQuality: Medium`, which asks for 2 samples; Mesa's V3D driver
