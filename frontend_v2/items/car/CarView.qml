@@ -1070,6 +1070,69 @@ Item {
         }
     }
 
+    // Which part of a picture `wide` by `tall` pixels of this whole view, or of its mirrored one, holds
+    // Nasu: a square, in whole pixels, from the picture's top left. Its side is for her nearest to the
+    // camera anywhere on her walks, in steps, as a view given another size makes its textures anew.
+    function visitorPart(mirrored, wide, tall) {
+        const middle = 0.36, reach = 0.5, farthest = 3.2
+        const turn = (yaw + frontQuarter) * Math.PI / 180
+        const tilt = (mirrored ? -pitch : pitch) * Math.PI / 180
+        const x = visitor.item?.x ?? 0, z = visitor.item?.z ?? 0
+        const across = x * Math.cos(turn) + z * Math.sin(turn)
+        const out = z * Math.cos(turn) - x * Math.sin(turn) - pivotZ
+        const over = (mirrored ? -floorY : floorY) + middle
+        const up = over * Math.cos(tilt) - out * Math.sin(tilt)
+        const toward = over * Math.sin(tilt) + out * Math.cos(tilt)
+        // Pixels a metre covers at a metre's distance.
+        const focal = tall / 2 / Math.tan(camera.fieldOfView / 2 * Math.PI / 180)
+        const perMetre = focal / Math.max(0.1, camera.z - toward)
+        const side = Math.min(wide, tall, 32 * Math.ceil(2 * reach * focal / Math.max(0.1, camera.z - farthest) / 32))
+        const within = (at, whole) => Math.max(0, Math.min(whole - side, Math.round(at - side / 2)))
+        return { x: within(wide / 2 + across * perMetre, wide), y: within(tall / 2 - up * perMetre, tall), side }
+    }
+
+    // Nasu as the car's camera sees her, or mirrored below the floor, drawn no larger than she needs:
+    // the pixels are those of a view of the whole card, whose antialiased buffers, as large as the
+    // car's, would be cleared and copied at each of her steps and of the car's turn.
+    component VisitorView: View3D {
+        id: visitorView
+
+        property bool mirrored: false
+        // The whole view's picture, in pixels.
+        property int wholeWidth
+        property int wholeHeight
+        readonly property var part: root.visitorPart(mirrored, wholeWidth, wholeHeight)
+
+        width: part.side * root.width / wholeWidth
+        height: part.side * root.height / wholeHeight
+        explicitTextureWidth: part.side
+        explicitTextureHeight: part.side
+        importScene: visitorStage
+        camera: partCamera
+
+        // As `Eye`, the camera's view cut down to the part.
+        Node {
+            y: visitorView.mirrored ? 2 * root.floorY : 0
+            z: root.pivotZ
+            eulerRotation.x: visitorView.mirrored ? root.pitch : -root.pitch
+
+            FrustumCamera {
+                id: partCamera
+
+                readonly property real halfHeight: clipNear * Math.tan(view.camera.fieldOfView / 2 * Math.PI / 180)
+                readonly property real halfWidth: halfHeight * visitorView.wholeWidth / visitorView.wholeHeight
+
+                clipNear: view.camera.clipNear
+                clipFar: view.camera.clipFar
+                z: view.camera.z
+                left: halfWidth * (2 * visitorView.part.x / visitorView.wholeWidth - 1)
+                right: halfWidth * (2 * (visitorView.part.x + visitorView.part.side) / visitorView.wholeWidth - 1)
+                top: halfHeight * (1 - 2 * visitorView.part.y / visitorView.wholeHeight)
+                bottom: halfHeight * (1 - 2 * (visitorView.part.y + visitorView.part.side) / visitorView.wholeHeight)
+            }
+        }
+    }
+
     // The car's studio, exposure and fog, for the other views of what stands on its floor.
     component Scenery: SceneEnvironment {
         backgroundMode: SceneEnvironment.Transparent
@@ -1237,18 +1300,13 @@ Item {
         }
 
         // Nasu's, drawn into the same effect.
-        View3D {
+        VisitorView {
             id: visitorMirror
+            mirrored: true
+            wholeWidth: mirror.explicitTextureWidth
+            wholeHeight: mirror.explicitTextureHeight
             visible: mirror.visible && root.visitorShown > 0
-            width: root.width
-            height: root.height
-            importScene: visitorStage
-            camera: visitorMirrorEye.camera
-            explicitTextureWidth: mirror.explicitTextureWidth
-            explicitTextureHeight: mirror.explicitTextureHeight
             environment: Scenery {}
-
-            Eye { id: visitorMirrorEye; mirrored: true }
         }
 
         // The glow in the charger's cable.
@@ -1274,6 +1332,10 @@ Item {
         property var visitor: visitorMirror
         property real visitorShown: root.visitorShown
         property real visitorInFront: root.visitorInFront ? 1 : 0
+        property real visitorX: visitorMirror.part.x / visitorMirror.wholeWidth
+        property real visitorY: visitorMirror.part.y / visitorMirror.wholeHeight
+        property real visitorWidth: visitorMirror.part.side / visitorMirror.wholeWidth
+        property real visitorHeight: visitorMirror.part.side / visitorMirror.wholeHeight
         property var pulse: pulseMirror
         property real pulsing: root.pulsing ? 1 : 0
         // OpenGL's textures begin at the bottom row, the other APIs' at the top.
@@ -1389,7 +1451,13 @@ Item {
         anchors.fill: parent
         visible: framing.measured && root.drive < 1
         camera: floorEye.camera
-        environment: Scenery {}
+        // Not `Scenery`: nothing here is lit, and the studio's turn would draw it again at every step
+        // of the car's.
+        environment: SceneEnvironment {
+            backgroundMode: SceneEnvironment.Transparent
+            tonemapMode: SceneEnvironment.TonemapModeFilmic
+            fog: view.environment.fog
+        }
 
         Eye { id: floorEye }
 
@@ -1446,19 +1514,18 @@ Item {
     }
 
     // Nasu, over the car's view or under it (`visitorInFront`).
-    View3D {
-        anchors.fill: parent
+    VisitorView {
+        wholeWidth: Math.round(root.width * Screen.devicePixelRatio)
+        wholeHeight: Math.round(root.height * Screen.devicePixelRatio)
+        x: part.x * root.width / wholeWidth
+        y: part.y * root.height / wholeHeight
         z: root.visitorInFront ? 1 : 0
         visible: root.visitorShown > 0
         opacity: root.visitorShown
-        importScene: visitorStage
-        camera: visitorEye.camera
         environment: Scenery {
             antialiasingMode: SceneEnvironment.MSAA
             antialiasingQuality: SceneEnvironment.Medium
         }
-
-        Eye { id: visitorEye }
     }
 
     // The glow in the charger's cable, seen through the car's view, which adds the cable's own light

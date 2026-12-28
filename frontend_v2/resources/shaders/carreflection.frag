@@ -24,6 +24,11 @@ layout(std140, binding = 0) uniform buf {
     // How much of Nasu shows, 0–1, and whether she is nearer than the car, 0 or 1.
     float visitorShown;
     float visitorInFront;
+    // The part of the mirrored picture her view covers, from its top left, as fractions of the whole.
+    float visitorX;
+    float visitorY;
+    float visitorWidth;
+    float visitorHeight;
     // 1 while the charger's cable is open for its glow (resources/car/tether.frag), else 0.
     float pulsing;
 };
@@ -37,7 +42,11 @@ void main()
     float row = mix(1.0 - qt_TexCoord0.y, qt_TexCoord0.y, fromBottom);
     vec4 car = texture(source, vec2(qt_TexCoord0.x, row));
     car += texture(pulse, vec2(qt_TexCoord0.x, row)) * (pulsing * (1.0 - car.a));
-    vec4 her = texture(visitor, vec2(qt_TexCoord0.x, row)) * visitorShown;
+    // The picture is upside down here: its top is at the bottom.
+    vec2 part = (vec2(qt_TexCoord0.x, 1.0 - qt_TexCoord0.y) - vec2(visitorX, visitorY))
+                / vec2(visitorWidth, visitorHeight);
+    float inside = step(0.0, min(part.x, part.y)) * step(max(part.x, part.y), 1.0);
+    vec4 her = texture(visitor, vec2(part.x, mix(part.y, 1.0 - part.y, fromBottom))) * (visitorShown * inside);
     vec4 mirrored = mix(car + her * (1.0 - car.a), her + car * (1.0 - her.a), visitorInFront);
     float fade = 1.0 - smoothstep(floorLine, floorLine + reach, qt_TexCoord0.y);
     fragColor = mirrored * (fade * strength * qt_Opacity);

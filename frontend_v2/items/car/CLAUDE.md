@@ -20,10 +20,17 @@ bundled; the car and the charger stay outside git.
   her 20 steps a second drew the car and its reflection again: 400 draw calls and 880 000 vertices
   a step, against 4 and 48 000. On the software renderer (`llvmpipe`, 4 threads) a step took 79 ms
   and she got 12.7 a second, against 15 ms and all 20. The Pi's cost is not measured.
+- **Her views are only as large as she needs** (`VisitorView`, `visitorPart()`): a square of whole
+  pixels cut out of the whole view's picture, moved with her, by a `FrustumCamera` that sees that part of
+  what the car's camera does, so every pixel is the one a view of the whole card would have. As such a
+  view, with its antialiasing, she filled and copied 4 samples for each of the card's 288 000 pixels at
+  each step, hers or the car's turn's: as many as the car, for a plush 40 to 80 px tall. The square's
+  side is for her nearest to the camera, in steps of 32 px, as a new size makes the textures anew.
 - **Her view goes over the car's or under it** (`visitorInFront`), as no depth is shared: over it where
   she is beyond one of the car's sides and the camera is beyond the same one. That holds as
   `Wander.js` keeps her clear of the car. The floor's pool and snow are a view of their own under
-  both, or they would be drawn over her behind the car.
+  both, or they would be drawn over her behind the car. It has no studio (`Scenery`), as nothing in it
+  is lit: the studio turns with the car, and would have it drawn again at every step of a turn.
 - **She fades in and out** (`visitorShown`): in once parked, out while a side door is open and on
   leaving Park, which then unloads her. When the rear closes round her, for the charger, a cable or
   the trunk (`freeRear`), she is `astray`: she fades out and comes back by the driver's door.
