@@ -703,7 +703,9 @@ Item {
             fillRule: ShapePath.OddEvenFill
             strokeWidth: 0
             strokeColor: "transparent"
-            fillColor: Theme.dashboardBackground
+            // Not under a light that holds that colour itself: two opaque coats harden the edge.
+            fillColor: !root.background && root.light && root.light.base.a === 1 ? "transparent"
+                                                                                 : Theme.dashboardBackground
             PathRectangle { width: root.width; height: root.height; radius: 0 }
             PathRectangle { width: root.width; height: root.height; radius: Theme.cardRadius }
         }

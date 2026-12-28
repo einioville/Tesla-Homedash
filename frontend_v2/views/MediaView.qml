@@ -33,6 +33,7 @@ Item {
         MediaBackdrop {
             anchors.fill: parent
             active: view.isCurrent
+            base: Theme.mediaBackground
             strength: Theme.mediaBackdropStrength
             glows: [
                 { tone: 0, radius: 760, home: Qt.point(640, 280), reach: Qt.point(50, 30),

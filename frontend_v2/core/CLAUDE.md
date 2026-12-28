@@ -48,9 +48,14 @@ window, 0.2 ms on the dev box in a release build) and stretched over the item.
   million pixels every redraw of the dashboard shaded, whatever it was for; through a layer, each step
   redraws the window twice (`../CLAUDE.md`, *Motion that keeps running*). The picture is within 4 levels
   of 255 of the gradients drawn in place, nearly everywhere within 1.
+- **Opaque where it can be** (`base`, the flat colour under it, laid into the picture): Qt Quick draws
+  opaque things front to back, so neither the rectangles under it nor, under the map, the light itself
+  are shaded, a fifth of the pixels of a redraw of the dashboard. The dashboard takes `base` away while
+  the climate switch's wave shows, which paints by the light's transparency (`climatewave.frag`).
 - **It is a texture provider**, and the map's rounded corners (`../items/tesla/TeslaMap.qml`) are filled
   from it. A `ShapePath.fillItem` is placed by the texture's own size, so a small one needs a
-  `fillTransform` that stretches it (`stretched()`), or the fill shows the wrong part of it.
+  `fillTransform` that stretches it (`stretched()`), or the fill shows the wrong part of it. An opaque
+  light is the corners' only coat: over the flat colour's, the edge is covered twice and hardens.
 
 ## `MotionTimer` — `motiontimer.{hh,cpp}`
 

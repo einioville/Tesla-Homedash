@@ -95,6 +95,14 @@ void SoftLight::setStrength(double strength) {
     emit strengthChanged();
 }
 
+void SoftLight::setBase(const QColor &base) {
+    if (base == m_base)
+        return;
+    m_base = base;
+    polish();
+    emit baseChanged();
+}
+
 void SoftLight::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) {
     QQuickItem::geometryChange(newGeometry, oldGeometry);
     if (newGeometry.size() != oldGeometry.size())
@@ -124,12 +132,16 @@ void SoftLight::updatePolish() {
                        float(1 / radius), color.redF(), color.greenF(), color.blueF()});
     }
     const float strength = float(m_strength);
+    const float baseAlpha = m_base.alphaF();
+    const float baseRed = m_base.redF() * baseAlpha;
+    const float baseGreen = m_base.greenF() * baseAlpha;
+    const float baseBlue = m_base.blueF() * baseAlpha;
     for (int row = 0; row < rows; ++row) {
         auto *out = reinterpret_cast<qfloat16 *>(m_picture.scanLine(row));
         const float y = float((row + 0.5) * cell.height());
         for (int column = 0; column < columns; ++column, out += 4) {
             const float x = float((column + 0.5) * cell.width());
-            float red = 0, green = 0, blue = 0, alpha = 0;
+            float red = baseRed, green = baseGreen, blue = baseBlue, alpha = baseAlpha;
             for (const Light &light : lights) {
                 const float dx = (x - light.x) * light.perRadius;
                 const float dy = (y - light.y) * light.perRadius;
@@ -168,7 +180,8 @@ QSGNode *SoftLight::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
     }
     if (m_fresh) {
         m_fresh = false;
-        QSGTexture *texture = window()->createTextureFromImage(m_picture, QQuickWindow::TextureHasAlphaChannel);
+        QSGTexture *texture = window()->createTextureFromImage(
+            m_picture, m_base.alpha() == 255 ? QQuickWindow::TextureIsOpaque : QQuickWindow::TextureHasAlphaChannel);
         texture->setFiltering(QSGTexture::Linear);
         texture->setHorizontalWrapMode(QSGTexture::ClampToEdge);
         texture->setVerticalWrapMode(QSGTexture::ClampToEdge);

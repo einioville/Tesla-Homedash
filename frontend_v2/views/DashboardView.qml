@@ -50,6 +50,8 @@ Rectangle {
                 id: backdrop
                 anchors.fill: parent
                 active: view.isCurrent
+                // The wave paints by the light's transparency.
+                base: climateWave.shown ? "transparent" : background.color
                 glows: [
                     { tone: 0, radius: 520, home: Qt.point(430, 640), reach: Qt.point(150, 110),
                       periods: Qt.vector3d(37, 29, 23), phase: 0.0 },
