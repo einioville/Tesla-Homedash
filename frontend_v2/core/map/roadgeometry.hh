@@ -36,8 +36,9 @@ class RoadNetwork;
  *    spring with nothing fed forward, so through a bend the car turns ahead of the camera and the
  *    camera swings round after it; its place follows on a spring fed most of the car's speed, so
  *    the car pulls a little ahead as it speeds up and settles back. The roads are drawn in the
- *    camera's frame (`viewAt`, `viewHeading`), the car where it is in it (`carOffset`,
- *    `carTurn`).
+ *    camera's frame (`viewX`, `viewZ`, `viewHeading`), the car where it is in it (`carX`, `carZ`,
+ *    `carTurn`): numbers, not vectors, as each step is read from QML (../../CLAUDE.md, *QML ↔ C++
+ *    traps*).
  *  - **The car's place in that frame moves in steps too small to see** (kCarStepM, kCarStepDeg),
  *    with a signal of its own: each step draws the whole 3D car again, and at a steady speed
  *    along a straight there is none.
@@ -53,12 +54,14 @@ class RoadGeometry : public QQuick3DGeometry {
     // In R: shown where the maps show the car, not driven along a road.
     Q_PROPERTY(bool reversing READ reversing WRITE setReversing NOTIFY reversingChanged)
     // Where the camera's frame is — the point the roads are turned about, in the
-    // mesh's metres west and north of its origin — and its heading, radians clockwise from north.
-    Q_PROPERTY(QVector2D viewAt READ viewAt NOTIFY poseChanged)
+    // mesh's metres west (x) and north (z) of its origin — and its heading, radians clockwise from north.
+    Q_PROPERTY(float viewX READ viewX NOTIFY poseChanged)
+    Q_PROPERTY(float viewZ READ viewZ NOTIFY poseChanged)
     Q_PROPERTY(float viewHeading READ viewHeading NOTIFY poseChanged)
-    // Where the car is in that frame, in steps: metres across (+ left) and along (+ ahead), and its
-    // turn from it, degrees clockwise.
-    Q_PROPERTY(QVector2D carOffset READ carOffset NOTIFY carPoseChanged)
+    // Where the car is in that frame, in steps: metres across (x, + left) and along (z, + ahead), and
+    // its turn from it, degrees clockwise.
+    Q_PROPERTY(float carX READ carX NOTIFY carPoseChanged)
+    Q_PROPERTY(float carZ READ carZ NOTIFY carPoseChanged)
     Q_PROPERTY(float carTurn READ carTurn NOTIFY carPoseChanged)
     // Metres the car shown has gone the way it faces, backwards counted off, since it was first
     // placed: what its wheels have rolled, so they turn as the road passes under them.
@@ -78,9 +81,11 @@ public:
     void setActive(bool active);
     bool reversing() const { return m_reversing; }
     void setReversing(bool reversing);
-    QVector2D viewAt() const { return m_viewAt; }
+    float viewX() const { return m_viewAt.x(); }
+    float viewZ() const { return m_viewAt.y(); }
     float viewHeading() const { return m_viewHeading; }
-    QVector2D carOffset() const { return m_carOffset; }
+    float carX() const { return m_carOffset.x(); }
+    float carZ() const { return m_carOffset.y(); }
     float carTurn() const { return m_carTurn; }
     double travelled() const { return m_travelled; }
     bool mapped() const { return m_mapped; }

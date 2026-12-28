@@ -313,6 +313,7 @@ Item {
         roadSpeed: carMotion.fresh ? (car.reversing ? -1 : 1) * Tesla.vehicleSpeed / 3.6 : 0
         live: card.isCurrent
         turning: card.turning
+        pointsFollowed: callouts.inSight
         driverDoorOpen: Tesla.doorDriverFront
         passengerDoorOpen: Tesla.doorPassengerFront
         rearLeftDoorOpen: Tesla.doorDriverRear

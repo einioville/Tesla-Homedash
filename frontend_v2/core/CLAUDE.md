@@ -419,7 +419,7 @@ the tiles.
 - **The mesh is never built per frame**: the roads within 300 m, on a `QtConcurrent` worker, again
   every 120 m or once a burst of tiles has settled (2 s). The vertices are metres west and north of
   the build's origin, and `maproad.vert` turns them into the camera's frame: between builds only
-  `viewAt` and `viewHeading` change.
+  `viewX`, `viewZ` and `viewHeading` change.
 - **The edges are cut line by line, never merged as shapes** (`roadmesh.cpp`, `EdgeLines`): each
   road's two sides, less what runs inside a road it opens into, joined up again at the corners.
   `QPainterPath::simplified` over the stroked roads lost whole sides of roads and left stray half
@@ -449,8 +449,8 @@ the tiles.
 - **The camera trails the car** (`chase()`): its heading follows the car's on a spring of 3/s with
   nothing fed forward — 2r/3 behind through a bend turning r degrees a second, 30° at most — and
   its place on a spring of 3/s fed 85 % of the car's speed, so the car runs 0.1 s of road ahead
-  of it, 5 m at most. `viewAt` and `viewHeading` are the frame the roads are drawn in;
-  `carOffset` and `carTurn` place the car in it, in steps too small to see with a signal of their own
+  of it, 5 m at most. `viewX`, `viewZ` and `viewHeading` are the frame the roads are drawn in;
+  `carX`, `carZ` and `carTurn` place the car in it, in steps too small to see with a signal of their own
   (`carPoseChanged`), as each draws the whole car (`../items/car/CLAUDE.md`, *Driving*). A jump of
   30 m starts the camera over on the car.
 - **`travelled` is what the 3D car's wheels roll**: the metres the car shown has gone the way it

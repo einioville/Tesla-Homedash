@@ -93,8 +93,8 @@ in, the charge port's is **Vapauta** / **Latauskaapeli**, the user's words.
 - **One line length and one side for as long as the view stands still**, worked out once as the
   controls come up (`arrange()`): what is clear of the others, of the card's stats and, where there
   is room, of the car, with each lid shut *and* open, so opening one moves no other. That needs
-  where an open lid takes its point before it is open (`CarPoint.openAt`). While the car turns only
-  the points are followed, and while it stands nothing is.
+  where an open lid takes its point before it is open (`CarPoint.openAt`). As the car sets off turning
+  the points are followed until the controls have faded, and while it stands nothing is.
 - **The trunk's and the charge port's are placed as a pair**: their points stand so close that the best
   place of one can leave the other none, at home above all. With no room for both the trunk's stays, but
   at home the cable's.
@@ -232,7 +232,7 @@ on it never drawing farther back.
 - **The camera trails the car as in a driving game** (`RoadGeometry`, `core/CLAUDE.md`): through
   a bend the car turns ahead of it and the camera swings round after, at most 30° behind, and
   the car pulls a metre or two ahead as it speeds up. The roads are drawn in the camera's
-  frame; the car and its shadow sit in a node of their own at `carOffset`, turned by
+  frame; the car and its shadow sit in a node of their own at `carX`, `carZ`, turned by
   `carTurn`. On the plain road, and parked, there is no trailing: both are scaled by `drive` and
   `mapRoad.shown`.
 - **The road is in a view of its own under the car's**, so a step of it draws one flat model and not
@@ -352,11 +352,13 @@ else the symbol's.
   - What is the same for every particle at a step, the wind and its gusts' integral, is worked out
     once in `WeatherEffects.qml` rather than at each vertex.
   - Drawn at half size the streaks break into dots.
-- **The weather's frame is handed to the shader** (`carToWorld`, WeatherEffects' `sceneTransform`):
-  for an instanced model Qt gives `MODEL_MATRIX` only the model's own local turn, and the car's
-  turn and place above it go to the instances; read from it, the box round the car and the wind
-  would stay put while the car turns. Turned and moved, never scaled, so its inverse is the turn
-  transposed.
+- **The weather's frame is handed to the shader**, as the car's turn and place (`carTurn`, `carX`,
+  `carZ`): for an instanced model Qt gives `MODEL_MATRIX` only the model's own local turn, and any turn
+  and place above it go to the instances; read from it, the box round the car and the wind would stay
+  put while the car turns.
+- **Everything handed over at each step is a number, the wind of the moment too** (`windX`, `windZ`):
+  read as a vector or a matrix by the eight layers, each leaves a listener behind that every later step
+  has to tell (`../../CLAUDE.md`, *QML ↔ C++ traps*).
 - **Inside an inline `View3D` component, `camera` is the view's own property**, not the scene's
   `camera` id: `WeatherView`'s camera reads `view.camera`. As `camera.z` it binds to itself and
   stands at the car's middle, where nothing shows.
@@ -529,8 +531,10 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
   stay as the lid swings away. The node of the same name without `POI_` takes it.
 - **`View3D.mapFrom3DScene` registers no dependency**, so `toView()` is handed what moves its answer,
   the camera's transform and the view's size, for the calling binding to read.
-- **Driving, they are followed no more** (`CarPoint.node` is null at `drive` 1): no control shows then,
-  and projecting them at each step of the car took two fifths of the GUI thread's time in a drive.
+- **They are followed only while a control is in sight** (`pointsFollowed`, `CarCallouts.inSight`) and
+  not driving: `CarPoint.node` is null otherwise. Projecting them at each step of the car took two fifths
+  of the GUI thread's time in a drive, and at each step of a turn left some forty listeners on the
+  transforms read (`../../CLAUDE.md`, *QML ↔ C++ traps*).
 - **`outline()` is about the car's upper edge**, for the labels to keep off: ten corners from the
   points' heights and the car's box.
 

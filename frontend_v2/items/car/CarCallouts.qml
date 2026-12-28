@@ -43,6 +43,8 @@ Item {
     // Under the battery bar's and the corners' stats.
     readonly property real ceiling: 76
     readonly property list<PartCallout> controls: [lock, frunk, trunk, chargePort]
+    // Whether any is, or is about to be, in sight: their points are followed only then.
+    readonly property bool inSight: shown || lock.visible || frunk.visible || trunk.visible || chargePort.visible
     readonly property var kept: keepClear.filter(item => item.visible)
                                          .map(item => Qt.rect(item.x - 8, item.y, item.width + 16, item.height + 4))
     readonly property var keptOfCharger: chargerBox.width > 0

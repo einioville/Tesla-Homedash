@@ -109,7 +109,10 @@ Item {
 
     // Where the car is and how it is turned in the camera's frame, which trails it on the map's
     // roads; nothing while parked or on the plain road, which is drawn in the car's own frame.
-    readonly property vector2d carOffset: mapRoads.carOffset.times(drive * mapRoad.shown)
+    // Numbers, as everything read at each step here is: a vector or matrix read from an object leaves
+    // a listener on it until the garbage collector runs (../../CLAUDE.md, *QML ↔ C++ traps*).
+    readonly property real carX: mapRoads.carX * drive * mapRoad.shown
+    readonly property real carZ: mapRoads.carZ * drive * mapRoad.shown
     readonly property real carTurn: mapRoads.carTurn * drive * mapRoad.shown
 
     // Seen driving as in Tesla's own view: from straight behind and above, the nose away
@@ -160,13 +163,17 @@ Item {
         return 0.5 - 0.5 * up / Math.max(1e-6, halfHeight)
     }
 
+    // Whether the named points are followed: only while a control on one is in sight.
+    property bool pointsFollowed: true
+
     // One of the model's named points, followed as the car and the camera move. Nothing is
-    // worked out while both stand still, nor once driving, when no control shows: following the
-    // car then would take some twenty projections at each of its steps.
+    // worked out while both stand still, nor while no control shows, driving or being turned: it
+    // takes some twenty projections at each step, and every one leaves listeners behind on the
+    // transforms it read (../../CLAUDE.md, *QML ↔ C++ traps*).
     component CarPoint: QtObject {
         // As in the model, without its POI_.
         required property string name
-        readonly property Node node: root.drive < 1 ? framing.points[name]?.node ?? null : null
+        readonly property Node node: root.pointsFollowed && root.drive < 1 ? framing.points[name]?.node ?? null : null
         // In this view's pixels, z its distance past the camera's near plane, negative behind it:
         // where it is, and where it stands with its lid shut and open.
         readonly property vector3d at: project(node?.scenePosition)
@@ -883,12 +890,12 @@ Item {
     // Whether she is drawn over the car or under it: over it where she is beyond one of its sides
     // and the camera is beyond the same one, so that nothing of the car can stand before her.
     readonly property bool visitorInFront: {
-        const at = visitor.item?.position ?? Qt.vector3d(0, 0, 0)
+        const x = visitor.item?.x ?? 0, z = visitor.item?.z ?? 0
         const away = camera.z * Math.cos(pitch * Math.PI / 180)
         const turn = (yaw + frontQuarter) * Math.PI / 180
         const beyond = (she, eye, side) => she * eye > 0 && Math.abs(she) > side && Math.abs(eye) > side
-        return beyond(at.x, -away * Math.sin(turn), framing.size.x * framing.scale / 2)
-            || beyond(at.z, away * Math.cos(turn), framing.size.z * framing.scale / 2)
+        return beyond(x, -away * Math.sin(turn), framing.size.x * framing.scale / 2)
+            || beyond(z, away * Math.cos(turn), framing.size.z * framing.scale / 2)
     }
 
     MotionTimer {
@@ -936,7 +943,8 @@ Item {
             // at speed, and turned into a bend before the camera follows. Its shadow goes with it.
             Node {
                 id: carPlace
-                position: Qt.vector3d(root.carOffset.x, 0, root.carOffset.y)
+                x: root.carX
+                z: root.carZ
                 eulerRotation.y: -root.carTurn
 
                 Node {
@@ -1068,7 +1076,7 @@ Item {
         tonemapMode: SceneEnvironment.TonemapModeFilmic
         lightProbe: studio
         probeExposure: view.environment.probeExposure
-        probeOrientation: view.environment.probeOrientation
+        probeOrientation: Qt.vector3d(0, root.yaw + root.frontQuarter, 0)
         fog: view.environment.fog
     }
 
@@ -1089,29 +1097,26 @@ Item {
 
         Eye { id: weatherEye }
 
-        Node {
-            eulerRotation.y: root.yaw + root.frontQuarter
+        WeatherEffects {
+            // The car's place and turn on the turntable, itself turned.
+            readonly property real turntable: (root.yaw + root.frontQuarter) * Math.PI / 180
 
-            Node {
-                position: Qt.vector3d(root.carOffset.x, 0, root.carOffset.y)
-                eulerRotation.y: -root.carTurn
-
-                WeatherEffects {
-                    side: weatherView.side
-                    weather: root.weather
-                    clock: root.weatherClock
-                    floorY: root.floorY
-                    carBox: Qt.vector3d(framing.size.x * framing.scale / 2, framing.size.y * framing.scale * 0.8,
-                                        framing.size.z * framing.scale / 2)
-                    // Never under the parked box, which has to hold the car.
-                    reach: Math.max(1, root.distanceScale)
-                    carSpeed: root.drive > 0 ? root.roadSpeed : 0
-                    rain: rainFade.shown
-                    ripples: ripplesFade.shown
-                    snow: snowFade.shown
-                    air: airFade.shown
-                }
-            }
+            side: weatherView.side
+            weather: root.weather
+            clock: root.weatherClock
+            carTurn: turntable - root.carTurn * Math.PI / 180
+            carX: root.carX * Math.cos(turntable) + root.carZ * Math.sin(turntable)
+            carZ: root.carZ * Math.cos(turntable) - root.carX * Math.sin(turntable)
+            floorY: root.floorY
+            carBox: Qt.vector3d(framing.size.x * framing.scale / 2, framing.size.y * framing.scale * 0.8,
+                                framing.size.z * framing.scale / 2)
+            // Never under the parked box, which has to hold the car.
+            reach: Math.max(1, root.distanceScale)
+            carSpeed: root.drive > 0 ? root.roadSpeed : 0
+            rain: rainFade.shown
+            ripples: ripplesFade.shown
+            snow: snowFade.shown
+            air: airFade.shown
         }
     }
 
@@ -1360,7 +1365,8 @@ Item {
                     onCarPoseChanged: rollWheels()
                 }
                 materials: CustomMaterial {
-                    property vector2d viewAt: mapRoads.viewAt
+                    property real viewX: mapRoads.viewX
+                    property real viewZ: mapRoads.viewZ
                     property real viewHeading: mapRoads.viewHeading
                     property real inTunnel: mapRoads.inTunnel ? 1 : 0
                     property real fade: root.drive * mapRoad.shown

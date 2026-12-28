@@ -391,6 +391,17 @@ masked, 20 a second in a visible item.
 - **A `Q_INVOKABLE` registers no property dependency**, so a binding built on one never
   re-evaluates. Read a `Q_PROPERTY` (or index into one) instead — `core/CLAUDE.md` records the
   `Updater` card that froze this way, and `Settings.valuesRevision` exists for the same reason.
+- **A vector, matrix, colour or point read from an object in QML leaves a listener on that property
+  until the garbage collector runs**, minutes later (Qt 6.12, `QV4::Heap::ReferenceObject`): the value
+  read is a reference that connects itself to the property's change signal. Read at every step from a
+  property that changes at every step, each step has to tell all that are left. The wind handed to the
+  weather's eight layers as a `vector2d` took the GUI thread from 0.9 to 6 ms a step in three minutes of
+  rain, and turning the 3D car, which read transforms so, from 0.8 to 4 ms in half a minute, on a machine
+  several times faster than the Pi; both are flat without. So what is read at every step is numbers:
+  `node.x`, not `node.position.x`; two `real` uniforms, not a vector; a C++ property of floats, not a
+  `QVector2D` (`RoadGeometry.viewX`). Writing one (`position: Qt.vector3d(…)`), or reading one that
+  changes now and then, is fine. Bindings compiled ahead of time copy the value and leave nothing, but
+  those in an inline component that read an id outside it are not compiled.
 - **A bare read is no dependency in a binding qmlcachegen compiles.** `frames.count;` as a
   statement, or `const revision = Settings.valuesRevision` left unused, is dropped from a binding
   compiled to C++, and the dependency with it: RadarLayer's shown frame stayed empty with *Vain
