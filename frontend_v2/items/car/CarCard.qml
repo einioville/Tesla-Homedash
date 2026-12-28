@@ -306,6 +306,7 @@ Item {
         anchors.margins: 1
         source: CarModel.source
         motion: carMotion
+        parked: card.parked
         reversing: Tesla.gear === "ShiftStateR"
         // None once the car's telemetry stops coming: the last speed heard would run the road on
         // for good.

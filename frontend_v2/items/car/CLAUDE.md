@@ -9,6 +9,24 @@ drives on, the weather round it (`CarWeather.qml`, `WeatherEffects.qml`) and, at
 charger beside it (*The home charger*). `CarCallouts.qml` is
 the controls over it, each a `CarCallout.qml`. `BatteryBar.qml` is the bar at the top of the card.
 
+## Nasu on the floor
+
+In Park, a `Loader3D` on `carPlace` adds the plush to the shared main and reflection
+scene. It is a sibling of the imported model, outside the bounds and paint pass.
+The parked camera backs off to leave space for the feet. A 50 ms `MotionTimer`
+steps the pose only on the current card. A side door opening hides the visitor,
+and leaving Park unloads it.
+
+`piglet/Wander.js` chooses a new curved walk after each pause. Distances are in
+metres around the centred 4.7 m car. The sampled curves must clear the closed car
+and leave the rear free for the charger, cable or open trunk. The alternating feet
+land at the next support position and the two leg joints reach each ankle. This
+also lets the toy turn with short steps. `Motion.js` holds the upper-body rotations
+sampled at 30 Hz from the five plush actions in rig order (chest, head, both
+ears and tips, both arms and paws). `Plush.qml` binds them to the Qt 6.12 skin.
+Only the independently modelled plush mesh and maps are bundled. The external
+car and charger assets are still separate.
+
 ## The stats round the car
 
 As in the car: the speed top left, the lock top right (Dazzle's `lock-alt` / `unlock-alt`, amber

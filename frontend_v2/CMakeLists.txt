@@ -255,6 +255,10 @@ qt_add_qml_module(appfrontend_v2
         items/car/CarCallouts.qml
         items/car/CarCard.qml
         items/car/CarView.qml
+        items/car/piglet/WanderingPiglet.qml
+        items/car/piglet/Plush.qml
+        items/car/piglet/Motion.js
+        items/car/piglet/Wander.js
         items/car/CarWeather.qml
         items/car/WeatherEffects.qml
         items/tesla/Stat.qml
@@ -303,6 +307,11 @@ qt_add_qml_module(appfrontend_v2
         items/weather/WeatherHourlyCard.qml
         items/weather/WeatherDashboard.qml
         items/weather/WeatherWarningsPopup.qml
+    RESOURCES
+        items/car/piglet/maps/Footprint.png
+        items/car/piglet/maps/Velour.jpg
+        items/car/piglet/maps/Nap.jpg
+        items/car/piglet/meshes/cotton_velour_mesh.mesh
 )
 
 set_target_properties(appfrontend_v2 PROPERTIES WIN32_EXECUTABLE TRUE)

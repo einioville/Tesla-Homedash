@@ -3,6 +3,7 @@ import QtQuick.Shapes
 import QtQuick.Timeline
 import QtQuick3D
 import frontend_v2
+import "piglet"
 
 // The car on a turntable over a glossy floor: `yaw` turns it, the camera looks down on it
 // from `pitch`. Driving (`drive`), the floor gives way to a road running past the car. The
@@ -15,6 +16,7 @@ Item {
     id: root
 
     property url source
+    property bool parked: false
     // Degrees about the car's vertical axis; 0 is the front three-quarter view.
     property real yaw: 0
     // Degrees the camera looks down from the horizon, within minPitch–maxPitch.
@@ -137,7 +139,13 @@ Item {
     // driveAhead in front of it driving; and the camera's distance from it, in the turntable's
     // fitted distances. Both scaled by the zoom.
     readonly property real pivotZ: -driveAhead * drive / zoom
-    readonly property real distanceScale: (1 + (driveZoom - 1) * drive) / zoom
+    // Leave floor space for the toy at rest. The driving camera keeps its own fit.
+    property real floorMargin: parked ? 0.13 : 0
+    Behavior on floorMargin {
+        enabled: root.live && root.ready
+        NumberAnimation { duration: Theme.carDriveDuration; easing.type: Easing.InOutCubic }
+    }
+    readonly property real distanceScale: (1 + floorMargin + (driveZoom - 1) * drive) / zoom
 
     // Where a point at height `y` under the car's centre is on screen, as a fraction of the
     // height down from the top, for the camera `distance` from its pivot looking down
@@ -797,6 +805,12 @@ Item {
         }
     }
 
+    MotionTimer {
+        running: root.live && visitor.active && visitor.visible && visitor.status === Loader3D.Ready
+        interval: 50
+        onStep: (ms) => visitor.item.advance(ms / 1000)
+    }
+
     // The scene both views draw: the car, its shadow, the floor's pool of light and the studio
     // it is all lit by. A node of its own that each view imports, as Qt shares one scene
     // between views; owned by one view and imported by the other, it drew in neither.
@@ -884,6 +898,21 @@ Item {
                             source: root.chargerSource
                             onLoaded: root.fitTether()
                         }
+                    }
+                }
+
+                // The visitor shares the car's floor and reflection, outside the imported
+                // model so neither the measured car box nor its paint pass includes her.
+                Loader3D {
+                    id: visitor
+                    active: root.parked && root.ready && root.drive === 0
+                    visible: !root.driverDoorOpen && !root.passengerDoorOpen
+                             && !root.rearLeftDoorOpen && !root.rearRightDoorOpen
+                    y: root.floorY
+                    sourceComponent: WanderingPiglet {
+                        cameraYaw: -root.yaw - root.frontQuarter
+                        freeRear: !root.chargerShown && !root.cableConnected
+                                  && !root.chargePortOpen && !root.trunkOpen
                     }
                 }
 
