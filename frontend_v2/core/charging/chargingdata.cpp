@@ -100,6 +100,14 @@ void ChargingData::parseStream(const QByteArray &payload) {
                 sawPhases = true;
                 break;
             }
+            case protocol::CHARGER_LIGHT:
+                if (device->bytesAvailable() < 1) { stop = true; break; }
+                { quint8 v; stream >> v; m_light = v; }
+                break;
+            case protocol::CHARGER_FAULT:
+                if (device->bytesAvailable() < 1) { stop = true; break; }
+                { quint8 v; stream >> v; m_fault = v; }
+                break;
             case protocol::CHARGER_RAW_JSON:
                 // The last field, so nothing after it needs reaching.
                 stop = true;

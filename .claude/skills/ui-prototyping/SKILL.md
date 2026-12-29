@@ -62,7 +62,7 @@ Declared in `frontend_v2/core/reviewsources.{hh,cpp}`:
 | Source | Kind | Feeds | Data |
 |---|---|---|---|
 | `car` | record | `Tesla` | fields named and typed as in `core/tesla/tesla_properties.json`, `Location` as `[latitude, longitude]` |
-| `charger` | record | `Charging`'s live state | its properties by name: `gridPowerW`, `chargePowerW`, `sessionEnergyKwh`, `status` (0 unknown, 1 paused, 2 charging, 3 completed) |
+| `charger` | record | `Charging`'s live state | its properties by name: `gridPowerW`, `chargePowerW`, `sessionEnergyKwh`, `status` (0 unknown, 1 paused, 2 charging, 3 completed), `light` (what its front shows: 1 dark, 2 pink, 3 green, 4 white, 5 yellow, 6 blue, 7 red), `fault` (the zappi's own number, 0 none; `items/charging/ChargerFault.js`) |
 | `grid-phases` | series | `Charging.phaseSeries` (`GridPhaseGraph`) | a channel per phase, `L1`, `L2`, `L3`: watts over the past hour, negative exporting |
 
 ```json

@@ -17,6 +17,7 @@ Rectangle {
         if (!isCurrent) {
             cameraPopup.close()
             warningsPopup.close()
+            faultPopup.close()
             homeLayers.open = false
         }
     }
@@ -88,7 +89,7 @@ Rectangle {
             showRoute: Settings.values.homeMapLayerRoute === true
             showCameras: Settings.values.homeMapLayerCameras === true
             onCameraOpened: (stationId) => cameraPopup.open(stationId)
-            interactive: !cameraPopup.visible && !warningsPopup.visible
+            interactive: !cameraPopup.visible && !warningsPopup.visible && !faultPopup.visible
         }
 
         // The map's controls, out of sight until the map is touched.
@@ -146,6 +147,7 @@ Rectangle {
             CarCard {
                 id: carCard
                 isCurrent: homeCard.isCurrent && homeCard.page === 0
+                onChargerFaultRequested: faultPopup.open()
             }
             GridPhaseGraph {
                 isCurrent: homeCard.isCurrent && homeCard.page === 1
@@ -195,7 +197,7 @@ Rectangle {
     FrostLayer {
         id: popupFrost
         sourceItem: surface
-        live: view.isCurrent && (cameraPopup.visible || warningsPopup.visible)
+        live: view.isCurrent && (cameraPopup.visible || warningsPopup.visible || faultPopup.visible)
         blurMax: Theme.dialogFrostBlur
         brightness: Theme.dialogFrostBrightness
     }
@@ -214,5 +216,11 @@ Rectangle {
         frost: popupFrost
         place: Weather.view.meta ? Weather.view.meta.place : ""
         warnings: (Weather.view.warnings || []).filter(w => w.appliesHere)
+    }
+
+    ChargerFaultPopup {
+        id: faultPopup
+        backdrop: surface
+        frost: popupFrost
     }
 }

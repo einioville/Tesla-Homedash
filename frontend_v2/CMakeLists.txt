@@ -221,6 +221,8 @@ qt_add_qml_module(appfrontend_v2
         items/charging/ChargingStatsGrid.qml
         items/charging/ChargingLiveCard.qml
         items/charging/GridPhaseGraph.qml
+        items/charging/ChargerFault.js
+        items/charging/ChargerFaultPopup.qml
         items/history/PropertySelector.qml
         items/history/RangeSelector.qml
         items/history/DateTimePicker.qml

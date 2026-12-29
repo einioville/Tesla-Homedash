@@ -29,6 +29,7 @@ from .update_service.update_service import UpdateService
 from .tesla_service.property_editor import TeslaPropertyEditor
 from .tesla_service.telemetry import TelemetryHandler
 from .tesla_service.vehicle import Vehicle
+from .tesla_service.vehicle_data_property import VehicleDataProperty
 from .trip_service.trip_loader import TripLoader
 from .utils import protocol
 from .utils.config_parser import Config, default_config_path, get_env
@@ -801,6 +802,11 @@ async def main():
             hub_serial=myenergi_hub_serial,
             api_key=myenergi_api_key,
         )
+        # The car says within a second that a cable went in or a charge began or ended.
+        if "DetailedChargeState" in config.tesla_data:
+            vehicle.add_callback(
+                {"DetailedChargeState": VehicleDataProperty.ANY}, lambda _matches: myenergi.poll_soon()
+            )
         logger.debug("MyEnergi service initialized")
     else:
         logger.warning(

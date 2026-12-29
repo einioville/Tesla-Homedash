@@ -126,7 +126,19 @@ inline constexpr quint8 CHARGER_GENERATED_POWER = 0x58;   // float64 W (solar/PV
 inline constexpr quint8 CHARGER_SUPPLY_FREQUENCY = 0x59;  // float64 Hz
 inline constexpr quint8 CHARGER_L1_PHASE = 0x5A;          // uint8
 inline constexpr quint8 CHARGER_GRID_PHASES = 0x5B;       // count(1B) + count*float64 W, L1 first
+inline constexpr quint8 CHARGER_LIGHT = 0x5C;             // uint8 (CHARGER_LIGHT_*)
+inline constexpr quint8 CHARGER_FAULT = 0x5D;             // uint8: the zappi's own fault number, 0 none, 255 no number
 inline constexpr quint8 CHARGER_RAW_JSON = 0x5F;          // len(4B) + UTF-8 JSON (full raw Zappi payload)
+
+// CHARGER_LIGHT enum: what the light on the charger's front shows, by the zappi's own key
+inline constexpr quint8 CHARGER_LIGHT_UNKNOWN = 0;
+inline constexpr quint8 CHARGER_LIGHT_OFF = 1;        // no car connected
+inline constexpr quint8 CHARGER_LIGHT_CONNECTED = 2;  // pink
+inline constexpr quint8 CHARGER_LIGHT_GREEN = 3;      // green: charging on green power alone
+inline constexpr quint8 CHARGER_LIGHT_GRID = 4;       // white: charging from the grid alone
+inline constexpr quint8 CHARGER_LIGHT_MIXED = 5;      // yellow: charging on both
+inline constexpr quint8 CHARGER_LIGHT_COMPLETE = 6;   // blue
+inline constexpr quint8 CHARGER_LIGHT_ERROR = 7;      // red
 
 // CHARGER_STATUS enum (maps pymyenergi Zappi.status)
 inline constexpr quint8 CHARGER_STATUS_UNKNOWN = 0;

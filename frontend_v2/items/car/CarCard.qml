@@ -19,7 +19,8 @@ import "../weather/WeatherUtil.js" as WeatherUtil
 // across the top with the range and charge under it (and, while charging, the power and
 // the time left between the two), this month's driving bottom left
 // and the odometer bottom right. They lie under the car, which covers them where they
-// meet: the 3D view's background is clear.
+// meet: the 3D view's background is clear. While the home charger reports a fault, a red warning
+// triangle stands left of the battery bar, over the car, and a press on it asks for the fault in words.
 //
 // In park, with the view standing still, the controls of the frunk, the trunk, the charge port
 // (with a cable in, the cable) and the lock stand over the car (CarCallouts.qml). A tap commands
@@ -34,6 +35,8 @@ Item {
     id: card
 
     property bool isCurrent: false
+    // The triangle was pressed: the host shows the charger's fault.
+    signal chargerFaultRequested
     readonly property real footerHeight: height - Math.min(monthStat.y, odometerStat.y)
 
     // Degrees the car turns per pixel dragged.
@@ -326,6 +329,7 @@ Item {
         cableKnown: Tesla.detailedChargeState !== ""
         charging: card.charging
         chargerLampOn: card.night
+        chargerLight: Theme.carChargerLights[Charging.light]
         drl: card.lightsOn
         runningLights: card.lightsOn
         highBeams: Tesla.lightsHighBeams
@@ -547,6 +551,37 @@ Item {
                 return
             }
             Tesla.commandCar(part, on)
+        }
+    }
+
+    // The home charger's fault, wherever the car is.
+    TintedIcon {
+        id: faultTriangle
+        visible: opacity > 0
+        opacity: Charging.fault > 0 ? 1 : 0
+        Behavior on opacity {
+            enabled: card.isCurrent
+            NumberAnimation { duration: Theme.carCalloutFadeDuration }
+        }
+        x: battery.x - 10 - width
+        y: battery.y + bar.height / 2 - height / 2
+        source: "qrc:/resources/icons/warning.svg"
+        tint: Theme.carBatteryEmpty
+        iconSize: 26
+        scale: faultTap.pressed ? 0.9 : 1
+        Behavior on scale { NumberAnimation { duration: Theme.pressDuration } }
+
+        // A finger's 48 px. A drag that starts here is still the car's.
+        Item {
+            anchors.centerIn: parent
+            width: 48
+            height: 48
+
+            TapHandler {
+                id: faultTap
+                enabled: Charging.fault > 0
+                onTapped: card.chargerFaultRequested()
+            }
         }
     }
 

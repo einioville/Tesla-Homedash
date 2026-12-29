@@ -39,6 +39,12 @@ all times. Both read 0 until the car reports them, shown "—". The line opens a
 charge over `Theme.carChargeStatsDuration`, animated only while the dashboard is current; with no
 charge the column is the bar, 9 px, and the range and charge.
 
+**A red warning triangle stands left of the bar while the home charger reports a fault**
+(`Charging.fault`), wherever the car is. A press opens `../charging/ChargerFaultPopup.qml`, which the
+dashboard hosts, with the fault in words (`../charging/ChargerFault.js`): the user's pick over a bubble
+from the triangle and lines opening in the card. Unlike the stats it lies over the car, and it moves
+nothing, so it costs no redraws.
+
 ## The controls over the car
 
 After the Tesla app's: *Avaa* / *Sulje* for the frunk, the trunk and the charge port, and the lock
@@ -140,8 +146,14 @@ model's, so moving the charger takes a new export, not a change here.
   `glass.frag`'s `lampGlass`), since Qt's default gives a metal paint only a glint the camera
   rarely sees: the user asked for the light on the car's top, not the floor glow first tried. The
   first night Qt builds those shaders' lit variants, once. The Pi's cost is not measured.
-- **The status light** (`chargerStatus`) shows the photos' pink in every state: what the real
-  zappi's colours mean is not known yet.
+- **Its front light shows what the real zappi's does** (`chargerLight`, from `Charging.light` through
+  `Theme.carChargerLights`; how the backend knows is in `backend/src/myenergi_service/CLAUDE.md`): the
+  bolt, and a pool of the same colour on the floor round the pole's foot, since the bolt is a pixel or two
+  at rest. The user's pick over the bolt alone, a glow behind the charger and an icon over it. Dark with no
+  car connected, and while the state is not known. While the car charges both brighten as each pulse
+  leaves along the cable (`chargerBeat`), in the pulse's own steps, so they draw no frame of their own.
+  The snow and the studio's pool are drawn before it (`depthBias`): sorted by distance alone, the snow
+  lay over it and all but hid it.
 
 ## The zoom
 

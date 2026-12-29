@@ -49,8 +49,8 @@ private:
 
 /**
  * `charger`: a record of the charger's live state into `Charging`, by its properties' names:
- * gridPowerW, chargePowerW, sessionEnergyKwh and status (a CHARGER_STATUS_* number). A field
- * left out is 0.
+ * gridPowerW, chargePowerW, sessionEnergyKwh, status, light (CHARGER_STATUS_* and
+ * CHARGER_LIGHT_* numbers) and fault (the zappi's own number). A field left out is 0.
  */
 class ChargerSource : public protoboard::SourceAdapter {
     Q_OBJECT

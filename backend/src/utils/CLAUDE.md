@@ -175,7 +175,8 @@ the Zappi's live state, a sequence of `sub_id(1B) + value` pairs: `0x51` status
 energy `float64` kWh, `0x56` supply voltage `uint16` V, `0x57` grid power `float64` W
 (+import/−export), `0x58` generated power `float64` W, `0x59` frequency `float64` Hz, `0x5A` L1
 phase `uint8`, `0x5B` the grid power per phase as `count(1B)` + count×`float64` W (L1 first; 0 without
-grid CTs — `../myenergi_service/CLAUDE.md`), and `0x5F` the full raw pymyenergi payload as
+grid CTs — `../myenergi_service/CLAUDE.md`), `0x5C` what the light on its front shows `uint8`
+(`CHARGER_LIGHT_*`), `0x5D` the fault it reports `uint8` (0 none, 255 one without a number), and `0x5F` the full raw pymyenergi payload as
 `len(4B)+UTF-8 JSON` (every field, most unused). The two variable-width sub-ids carry their own count
 or length, but a frontend cannot know the width of a sub-id it does not know, so an unknown one stops
 the parse: a new field goes before `0x5F`, and an older frontend loses only what follows it. The `0x80`–`0x87` codes are **request/response** (reply to the requesting client only),

@@ -144,6 +144,10 @@ CHARGER_L1_PHASE = 0x5A         # uint8: which phase L1 is wired to (pymyenergi 
 CHARGER_GRID_PHASES = 0x5B      # count(1B) + count*float64: the household's grid power per
                                 #   phase (W), L1 first; + import / - export. One per grid CT
                                 #   (myenergi_service._grid_phases); count 0 without any.
+CHARGER_LIGHT = 0x5C            # uint8: what the light on the charger's front shows, see
+                                #        CHARGER_LIGHT_* below
+CHARGER_FAULT = 0x5D            # uint8: the fault the charger reports, by the zappi's own
+                                #        number (its manual's Fault Codes), or CHARGER_FAULT_* below
 CHARGER_RAW_JSON = 0x5F         # length(4B) + UTF-8 JSON: the complete raw pymyenergi
                                 #   Zappi.data payload — every field the myenergi API
                                 #   returned this poll (most never used). Lets new fields
@@ -163,6 +167,19 @@ CHARGER_PLUG_WAITING = 3
 CHARGER_PLUG_READY = 4
 CHARGER_PLUG_CHARGING = 5
 CHARGER_PLUG_FAULT = 6
+
+# CHARGER_LIGHT enum, by the zappi v2.1 manual's key for its front light
+CHARGER_LIGHT_UNKNOWN = 0
+CHARGER_LIGHT_OFF = 1          # no car connected
+CHARGER_LIGHT_CONNECTED = 2    # pink
+CHARGER_LIGHT_GREEN = 3        # green: charging on green power alone
+CHARGER_LIGHT_GRID = 4         # white: charging from the grid alone
+CHARGER_LIGHT_MIXED = 5        # yellow: charging on both
+CHARGER_LIGHT_COMPLETE = 6     # blue
+CHARGER_LIGHT_ERROR = 7        # red
+
+CHARGER_FAULT_NONE = 0
+CHARGER_FAULT_UNKNOWN = 255    # a fault it gives no number for
 
 # CHARGER_MODE enum (maps pymyenergi Zappi.charge_mode: Fast/Eco/Eco+/Stopped)
 CHARGER_MODE_UNKNOWN = 0

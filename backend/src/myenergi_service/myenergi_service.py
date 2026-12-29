@@ -18,9 +18,10 @@ import asyncio
 import json
 import logging
 import struct
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from influxdb_client import Point, WritePrecision
 from pymyenergi.client import MyenergiClient
@@ -39,13 +40,14 @@ logger = logging.getLogger("myenergi_service.myenergi_service")
 _STATUS_MAP = {
     "Paused": protocol.CHARGER_STATUS_PAUSED,
     "Charging": protocol.CHARGER_STATUS_CHARGING,
+    "Boosting": protocol.CHARGER_STATUS_CHARGING,
     "Completed": protocol.CHARGER_STATUS_COMPLETED,
 }
 _PLUG_MAP = {
     "EV Disconnected": protocol.CHARGER_PLUG_DISCONNECTED,
     "EV Connected": protocol.CHARGER_PLUG_CONNECTED,
     "Waiting for EV": protocol.CHARGER_PLUG_WAITING,
-    "EV Ready to charge": protocol.CHARGER_PLUG_READY,
+    "EV ready to charge": protocol.CHARGER_PLUG_READY,
     "Charging": protocol.CHARGER_PLUG_CHARGING,
     "Fault": protocol.CHARGER_PLUG_FAULT,
 }
@@ -72,6 +74,28 @@ _GRID_PHASE_ID = "GridPowerL{}"
 # more through a harvi or the vHub.
 _CT_COUNT = 6
 
+# The faults among the Zappi's detailed status codes (`zsh`), which pymyenergi 0.2 does not name.
+# 23–32 are the numbers of its manual's Fault Codes; the rest, and the names, are pymyenergi
+# 0.3's, read from the myenergi app.
+_FAULTS = {
+    21: "wrong cable", 22: "pilot signal", 23: "lock", 24: "output", 25: "protective earth",
+    26: "communications", 27: "self test", 28: "contactor", 29: "RCD tripped", 30: "overload",
+    31: "supply voltage", 32: "voltage mismatch", 33: "phase rotation", 34: "wrong hardware",
+    50: "charging blocked", 57: "master lost", 58: "grid CT lost",
+}
+
+# How far apart two CTs may read the same current, as a share of it: a charge the grid carries
+# whole is the grid's though the clamps on it and on the supply disagree by this much.
+_CT_ERROR = 0.05
+
+# When poll_soon() polls: once the Zappi has settled, and once more in case myenergi's cloud
+# still had the state before.
+_SOON_S = (5, 20)
+
+# A charge power is worked out over no less than this: the accumulator counts in 10 Wh, which
+# over a few seconds is several kilowatts.
+_POWER_MIN_SPAN_S = 30
+
 # When a poll fails the myenergi cloud has almost always throttled us (429) or hiccuped
 # (5xx), and every failure also flips pymyenergi's do_query_asn back on, so the *next*
 # poll fires two requests (director ASN + status) instead of one — polling a failing
@@ -97,6 +121,52 @@ def _grid_phases(zappi: Zappi) -> list[tuple[int, float]]:
     if grid and all(isinstance(ct.phase, int) for _, ct in grid):
         grid.sort(key=lambda entry: entry[1].phase)
     return [(n, float(ct.power or 0.0)) for n, ct in grid]
+
+
+def _fault(zappi: Zappi) -> int:
+    '''
+    The fault the Zappi reports: its own number for it (_FAULTS), or CHARGER_FAULT_NONE or
+    CHARGER_FAULT_UNKNOWN, for one only its plug status tells of.
+    Arguments:
+        zappi (Zappi): The refreshed Zappi.
+    '''
+    code = zappi.data.get("zsh")
+    if code in _FAULTS:
+        return code
+    return protocol.CHARGER_FAULT_UNKNOWN if zappi.plug_status == "Fault" else protocol.CHARGER_FAULT_NONE
+
+
+def _light(zappi: Zappi) -> int:
+    '''
+    What the light on the Zappi's front shows (CHARGER_LIGHT_*). myenergi's API does not say,
+    so it is worked out from the state by the manual's key (zappi v2.1 user manual, *RGB
+    Indicator Key*). The key leaves out the light with no car connected, taken as dark, and how
+    green power is told from the grid's: here, by how much of the charge the supply draws.
+    Arguments:
+        zappi (Zappi): The refreshed Zappi.
+    '''
+    if _fault(zappi):
+        return protocol.CHARGER_LIGHT_ERROR
+    plug = zappi.plug_status
+    if not plug:
+        return protocol.CHARGER_LIGHT_UNKNOWN
+    if plug == "EV Disconnected":
+        return protocol.CHARGER_LIGHT_OFF
+    status = _STATUS_MAP.get(zappi.status)
+    if status == protocol.CHARGER_STATUS_COMPLETED:
+        return protocol.CHARGER_LIGHT_COMPLETE
+    if status != protocol.CHARGER_STATUS_CHARGING:
+        return protocol.CHARGER_LIGHT_CONNECTED
+    # Its own clamps on the charging current, or its figure for it where it has none.
+    cts = [getattr(zappi, f"ct{n}") for n in range(1, _CT_COUNT + 1)]
+    clamped = sum(ct.power or 0 for ct in cts if ct.name == "Internal Load")
+    charging = max(clamped, zappi.data.get("div") or 0, 1)
+    from_grid = (zappi.power_grid or 0) / charging
+    if from_grid >= 1 - _CT_ERROR:
+        return protocol.CHARGER_LIGHT_GRID
+    if from_grid <= _CT_ERROR:
+        return protocol.CHARGER_LIGHT_GREEN
+    return protocol.CHARGER_LIGHT_MIXED
 
 
 def _describe_exception(e: Exception) -> str:
@@ -161,6 +231,8 @@ class MyEnergiService:
         # __apply_interval). Reset to 0 on the first poll that succeeds.
         self.__is_charging = False
         self.__consecutive_failures = 0
+        # The fault the last successful poll reported (_fault).
+        self.__fault = protocol.CHARGER_FAULT_NONE
         # Epoch ms of the last successful poll, for the status card.
         self.__last_ok_ms: int | None = None
         # The grid CTs' numbers, L1 first, as the last poll found them (status card).
@@ -173,6 +245,7 @@ class MyEnergiService:
         # instantaneous charge power for the live display (pymyenergi exposes no direct
         # charge-power field). Display-only: the loss calc uses the logged accumulator.
         self.__last_energy: tuple[float, datetime] | None = None
+        self.__last_power = 0.0
 
     async def run(self) -> None:
         '''
@@ -201,6 +274,24 @@ class MyEnergiService:
         )
         self.__current_interval = self.__interval
 
+    def poll_soon(self) -> None:
+        '''
+        Polls in a few seconds, beside the periodic polls, for when the car has just said that
+        a cable went in or a charge began or ended: the charger's state and its light then
+        follow at once, not up to a whole interval later. Asked again meanwhile, it starts
+        over. Not while polls fail, which more of them would only prolong.
+        '''
+        if self.__consecutive_failures:
+            return
+        for seconds in _SOON_S:
+            self.__scheduler.add_job(
+                func=self.__poll,
+                trigger=DateTrigger(datetime.now(timezone.utc) + timedelta(seconds=seconds)),
+                id=f"soon-{seconds}",
+                replace_existing=True,
+                misfire_grace_time=None,
+            )
+
     def health(self) -> dict:
         '''
         Reports charger-poll health from the state the backoff already keeps
@@ -214,11 +305,15 @@ class MyEnergiService:
         elif self.__consecutive_failures or self.__last_frame is None:
             state = "warn"
         else:
-            state = "ok"
+            state = "error" if self.__fault else "ok"
         if self.__consecutive_failures:
             detail = f"{self.__consecutive_failures} epäonnistunutta kyselyä peräkkäin"
         elif self.__last_frame is None:
             detail = "Odottaa ensimmäistä kyselyä"
+        elif self.__fault:
+            detail = "Zappi ilmoittaa viasta"
+            if self.__fault != protocol.CHARGER_FAULT_UNKNOWN:
+                detail += f" {self.__fault}"
         else:
             detail = "Lataa" if self.__is_charging else "Ei lataa"
         config = [["Kyselyväli", f"{self.__interval} s"]]
@@ -315,11 +410,19 @@ class MyEnergiService:
         if [n for n, _ in phases] != self.__grid_cts:
             self.__grid_cts = [n for n, _ in phases]
             logger.info("Grid phases read from CTs %s", self.__grid_cts or "none")
+        # The API keeps no history of its faults: this log is the only one.
+        fault = _fault(self.__zappi)
+        if fault != self.__fault:
+            self.__fault = fault
+            if fault:
+                logger.warning("The Zappi reports a fault: %s (%d)", _FAULTS.get(fault, "no reason given"), fault)
+            else:
+                logger.info("The Zappi's fault has cleared")
 
         self.__last_frame = self.__build_frame(
             status, plug, mode, power, charge_added, voltage,
             grid_power, generated_power, frequency, l1_phase,
-            [watts for _, watts in phases], raw,
+            [watts for _, watts in phases], _light(self.__zappi), fault, raw,
         )
         await self.__server.broadcast(self.__last_frame)
 
@@ -331,12 +434,17 @@ class MyEnergiService:
         '''
         Derives an instantaneous charge power (W) from the change in the session-energy
         accumulator since the previous poll (pymyenergi has no direct charge-power
-        field). A reset to a new session (accumulator drops) or the first poll yields 0.
+        field). A reset to a new session (accumulator drops) or the first poll yields 0, and
+        a poll soon after the last one the power it had (_POWER_MIN_SPAN_S).
         Display-only — never used for the loss calc, which reads the logged accumulator.
         Arguments:
             charge_added: The Zappi's charge_added reading this poll (kWh) or None.
         '''
         now = datetime.now(timezone.utc)
+        if self.__last_energy is not None and (
+            (now - self.__last_energy[1]).total_seconds() < _POWER_MIN_SPAN_S
+        ):
+            return self.__last_power
         power = 0.0
         if charge_added is not None and self.__last_energy is not None:
             previous_kwh, previous_when = self.__last_energy
@@ -346,6 +454,7 @@ class MyEnergiService:
                 power = (charge_added - previous_kwh) * 3_600_000.0 / elapsed_s
         if charge_added is not None:
             self.__last_energy = (float(charge_added), now)
+            self.__last_power = power
         return power
 
     async def __log_poll(self, status, charge_added, power, grid_power, phases) -> None:
@@ -442,7 +551,7 @@ class MyEnergiService:
 
     def __build_frame(
         self, status, plug, mode, power, charge_added, voltage,
-        grid_power, generated_power, frequency, l1_phase, phases, raw,
+        grid_power, generated_power, frequency, l1_phase, phases, light, fault, raw,
     ) -> bytes:
         '''
         Serialises the Zappi's live state into a CHARGER_STREAM frame: a sequence of
@@ -461,6 +570,8 @@ class MyEnergiService:
             l1_phase: Which phase L1 is wired to, or None.
             phases (list[float]): Grid power per phase (W), L1 first; empty without
                 grid CTs.
+            light (int): What its front light shows (_light).
+            fault (int): The fault it reports (_fault).
             raw: The full Zappi.data dict for this poll (or None before first refresh).
         '''
         body = bytes()
@@ -486,6 +597,8 @@ class MyEnergiService:
         body += struct.pack("!B", max(0, min(255, int(l1_phase or 0))))
         body += struct.pack("!BB", protocol.CHARGER_GRID_PHASES, len(phases))
         body += b"".join(struct.pack("!d", watts) for watts in phases)
+        body += struct.pack("!BB", protocol.CHARGER_LIGHT, light)
+        body += struct.pack("!BB", protocol.CHARGER_FAULT, fault)
         body += self.__pack_raw(raw)
         return protocol.frame(protocol.CHARGER_STREAM, body)
 

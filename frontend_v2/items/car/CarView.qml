@@ -67,10 +67,15 @@ Item {
     property bool charging: false
     // Whether cableConnected is the car's report: the first one heard is shown as it is, not played.
     property bool cableKnown: true
-    // The charger's lamp, a warm spot on the car's roof (`SpotLight` below), and its status
-    // light, linear RGB times its strength: the photos' pink by default.
+    // The charger's lamp, a warm spot on the car's roof (`SpotLight` below), and what the light on
+    // its front shows, transparent while dark: the bolt itself, a pixel or two at rest, and a pool of
+    // it on the floor round the pole's foot.
     property bool chargerLampOn: false
-    property vector3d chargerStatus: Qt.vector3d(5, 0.02, 0.33)
+    property color chargerLight: "transparent"
+    Behavior on chargerLight {
+        enabled: root.live
+        ColorAnimation { duration: Theme.carChargerLightDuration }
+    }
     // Which of its exterior lights are on, each the model's own lamps (`lampLight`). Both turn
     // signals are the hazards. The rear running lights stay on under the brake lights. The car
     // streams nothing of its low beams, so nothing sets them but a review (CLAUDE.md, *The lights*).
@@ -613,6 +618,10 @@ Item {
                 running = false
         }
     }
+    // The charger's light brightens as each pulse leaves it, over a tenth of a second, and fades
+    // back, as the real one's beats with the charge: in the pulse's own steps, so it draws no more.
+    readonly property real chargerBeat: tetherMaterial.head < 0 ? 0
+        : Math.min(1, tetherMaterial.head / 0.01) * Math.max(0, 1 - tetherMaterial.head / 0.45)
 
     // The first cable state heard, at the start or once the car is measured, is shown as it is: a
     // car already plugged in comes up with its port open and the plug in.
@@ -647,12 +656,17 @@ Item {
 
         readonly property var item: chargerLoader.item
         readonly property bool known: framing.measured && item !== null && item.boxMin !== undefined
-        // The lamp's place in the car's frame (Zappi_LampOrigin).
-        readonly property vector3d lamp: {
+        // The lamp's place in the car's frame, and the middle of the light on the floor: 15 cm before
+        // the pole's foot.
+        readonly property vector3d lamp: place("Zappi_LampOrigin", Qt.vector3d(0, 0, 0))
+        readonly property vector3d foot: place("Home_Zappi", Qt.vector3d(0, 0, 0.15))
+
+        // Where a point of the charger's node `name` is in the car's frame.
+        function place(name, point) {
             const found = known ? [item] : []
             for (let i = 0; i < found.length; ++i) {
-                if (found[i].objectName === "Zappi_LampOrigin")
-                    return found[i].mapPositionToNode(loader, Qt.vector3d(0, 0, 0)).minus(framing.center).times(framing.scale)
+                if (found[i].objectName === name)
+                    return found[i].mapPositionToNode(loader, point).minus(framing.center).times(framing.scale)
                 for (const child of found[i].children)
                     found.push(child)
             }
@@ -676,7 +690,12 @@ Item {
         target: chargerLoader.item
         when: chargerLoader.item !== null
         property: "statusEmission"
-        value: root.chargerStatus
+        value: {
+            // The colour in linear light, as an emission is given, five times over.
+            const light = root.chargerLight
+            const strength = 5 * light.a * (1 + 0.8 * root.chargerBeat)
+            return Qt.vector3d(Math.pow(light.r, 2.2), Math.pow(light.g, 2.2), Math.pow(light.b, 2.2)).times(strength)
+        }
     }
 
     // The wheels, by the model's two other animations: Wheels_Roll is one turn of all four
@@ -744,6 +763,40 @@ Item {
         }
     }
 
+    // A round, soft-edged light or shade lying on the floor, `across` metres wide. Facing up, it is
+    // culled from the mirror's camera below and stays out of the reflection.
+    component FloorDisc: Model {
+        property real across: 1
+        property color tint: "white"
+        // Its fall from the middle, 0, to the edge, 1.
+        property alias stops: fall.stops
+
+        source: "#Rectangle"
+        eulerRotation.x: -90
+        // #Rectangle is 100 units a side.
+        scale: Qt.vector3d(across / 100, across / 100, 1)
+        materials: PrincipledMaterial {
+            lighting: PrincipledMaterial.NoLighting
+            alphaMode: PrincipledMaterial.Blend
+            baseColor: tint
+            baseColorMap: Texture {
+                sourceItem: Shape {
+                    width: 256
+                    height: 256
+                    ShapePath {
+                        strokeWidth: -1
+                        fillGradient: RadialGradient {
+                            id: fall
+                            centerX: 128; centerY: 128; centerRadius: 128
+                            focalX: 128; focalY: 128
+                        }
+                        PathRectangle { width: 256; height: 256 }
+                    }
+                }
+            }
+        }
+    }
+
     // The scene both views draw: the car, its shadow, the floor's pool of light and the studio
     // it is all lit by. A node of its own that each view imports, as Qt shares one scene
     // between views; owned by one view and imported by the other, it drew in neither.
@@ -756,72 +809,35 @@ Item {
         }
 
         // A faint pool of the studio's light on the floor round the car, as under Tesla's.
-        // Round, so it need not turn with the car. A hair lower than the shadow, so it is
-        // the farther of the two and drawn first, under it; facing up, it is culled from the
-        // mirror's camera below and stays out of the reflection.
-        Model {
+        // Round, so it need not turn with the car. It and the snow are drawn first, under the shadow
+        // and the charger's light (depthBias), which are sorted by how far off their middles are.
+        FloorDisc {
             visible: framing.measured && root.drive < 1
-            source: "#Rectangle"
             y: root.floorY + 0.001
-            eulerRotation.x: -90
-            // #Rectangle is 100 units a side: this makes the pool 1.9 car lengths across.
-            scale: Qt.vector3d(framing.carLength * 1.9 / 100, framing.carLength * 1.9 / 100, 1)
+            across: framing.carLength * 1.9
+            depthBias: 10
             opacity: 0.14 * (1 - root.drive)
-            materials: PrincipledMaterial {
-                lighting: PrincipledMaterial.NoLighting
-                alphaMode: PrincipledMaterial.Blend
-                baseColorMap: Texture {
-                    sourceItem: Shape {
-                        width: 256
-                        height: 256
-                        ShapePath {
-                            strokeWidth: -1
-                            fillGradient: RadialGradient {
-                                centerX: 128; centerY: 128; centerRadius: 128
-                                focalX: 128; focalY: 128
-                                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) }
-                                GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0.6) }
-                                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
-                            }
-                            PathRectangle { width: 256; height: 256 }
-                        }
-                    }
-                }
-            }
+            stops: [
+                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
+                GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0.6) },
+                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
+            ]
         }
 
         // Snow lying round the car while the station reports some: a soft white disc over the
-        // pool, under the shadow. Gone while driving, as the pool is; facing up, it stays out of
-        // the reflection, which snow all but takes away (`mirror`).
-        Model {
+        // pool. Gone while driving, as the pool is.
+        FloorDisc {
             visible: framing.measured && root.drive < 1 && opacity > 0
-            source: "#Rectangle"
             y: root.floorY + 0.0015
-            eulerRotation.x: -90
-            scale: Qt.vector3d(framing.carLength * 2.6 / 100, framing.carLength * 2.6 / 100, 1)
+            across: framing.carLength * 2.6
+            depthBias: 10
+            tint: "#e8edf2"
             opacity: 0.8 * root.snowCover * (1 - root.drive)
-            materials: PrincipledMaterial {
-                lighting: PrincipledMaterial.NoLighting
-                alphaMode: PrincipledMaterial.Blend
-                baseColor: "#e8edf2"
-                baseColorMap: Texture {
-                    sourceItem: Shape {
-                        width: 256
-                        height: 256
-                        ShapePath {
-                            strokeWidth: -1
-                            fillGradient: RadialGradient {
-                                centerX: 128; centerY: 128; centerRadius: 128
-                                focalX: 128; focalY: 128
-                                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) }
-                                GradientStop { position: 0.6; color: Qt.rgba(1, 1, 1, 0.85) }
-                                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
-                            }
-                            PathRectangle { width: 256; height: 256 }
-                        }
-                    }
-                }
-            }
+            stops: [
+                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
+                GradientStop { position: 0.6; color: Qt.rgba(1, 1, 1, 0.85) },
+                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
+            ]
         }
 
         Node {
@@ -888,36 +904,34 @@ Item {
                     castsShadow: false
                 }
 
+                // The charger's light on the floor round its pole.
+                FloorDisc {
+                    visible: root.home > 0 && opacity > 0
+                    position: Qt.vector3d(homeFrame.foot.x, root.floorY + 0.003, homeFrame.foot.z)
+                    across: 2.6
+                    tint: Qt.rgba(root.chargerLight.r, root.chargerLight.g, root.chargerLight.b, 1)
+                    opacity: (0.73 + 0.2 * root.chargerBeat) * root.chargerLight.a * root.home
+                    stops: [
+                        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
+                        GradientStop { position: 0.3; color: Qt.rgba(1, 1, 1, 0.72) },
+                        GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.32) },
+                        GradientStop { position: 0.8; color: Qt.rgba(1, 1, 1, 0.08) },
+                        GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
+                    ]
+                }
+
                 // A soft shadow under the car in place of shadow mapping: a lit ground would cover
                 // the card behind, and a shadow map redrawn at every turn costs the Pi more.
-                Model {
+                FloorDisc {
                     visible: framing.measured
-                    source: "#Rectangle"
                     y: root.floorY + 0.005
-                    eulerRotation.x: -90
                     scale: Qt.vector3d(framing.size.x * framing.scale * 1.25 / 100,
                                        framing.size.z * framing.scale * 1.35 / 100, 1)
-                    materials: PrincipledMaterial {
-                        lighting: PrincipledMaterial.NoLighting
-                        alphaMode: PrincipledMaterial.Blend
-                        baseColorMap: Texture {
-                            sourceItem: Shape {
-                                width: 128
-                                height: 128
-                                ShapePath {
-                                    strokeWidth: -1
-                                    fillGradient: RadialGradient {
-                                        centerX: 64; centerY: 64; centerRadius: 64
-                                        focalX: 64; focalY: 64
-                                        GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.75) }
-                                        GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, 0.55) }
-                                        GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0) }
-                                    }
-                                    PathRectangle { width: 128; height: 128 }
-                                }
-                            }
-                        }
-                    }
+                    stops: [
+                        GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.75) },
+                        GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, 0.55) },
+                        GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0) }
+                    ]
                 }
             }
         }

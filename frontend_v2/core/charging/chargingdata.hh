@@ -19,8 +19,9 @@ class ServerClient;
  * singleton. It combines three flows over the one socket:
  *
  *  - Live charger state: parses the CHARGER_STREAM broadcast (myenergi) into the tile
- *    properties the view shows (status, charge and grid power, session energy); the
- *    frame's other fields are read past. Updated on every frame regardless of view state.
+ *    properties the view shows (status, charge and grid power, session energy) and the
+ *    charger's front light and its fault, which the car card shows; the frame's other fields
+ *    are read past. Updated on every frame regardless of view state.
  *  - Past-hour power graphs: startLive() seeds two rolling 1 h series (grid power +
  *    charge power) from CHARGER_HISTORY, then extends each from the live stream — every
  *    series drives a HistoryGraph via a ready (reload) + tick (advance) signal, the same
@@ -46,6 +47,11 @@ class ChargingData : public QObject {
     Q_PROPERTY(double chargePowerW READ chargePowerW NOTIFY liveStateChanged)
     Q_PROPERTY(double gridPowerW READ gridPowerW NOTIFY liveStateChanged)
     Q_PROPERTY(double sessionEnergyKwh READ sessionEnergyKwh NOTIFY liveStateChanged)
+    // What the charger's front light shows (protocol::CHARGER_LIGHT_*), 0 until known.
+    Q_PROPERTY(int light READ light NOTIFY liveStateChanged)
+    // The fault the charger reports, by the zappi's own number; 0 none, 255 one without a number.
+    // items/charging/ChargerFault.js has them in words.
+    Q_PROPERTY(int fault READ fault NOTIFY liveStateChanged)
 
     // Live Nord Pool spot price (SPOT_PRICE_STREAM): the VAT+margin all-in €/kWh the
     // tiles use. `hasSpotPrice` stays false until the first status=1 frame (or when spot
@@ -75,6 +81,8 @@ public:
     double chargePowerW() const { return m_chargePowerW; }
     double gridPowerW() const { return m_gridPowerW; }
     double sessionEnergyKwh() const { return m_sessionEnergyKwh; }
+    int light() const { return m_light; }
+    int fault() const { return m_fault; }
     bool hasSpotPrice() const { return m_hasSpotPrice; }
     double spotPriceEurPerKwh() const { return m_spotPriceEurPerKwh; }
     QVariantMap monthSummary() const { return m_month; }
@@ -150,6 +158,8 @@ private:
     double m_chargePowerW = 0.0;
     double m_gridPowerW = qQNaN();  // none before the first frame
     double m_sessionEnergyKwh = 0.0;
+    int m_light = 0;
+    int m_fault = 0;
 
     // Live spot price (SPOT_PRICE_STREAM).
     bool m_hasSpotPrice = false;

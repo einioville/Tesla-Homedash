@@ -158,6 +158,8 @@ QtObject {
     readonly property int carPulseIntervalMs: 3000
     readonly property int carPulseTravelMs: 1200
     readonly property int carPulseStepMs: 33
+    // The charger's front light goes over to another colour, or out, over this.
+    readonly property int carChargerLightDuration: 400
     // MarqueeText: a line too wide for its place rests this long between
     // scrolls, which run at marqueeSpeed line heights a second.
     readonly property int marqueeRestDuration: 10000
@@ -190,11 +192,17 @@ QtObject {
     readonly property color cardDivider: "#24ffffff"
     // The car card's battery bar (items/car/BatteryBar.qml), after the Tesla app's:
     // light grey, carCaution under carBatteryLowPercent, carBatteryEmpty under
-    // carBatteryEmptyPercent, green while charging. carCaution is also an unlocked car's.
+    // carBatteryEmptyPercent, green while charging. carCaution is also an unlocked car's, and
+    // carBatteryEmpty a faulty charger's warning triangle.
     readonly property color carBatteryFill: "#e3e7ec"
     readonly property color carBatteryCharging: "#3ccf6e"
     readonly property color carBatteryEmpty: "#ff453a"
     readonly property color carCaution: "#f0a030"
+    // What the home charger's front light shows, by Charging.light (protocol::CHARGER_LIGHT_*): not
+    // known and no car connected dark, then the zappi's own colours for connected, charging on green
+    // power, from the grid, on both, complete and an error.
+    readonly property list<color> carChargerLights: ["transparent", "transparent", "#ff2f7a", "#30e060", "#ffffff", "#ffc61a",
+                                                     "#2f7dff", "#ff2a1a"]
     // The car's controls: their leader lines, and what a tap does over the part's name.
     readonly property color carCalloutLine: "#a6ffffff"
     // A control acts only once held carCalloutHoldMs, a see-through grey filling behind it as it

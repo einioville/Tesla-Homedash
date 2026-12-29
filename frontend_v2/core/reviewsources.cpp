@@ -128,12 +128,15 @@ QString ChargerSource::apply(const QVariant &value) {
     const QVariant chargePower = take(QStringLiteral("chargePowerW"));
     const QVariant gridPower = take(QStringLiteral("gridPowerW"));
     const QVariant sessionEnergy = take(QStringLiteral("sessionEnergyKwh"));
+    const QVariant light = take(QStringLiteral("light"));
+    const QVariant fault = take(QStringLiteral("fault"));
     if (!state.isEmpty()) {
-        return QStringLiteral("no field \"%1\" (chargePowerW, gridPowerW, sessionEnergyKwh, status)")
+        return QStringLiteral("no field \"%1\" (chargePowerW, fault, gridPowerW, light, sessionEnergyKwh, status)")
             .arg(state.firstKey());
     }
     if (!isNumber(status) || !isNumber(chargePower) || !isNumber(gridPower)
-        || !isNumber(sessionEnergy)) {
+        || !isNumber(sessionEnergy) || !isNumber(light)
+        || !isNumber(fault)) {
         return QStringLiteral("every field takes a number");
     }
 
@@ -143,7 +146,9 @@ QString ChargerSource::apply(const QVariant &value) {
     stream << protocol::CHARGER_STATUS << static_cast<quint8>(status.toInt())
            << protocol::CHARGER_CHARGE_POWER << chargePower.toDouble()
            << protocol::CHARGER_SESSION_ENERGY << sessionEnergy.toDouble()
-           << protocol::CHARGER_GRID_POWER << gridPower.toDouble();
+           << protocol::CHARGER_GRID_POWER << gridPower.toDouble()
+           << protocol::CHARGER_LIGHT << static_cast<quint8>(light.toInt())
+           << protocol::CHARGER_FAULT << static_cast<quint8>(fault.toInt());
     emit m_server->packetReceived(protocol::CHARGER_STREAM, payload);
     return {};
 }
