@@ -208,8 +208,7 @@ function clambering(f, t) {
     // From her shoulders to the edge ahead of her, from straight down and forward.
     const tipped = f.tilt + chest * pi / 180, high = shoulder * Wander.size;
     const ahead = f.z - high * Math.sin(tipped) - Wander.grip.z, below = f.y + high * Math.cos(tipped) - Wander.grip.y;
-    const hold = -(Math.atan2(ahead, below) + tipped) * 180 / pi;
-    const arms = Wander.mix(Wander.mix(-50, hold, Wander.smooth((t - .1) / .15)), -62, push);
+    const arms = Wander.mix(Wander.mix(-50, reachFor(ahead, below, tipped), Wander.smooth((t - .1) / .15)), -62, push);
     return posed({
         chest: [chest, 5 * strain, 4 * strain],
         head: [Wander.mix(-24, -38, push), -4 * strain, 0],
@@ -217,6 +216,43 @@ function clambering(f, t) {
         earR: [-14, 0, 6], tipR: [-16, 0, 8],
         armL: [arms, 0, Wander.mix(-6, 26, push)], pawL: [-12, 0, 0],
         armR: [arms, 0, Wander.mix(6, -26, push)], pawR: [-12, 0, 0]
+    });
+}
+
+// How far her arms point forward of hanging, in degrees, for her paws to reach what is `ahead` of her shoulders
+// and `below` them, with her back bent by `tipped`.
+function reachFor(ahead, below, tipped) {
+    return -(Math.atan2(ahead, below) + tipped) * 180 / pi;
+}
+
+// On the back seat with her paws on the window's edge; for an `over` of 1 she hangs from it by them, her head up
+// over it, swaying a little.
+function atWindow(f) {
+    const chest = 6 * (1 - f.over), tipped = f.tilt + chest * pi / 180, high = shoulder * Wander.size;
+    const ahead = Wander.cabin.edge[0] - Math.abs(f.x) - high * Math.sin(tipped);
+    const below = f.y + high * Math.cos(tipped) - Wander.cabin.edge[1];
+    const arms = Wander.mix(-50, reachFor(ahead, below, tipped), Wander.smooth(Math.max(f.ledge, f.over) * 3));
+    const sway = 3.5 * f.over * Math.sin(f.age * 1.5), up = Wander.smooth(f.over * 2);
+    return posed({
+        chest: [chest, 0, sway],
+        head: [-tipped * 150 / pi, 0, -1.4 * sway],
+        // Back under the roof as she comes up.
+        earL: [4 - 70 * up, 0, -3 - 9 * up], tipL: [2 - 18 * up, 0, -4],
+        earR: [4 - 70 * up, 0, 3 + 9 * up], tipR: [2 - 18 * up, 0, 4],
+        armL: [arms, 0, 10], pawL: [-14, 0, 0],
+        armR: [arms, 0, -10], pawR: [-14, 0, 0]
+    });
+}
+
+// Both paws out to the door, to pull it shut.
+function pulling() {
+    return posed({
+        chest: [12, 0, 0],
+        head: [-16, 0, 0],
+        earL: [-6, 0, -4], tipL: [-4, 0, -4],
+        earR: [-6, 0, 4], tipR: [-4, 0, 4],
+        armL: [-112, 0, 6], pawL: [-8, 0, 0],
+        armR: [-112, 0, -6], pawR: [-8, 0, 0]
     });
 }
 
@@ -314,14 +350,20 @@ function animate(f, clips) {
     let upper = toward(moving, seatedPose, f.sit);
     upper = toward(() => upper, () => hiding(f.age), f.crouch);
     upper = toward(() => upper, () => leaning(Math.sign(f.lean)), Math.abs(f.lean));
-    if (k.kind === "greet" || k.kind === "lower") {
-        const at = k.kind === "greet" ? t : k.waved;
-        const wave = Wander.smooth(at * 7) * Wander.smooth((1 - at) * 7) * (k.kind === "greet" ? 1 : 1 - Wander.smooth(t));
-        upper = toward(() => upper, () => rig.map((bone, i) => sample(clips.Wave[i], at * 90)), wave);
+    const at = k.kind === "greet" ? t : k.waved || 0;
+    const wave = k.kind === "greet" || k.kind === "lower"
+               ? Wander.smooth(at * 7) * Wander.smooth((1 - at) * 7) * (k.kind === "greet" ? 1 : 1 - Wander.smooth(t)) : 0;
+    upper = toward(() => upper, () => atWindow(f), Math.min(1, f.ledge * 3.4 + f.over * 8));
+    upper = toward(() => upper, pulling, f.pull);
+    if (wave) {
+        // At the window with one paw, the other holding on, and only while it is up: on its way there it would
+        // go through the door.
+        const holding = upper, holds = f.ledge > 0 || f.over > 0, frame = holds ? 18 + 54 * at : 90 * at;
+        upper = toward(() => upper, () => rig.map((bone, i) => holds && i < 8 ? holding[i] : sample(clips.Wave[i], frame)), wave);
     }
     if (k.kind === "clamber")
         upper = toward(() => upper, () => clambering(f, t), Wander.smooth(t * 6) * Wander.smooth((1 - t) * 6));
-    if (k.kind === "slide" || (k.kind === "leap" && k.a.sit))
+    if (k.kind === "slide" || (k.kind === "leap" && k.a.sit && k.top))
         upper = toward(() => upper, () => sliding(f.age), k.kind === "slide" ? Wander.smooth(t * 4) : 1 - Wander.smooth(t * 1.6));
     if (k.kind === "reach")
         upper = toward(() => upper, () => reaching(breath), Wander.smooth(t * 3) * Wander.smooth((1 - t) * 4));

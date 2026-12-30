@@ -54,7 +54,7 @@ bundled; the car and the charger stay outside git.
   runs to the nearer back door and climbs in; out again 3 s after they leave without driving. She is aboard
   once the car is driven, and gets out after it has parked, as the first side door opens or after 20 s with
   none, by the door she got in by (`visitorSeat`), or by the other back door if that is the one that opened.
-  Getting in takes her about 11 s, and a car seldom sets off within 10 of its driver sitting down; if it
+  Getting in takes her about 13 s, and a car seldom sets off within 10 of its driver sitting down; if it
   does, she fades out and has come along.
   - **A door that opens for her opens only on this screen** (`visitorDoor`): it asks the car for nothing.
     One the car reports open stays open, and one it reports shut waits the few seconds until she is
@@ -105,6 +105,20 @@ frunk and the start a tap gives her.
   - The bin, the rim and the lid's heights are measured off the model. She keeps 14 cm to a side, as the latch
     hangs down in the middle, and the lid opens as far as the line from the camera to her face needs
     (`peepLid()`), 0.3 to 0.46 of its way: farther the steeper the camera looks down.
+- **Now and then she spends a while in the car** (`Wander.lounge()`), if there is a mask: in by the back door on
+  the side the card shows, a look out of the window and a wave, and out again. By chance she looks through the
+  shut window, dimmed by its glass, or rolls it down and hangs from its edge by her paws, her head up over it (`airing`). A tap in
+  there has her wave; someone sitting down to drive has her sit down and ride along.
+  - **She turns round on her feet and pulls the door shut facing it** (`getIn()`), here and when she rides along.
+    The user's choices: no turning in a hop, no door shutting behind her back, no jumping about in there.
+  - **The window comes down for her only on this screen** (`visitorWindow`), as the doors open; one the car
+    reports down stays down. She goes over its edge once the glass is down (`paneDown`), not after a time.
+  - **She hangs inside, her body behind the door** (`hoist`), the user's choice over lying on the edge or
+    dangling outside. The door is solid from x 0.70 to 0.80 up to 1.03 m: any farther out, her body is in it and
+    shows through its outside. Her arms reach 15 cm, so she sinks and pulls herself up again by only a little.
+  - Where along the seat she is (`row`) is chosen for the camera, clear of the pillar before the window, and
+    near enough its middle for her ears to clear both. The
+    glass, the lining, the door and its frame are measured off the model, and her ears just clear them.
 - **A run has both feet off the floor between steps**, a walk never: a step's `flight` is how much of it
   its foot is still up at either end.
 - **Now and then she climbs the car** (`Wander.mount()`), if there is a mask and the bonnet is shut: over

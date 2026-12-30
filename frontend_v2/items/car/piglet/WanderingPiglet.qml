@@ -24,11 +24,17 @@ Node {
     property bool barred: false
     // How far open, of 1, the frunk's lid is on the screen.
     property real lidOpen: 0
+    // How far down, of 1, the window she asked for is.
+    property real paneDown: 0
     readonly property var outing: Wander.create()
     // Whether she is in the car, and the side door she needs open to get in or out: front left, front
     // right, rear left, rear right, -1 for none.
     property bool aboard: false
     property int door: -1
+    // Whether she is on the back seat with the doors shut, and the back door whose window she wants down, -1
+    // for none.
+    property bool inside: false
+    property int window: -1
     // How far open, of 1, she needs the frunk's lid.
     property real lid: 0
     // Whether she stands where she no longer may: the rear closed while she was there.
@@ -86,16 +92,21 @@ Node {
     function eye() {
         return { x: eyeX, y: eyeY, z: eyeZ, wide: eyeWide, tall: eyeTall }
     }
-    // Whether the car stands between the camera and her body, and her head.
+    // Whether the car stands between the camera and her body, and her head. On the back seat only her head is
+    // up at the window, on its side.
     function bodyCovered(): bool {
+        if (inside)
+            return true
         return Wander.covered(walker.x, walker.y + 0.3, walker.z, eye())
     }
     function headCovered(): bool {
+        if (inside)
+            return eyeX * walker.x < 0
         return Wander.covered(headX, headY, headZ, eye())
     }
     function advance(seconds: real) {
         const f = Wander.advance(outing, Math.min(0.15, seconds), eye(), freeRear, doors(),
-                                 barred, lidOpen)
+                                 barred, lidOpen, paneDown)
         walker.position = Qt.vector3d(f.x, f.y, f.z)
         walker.eulerRotation = Qt.vector3d(0, f.yaw * 180 / Math.PI, 0)
         toy.pose(f)
@@ -107,6 +118,8 @@ Node {
         aboard = outing.aboard
         door = f.door
         lid = f.lid
+        inside = f.inside
+        window = f.window ? outing.seat : -1
         const aside = 0.2 * f.lean, ahead = 0.5 * Math.sin(f.tilt) + 0.05 * f.duck
         headX = f.x + aside * Math.cos(f.yaw) + ahead * Math.sin(f.yaw)
         headY = f.y + 0.5 * Math.cos(f.tilt) - 0.26 * f.duck

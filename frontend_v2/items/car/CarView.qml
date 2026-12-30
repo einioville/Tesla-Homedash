@@ -558,8 +558,19 @@ Item {
     Door { animation: "Trunk_Open"; opened: root.trunkOpen }
     Door { animation: "Window_FL_Down"; opened: root.windowFL > 0; amount: root.windowFL }
     Door { animation: "Window_FR_Down"; opened: root.windowFR > 0; amount: root.windowFR }
-    Door { animation: "Window_RL_Down"; opened: root.windowRL > 0; amount: root.windowRL }
-    Door { animation: "Window_RR_Down"; opened: root.windowRR > 0; amount: root.windowRR }
+    // The back ones also for Nasu, as the doors.
+    Door {
+        id: paneRL
+        animation: "Window_RL_Down"
+        opened: root.windowRL > 0 || root.visitorWindow === 2
+        amount: Math.max(root.windowRL, root.visitorWindow === 2 ? 1 : 0)
+    }
+    Door {
+        id: paneRR
+        animation: "Window_RR_Down"
+        opened: root.windowRR > 0 || root.visitorWindow === 3
+        amount: Math.max(root.windowRR, root.visitorWindow === 3 ? 1 : 0)
+    }
     // Open while a cable is in and until the charger's plug is back in its holder.
     Door {
         id: chargePort
@@ -957,6 +968,7 @@ Item {
     readonly property bool visitorMayRide: maskSource.toString() !== "" && mask.status !== Loader3D.Error
     readonly property int visitorDoor: visitor.item?.door ?? -1
     readonly property real visitorLid: visitor.item?.lid ?? 0
+    readonly property int visitorWindow: visitor.item?.window ?? -1
     // Whether the frunk's lid is up for her alone, until it is shut again: its control says otherwise.
     property bool frunkLent: false
     onVisitorLidChanged: if (visitorLid > 0) frunkLent = !frunkOpen
@@ -971,7 +983,7 @@ Item {
         if (drive > 0 && visitorMayRide) {
             // Left behind, she has come along on the side the card shows as it rests.
             if (!visitorRides)
-                visitorSeat = 2
+                visitorSeat = visitor.item?.inside ? visitor.item.outing.seat : 2
             visitorArrived = true
             visitorRides = true
             if (!parked)
@@ -1087,6 +1099,10 @@ Item {
                     openRR: root.rearRightDoorOpen
                     barred: root.frunkOpen || !maskFrame.ready || !bonnet.timeline
                     lidOpen: bonnet.swing
+                    paneDown: {
+                        const pane = window === 3 ? paneRR : paneRL
+                        return pane.timeline ? pane.swing : 1
+                    }
                     Component.onCompleted: if (root.visitorRides) ride()
                     onAboardChanged: {
                         if (aboard && !root.visitorRides) {
@@ -1130,7 +1146,7 @@ Item {
                         }
                         // A window that is down dims nothing.
                         const down = { Door_FL_Glass: () => root.windowFL, Door_FR_Glass: () => root.windowFR,
-                                       Door_RL_Glass: () => root.windowRL, Door_RR_Glass: () => root.windowRR }
+                                       Door_RL_Glass: () => Math.floor(2 * paneRL.swing), Door_RR_Glass: () => Math.floor(2 * paneRR.swing) }
                         const walk = node => {
                             if (node instanceof Model) {
                                 node.materials = [node.objectName.endsWith("_Glass") ? maskGlassMaterial : maskMaterial]
