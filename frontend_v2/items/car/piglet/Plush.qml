@@ -13,6 +13,7 @@ Node {
     }
     function pose(frame) {
         const p = Body.animate(frame, Motion.clips)
+        root.eulerRotation.x = frame.tilt * 180 / Math.PI
         hips.position = Qt.vector3d(p.hips.x, p.hips.y, p.hips.z)
         blink_L.scale = Qt.vector3d(1, p.eye, 1)
         blink_R.scale = blink_L.scale

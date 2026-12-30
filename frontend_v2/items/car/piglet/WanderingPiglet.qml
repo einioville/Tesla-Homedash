@@ -20,6 +20,8 @@ Node {
     property bool openFR: false
     property bool openRL: false
     property bool openRR: false
+    // Whether she is to keep off the car's top.
+    property bool barred: false
     readonly property var outing: Wander.create()
     // Whether she is in the car, and the side door she needs open to get in or out: front left, front
     // right, rear left, rear right, -1 for none.
@@ -81,18 +83,21 @@ Node {
     }
     // Whether the car stands between the camera and her body, and her head.
     function bodyCovered(): bool {
-        return Wander.covered(walker.x, 0.3, walker.z, eye())
+        return Wander.covered(walker.x, walker.y + 0.3, walker.z, eye())
     }
     function headCovered(): bool {
-        return Wander.covered(headX, 0.5, headZ, eye())
+        return Wander.covered(headX, walker.y + 0.5, headZ, eye())
     }
     function advance(seconds: real) {
-        const f = Wander.advance(outing, Math.min(0.15, seconds), eye(), freeRear, doors())
+        const f = Wander.advance(outing, Math.min(0.15, seconds), eye(), freeRear, doors(),
+                                 barred)
         walker.position = Qt.vector3d(f.x, f.y, f.z)
         walker.eulerRotation.y = f.yaw * 180 / Math.PI
         toy.pose(f)
-        shadow.y = 0.006 - f.y
+        // On the car it lies on the bonnet or the roof, held up a little from what curves under it.
+        shadow.y = f.ground - f.y + (f.ground > 0 ? 0.03 : 0.006)
         shadow.z = -0.09 * f.sit
+        shadow.eulerRotation.x = -90 - f.slope * 180 / Math.PI
         aboard = outing.aboard
         door = f.door
         headX = f.x + 0.2 * f.lean * Math.cos(f.yaw)
@@ -107,7 +112,6 @@ Node {
     Model {
         id: shadow
         source: "#Rectangle"
-        eulerRotation.x: -90
         scale: Qt.vector3d(0.0063, 0.0063, 1)
         materials: PrincipledMaterial {
             lighting: PrincipledMaterial.NoLighting

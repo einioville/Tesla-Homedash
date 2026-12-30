@@ -1025,7 +1025,7 @@ Item {
             return false
         const whole = !her.bodyCovered()
         const at = whole ? visitorPlace(false, width, height, her.x, her.y + 0.36, her.z)
-                         : visitorPlace(false, width, height, her.headX, 0.5, her.headZ)
+                         : visitorPlace(false, width, height, her.headX, her.y + 0.5, her.headZ)
         return Math.abs(x - at.x) <= Math.max(24, 0.22 * at.perMetre)
             && Math.abs(y - at.y) <= Math.max(24, (whole ? 0.42 : 0.22) * at.perMetre)
     }
@@ -1071,6 +1071,7 @@ Item {
                     openFR: root.passengerDoorOpen
                     openRL: root.rearLeftDoorOpen
                     openRR: root.rearRightDoorOpen
+                    barred: root.frunkOpen || !maskFrame.ready
                     Component.onCompleted: if (root.visitorRides) ride()
                     onAboardChanged: {
                         if (aboard && !root.visitorRides) {

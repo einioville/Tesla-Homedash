@@ -29,7 +29,7 @@ bundled; the car and the charger stay outside git.
 - **Her view goes over the car's or under it** (`visitorInFront`), as no depth is shared: over it where
   she is beyond one of the car's sides and the camera is beyond the same one. That holds as
   `Wander.js` keeps her clear of the car.
-- **In a doorway, or with a side door open, a mask lets the car hide part of her** (`maskFrame`,
+- **In a doorway, on top of the car, or with a side door open, a mask lets it hide part of her** (`maskFrame`,
   `visitorMasked`): the car again in her own scene, unseen, writing only its depth and a transparent
   nothing (`resources/car/mask.frag`), so what is nearer than she is cuts her off, in the floor's
   reflection too. Her view then lies over the car's. Its windows only dim her (`maskglass.frag`), as the
@@ -68,7 +68,8 @@ she sits, sleeps, crouches, leans, hops or starts, and `Body.animate()` turns th
 included, and sitting down is the hips going back and down behind feet that stay. Her head turns first
 and her body follows it. The upper body plays the five plush actions in `Motion.js`, sampled at 30 Hz in
 rig order (chest, head, both ears and tips, both arms and paws), and poses written in degrees in
-`Body.js` for the rest: running, resting, hiding, leaning and the start a tap gives her.
+`Body.js` for the rest: running, resting, hiding, leaning, hopping, clambering, sliding and the start a
+tap gives her.
 
 - **A tap on her calls her** (`CarView.visitorAt()`, `callVisitor()`; a finger's 48 px at the least, on
   her head alone where the car covers the rest): she starts, stops at the end of her step and waves, or
@@ -85,6 +86,11 @@ rig order (chest, head, both ears and tips, both arms and paws), and poses writt
   she shows, or tap her there, and she is found. The search takes 3 to 10 ms on the dev box, once a tap.
 - **A run has both feet off the floor between steps**, a walk never: a step's `flight` is how much of it
   its foot is still up at either end.
+- **Now and then she climbs the car** (`Wander.mount()`), if there is a mask and the bonnet is shut: over
+  its front edge, up the bonnet and the windscreen, a sit on the edge of the roof, and down again on her
+  bottom. She goes by the car's height along its middle (`crown`), measured off the model, and each foot by
+  the height where it stands. Tapped up there she waves, or slides down to hide; someone sitting down to
+  drive brings her down at once. The bonnet opening under her puts her back on the floor, faded out and in.
 - **Now and then she sits down against a door or a wheel and sleeps.** Only the straight steps to and
   from the car go inside the margin she keeps elsewhere. Asleep she steps 10 times a second, not 20,
   counted out by `CarView`, as the shared clock runs at the pace of the quickest on it.
