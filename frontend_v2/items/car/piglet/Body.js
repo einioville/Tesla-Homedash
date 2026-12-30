@@ -242,7 +242,8 @@ function leg(f, p, side, hips, up) {
     const toe = (run ? swing * .75 * Math.cos(pi * p.air) + .15 * swing : swing * .19 * Math.sin(2 * pi * p.air))
               - 1.06 * f.sit - f.slope * (1 - f.sit);
     const ankle = product(yrot(p.yaw - f.yaw), xrot(pi + Math.atan2(.325, .86) + toe));
-    const bind = [-.44662 * side, .363408 * side, -.464843, .672596];
+    // The foot's turn at rest on its shin, from Plush.qml, where Qt writes w first.
+    const bind = [.363408 * side, -.464843, .672596, -.44662 * side];
     const below = product(xrot(-pitch - bend), zrot(-lean));
     return [thigh, shin, product(below, product(ankle, bind))];
 }
