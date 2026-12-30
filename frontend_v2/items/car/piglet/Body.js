@@ -147,6 +147,42 @@ function leaning(lean) {
     });
 }
 
+// Low before a hop and after it, her arms back.
+function crouched() {
+    return posed({
+        chest: [27, 0, 0],
+        head: [-20, 0, 0],
+        earL: [-10, 0, -4], tipL: [-12, 0, -6],
+        earR: [-10, 0, 4], tipR: [-12, 0, 6],
+        armL: [42, 0, 14], pawL: [-16, 0, 0],
+        armR: [42, 0, -14], pawR: [-16, 0, 0]
+    });
+}
+
+// Through the air, `t` of the way: arms up, the ears down behind her as she rises and up as she falls.
+function flying(t) {
+    const stream = Wander.mix(-34, 16, Wander.smooth(t));
+    return posed({
+        chest: [6, 0, 0],
+        head: [-8, 0, 0],
+        earL: [stream, 0, -4], tipL: [1.3 * stream, 0, -4],
+        earR: [stream, 0, 4], tipR: [1.3 * stream, 0, 4],
+        armL: [-24, 0, 96], pawL: [-12, 0, 16],
+        armR: [-24, 0, -96], pawR: [-12, 0, -16]
+    });
+}
+
+// A paw up to the car, for the door to open.
+function reaching(breath) {
+    return posed({
+        chest: [-4 + breath, 4, -3],
+        head: [-13, 0, 3],
+        earL: [-6, 0, -3], earR: [-6, 0, 3],
+        armL: [-10, 0, 12],
+        armR: [-134, 0, -8], pawR: [-8, 0, 0]
+    });
+}
+
 // A tap makes her jump: ears up, arms out.
 function startled() {
     return posed({
@@ -205,6 +241,9 @@ function animate(f, clips) {
     // Quick to rise, but over two steps or three: in one, her arms would be up from nowhere.
     const jolt = f.jolt >= 0 ? Math.sin(pi * Math.pow(f.jolt, .8)) : 0;
 
+    // The knees come up under her in the air.
+    const aloft = Math.min(1, 1.6 * Math.sin(pi * f.flown));
+
     // Asleep she breathes slower, on a wave of its own: one wave slowing down would run through all the
     // breaths since she came as she falls asleep.
     const seatedPose = () => toward(() => seatedAwake(breath), () => asleep(Math.sin(f.age * 1.7)), f.sleep);
@@ -212,10 +251,15 @@ function animate(f, clips) {
     let upper = toward(moving, seatedPose, f.sit);
     upper = toward(() => upper, () => hiding(f.age), f.crouch);
     upper = toward(() => upper, () => leaning(Math.sign(f.lean)), Math.abs(f.lean));
-    if (k.kind === "greet") {
-        const wave = Wander.smooth(t * 7) * Wander.smooth((1 - t) * 7);
-        upper = toward(() => upper, () => rig.map((bone, i) => sample(clips.Wave[i], t * 90)), wave);
+    if (k.kind === "greet" || k.kind === "lower") {
+        const at = k.kind === "greet" ? t : k.waved;
+        const wave = Wander.smooth(at * 7) * Wander.smooth((1 - at) * 7) * (k.kind === "greet" ? 1 : 1 - Wander.smooth(t));
+        upper = toward(() => upper, () => rig.map((bone, i) => sample(clips.Wave[i], at * 90)), wave);
     }
+    if (k.kind === "reach")
+        upper = toward(() => upper, () => reaching(breath), Wander.smooth(t * 3) * Wander.smooth((1 - t) * 4));
+    upper = toward(() => upper, crouched, f.squat);
+    upper = toward(() => upper, () => flying(f.flown), f.flown > 0 && f.flown < 1 ? aloft : 0);
     upper = toward(() => upper, startled, .8 * jolt);
     // Awake, she looks where Wander has her look.
     upper[1] = product(yrot(f.look * (1 - f.sleep)), product(xrot(-.31 * glance - .046 * breath * (1 - f.sit)), upper[1]));
@@ -228,7 +272,7 @@ function animate(f, clips) {
     const step = run ? .021 * dip - .0165 : .0013 - .008 * dip;
     const hips = {
         x: (k.side && !run ? -.00765 * k.side * peak : 0) + .034 * f.lean,
-        y: Wander.mix(standing + Wander.mix(.0012 * breath, step, gait) - .021 * f.crouch, seated, f.sit),
+        y: Wander.mix(standing + Wander.mix(.0012 * breath, step, gait) - .021 * f.crouch - .042 * f.squat, seated, f.sit),
         z: -seatBehind * f.sit
     };
     // Settle lower for a wide step: no foot on the floor is farther off than a leg is long.
@@ -248,7 +292,7 @@ function animate(f, clips) {
         upper: upper,
         hips: hips,
         eye: Math.min(.15 + .85 * Wander.smooth((f.blink - .024) / .078), 1 - .85 * Wander.smooth(f.sleep * 2)),
-        left: leg(f, f.left, 1, hips, hop),
-        right: leg(f, f.right, -1, hips, hop)
+        left: leg(f, f.left, 1, hips, hop + .036 * aloft),
+        right: leg(f, f.right, -1, hips, hop + .036 * aloft)
     };
 }

@@ -23,6 +23,12 @@ CarModel::CarModel(QObject *parent) : QObject(parent) {
                         .arg(m_folder));
     }
 
+    const QString mask = m_folder + QStringLiteral("/mask/CarMask.qml");
+    if (!m_source.isEmpty() && QFileInfo::exists(mask)) {
+        m_maskSource = QUrl::fromLocalFile(mask);
+        logger.info(QStringLiteral("Car mask: %1").arg(mask));
+    }
+
     const QString charger = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) +
                             QStringLiteral("/Tesla-Homedash/charger/ZappiStation.qml");
     if (QFileInfo::exists(charger)) {

@@ -28,19 +28,42 @@ bundled; the car and the charger stay outside git.
   side is for her nearest to the camera, in steps of 32 px, as a new size makes the textures anew.
 - **Her view goes over the car's or under it** (`visitorInFront`), as no depth is shared: over it where
   she is beyond one of the car's sides and the camera is beyond the same one. That holds as
-  `Wander.js` keeps her clear of the car. The floor's pool and snow are a view of their own under
-  both, or they would be drawn over her behind the car. It has no studio (`Scenery`), as nothing in it
-  is lit: the studio turns with the car, and would have it drawn again at every step of a turn.
-- **She fades in and out** (`visitorShown`): in once parked, out while a side door is open and on
-  leaving Park, which then unloads her. When the rear closes round her, for the charger, a cable or
-  the trunk (`freeRear`), she is `astray`: she fades out and comes back by the driver's door.
+  `Wander.js` keeps her clear of the car.
+- **In a doorway, or with a side door open, a mask lets the car hide part of her** (`maskFrame`,
+  `visitorMasked`): the car again in her own scene, unseen, writing only its depth and a transparent
+  nothing (`resources/car/mask.frag`), so what is nearer than she is cuts her off, in the floor's
+  reflection too. Her view then lies over the car's. Its windows only dim her (`maskglass.frag`), as the
+  smoked glass does the seats. The doors of both swing on the same animations.
+  - **It is a model of its own, `mask/CarMask.qml` in the car's folder**, one mesh for each part that
+    moves, made by the import (`scripts/make-car-mask.py`). The car's own meshes would take some ninety
+    draw calls a view, as its body has a subset for every material. Drawn only while something can stand
+    before her.
+  - Without it, or if it does not load, she keeps to the floor and fades out while a side door is open.
+- **The floor's pool and snow are a view of their own under both**, or they would be drawn over her behind
+  the car. It has no studio (`Scenery`), as nothing in it is lit: the studio turns with the car, and would
+  have it drawn again at every step of a turn.
+- **She fades in and out** (`visitorShown`): in once parked and out on leaving Park, which then unloads
+  her. When the floor closes round her, the rear for the charger, a cable or the trunk (`freeRear`), or
+  where a side door opens and swings, she is `astray`: she fades out and comes back beside the car.
+- **She rides along** (`visitorRides`), if there is a mask, always in the back, the user's choice: one that
+  got out of the driver's seat and in behind it looked wrong. As someone sits down in the driver's seat she
+  runs to the nearer back door and climbs in; out again 3 s after they leave without driving. She is aboard
+  once the car is driven, and gets out after it has parked, as the first side door opens or after 20 s with
+  none, by the door she got in by (`visitorSeat`), or by the other back door if that is the one that opened.
+  Getting in takes her about 11 s, and a car seldom sets off within 10 of its driver sitting down; if it
+  does, she fades out and has come along.
+  - **A door that opens for her opens only on this screen** (`visitorDoor`): it asks the car for nothing.
+    One the car reports open stays open, and one it reports shut waits the few seconds until she is
+    through.
+  - Off screen nothing is played: she is in or out at once, also from the middle of a scene. With the app
+    started on a parked car she is out.
 - The parked camera stands 13 % farther off for her (`floorMargin`), which `backedOff` counts, so the
   nearest zoom and the paint's level of detail are for the same distance as without her.
 
 **`piglet/Wander.js` decides where she goes and what she does, `piglet/Body.js` how her body follows.**
 The first is a queue of moves in metres around the centred 4.7 m car: a new curved walk after each
 pause, a rest, or what a tap calls for. Each step it gives a frame, her place, her two feet and how far
-she sits, sleeps, crouches, leans or starts, and `Body.animate()` turns that into bone turns for
+she sits, sleeps, crouches, leans, hops or starts, and `Body.animate()` turns that into bone turns for
 `Plush.qml`'s skin. The two leg joints reach for each foot, so no foot slides, turning on the spot
 included, and sitting down is the hips going back and down behind feet that stay. Her head turns first
 and her body follows it. The upper body plays the five plush actions in `Motion.js`, sampled at 30 Hz in

@@ -62,6 +62,10 @@ Item {
     // coordinates, so it is loaded beside the car under the same scale and centring, never fitted
     // on its own. Shown while `chargerShown`, the camera taking it in as `home` comes to 1.
     property url chargerSource
+    // The car's surface alone (CarModel.maskSource), for the car to hide parts of Nasu.
+    property url maskSource
+    // Whether someone sits in the driver's seat.
+    property bool driverSeated: false
     property bool chargerShown: false
     // A cable in the car: the port opens, and with the charger shown its plug then goes in.
     property bool cableConnected: false
@@ -511,6 +515,8 @@ Item {
         // Whether a change is played; set at once if not.
         property bool animated: true
         readonly property Timeline timeline: framing.timelines[animation] ?? null
+        // The mask's, which may come later than the car.
+        readonly property Timeline maskTimeline: maskFrame.timelines[animation] ?? null
         property real swing: timeline && opened ? amount : 0
 
         Behavior on swing {
@@ -520,18 +526,27 @@ Item {
                 duration: Math.abs(swinging.targetValue - door.swing) * (door.timeline?.endFrame ?? 0)
             }
         }
-        onSwingChanged: {
+        onSwingChanged: place()
+        onMaskTimelineChanged: place()
+
+        function place() {
             if (!timeline)
                 return
-            timeline.enabled = true
-            timeline.currentFrame = swing * timeline.endFrame
+            for (const moved of [timeline, maskTimeline]) {
+                if (moved) {
+                    moved.enabled = true
+                    moved.currentFrame = swing * moved.endFrame
+                }
+            }
         }
     }
 
-    Door { animation: "DriverDoor_Open"; opened: root.driverDoorOpen }
-    Door { animation: "PassengerDoor_Open"; opened: root.passengerDoorOpen }
-    Door { animation: "RearLeftDoor_Open"; opened: root.rearLeftDoorOpen }
-    Door { animation: "RearRightDoor_Open"; opened: root.rearRightDoorOpen }
+    // A side door also opens for Nasu, only on this screen: one the car reports open stays so, and one
+    // it reports shut waits the few seconds until she is through.
+    Door { id: doorFL; animation: "DriverDoor_Open"; opened: root.driverDoorOpen || root.visitorDoor === 0 }
+    Door { id: doorFR; animation: "PassengerDoor_Open"; opened: root.passengerDoorOpen || root.visitorDoor === 1 }
+    Door { id: doorRL; animation: "RearLeftDoor_Open"; opened: root.rearLeftDoorOpen || root.visitorDoor === 2 }
+    Door { id: doorRR; animation: "RearRightDoor_Open"; opened: root.rearRightDoorOpen || root.visitorDoor === 3 }
     Door { animation: "Frunk_Open"; opened: root.frunkOpen }
     Door { animation: "Trunk_Open"; opened: root.trunkOpen }
     Door { animation: "Window_FL_Down"; opened: root.windowFL > 0; amount: root.windowFL }
@@ -876,20 +891,26 @@ Item {
     // while a side door is open, and to be put elsewhere where the rear closes round her.
     readonly property bool visitorStays: parked && ready && drive === 0
     readonly property bool visitorWelcome: visitorStays && visitor.item !== null && !visitor.item.astray
-                                           && !driverDoorOpen && !passengerDoorOpen
-                                           && !rearLeftDoorOpen && !rearRightDoorOpen
+                                           && !visitor.item.aboard
+                                           && (maskFrame.ready || !(driverDoorOpen || passengerDoorOpen
+                                                                    || rearLeftDoorOpen || rearRightDoorOpen))
     property real visitorShown: visitorWelcome ? 1 : 0
     Behavior on visitorShown {
         enabled: root.live
         NumberAnimation { duration: 350; easing.type: Easing.InOutQuad }
     }
-    onVisitorShownChanged: {
-        if (visitorShown === 0 && visitor.item?.astray)
-            Qt.callLater(() => visitor.item?.reappear())
+    // Out of sight, she is put where there is room, tried again while there is none.
+    Timer {
+        interval: 100
+        repeat: true
+        running: root.live && root.visitorStays && root.visitorShown === 0 && (visitor.item?.astray ?? false)
+        onTriggered: visitor.item.reappear()
     }
     // Whether she is drawn over the car or under it: over it where she is beyond one of its sides
     // and the camera is beyond the same one, so that nothing of the car can stand before her.
     readonly property bool visitorInFront: {
+        if (visitorMasked)
+            return true
         const x = visitor.item?.x ?? 0, z = visitor.item?.z ?? 0
         const beyond = (she, eye, side) => she * eye > 0 && Math.abs(she) > side && Math.abs(eye) > side
         return beyond(x, eyeX, framing.size.x * framing.scale / 2)
@@ -917,6 +938,85 @@ Item {
         }
     }
 
+    // She rides along, always in the back: in the car when it is driven, out of it once it has parked and
+    // into it as someone sits down to drive. Out as the first door opens after a drive, 20 s after the car
+    // parked with every door shut, or 3 s after the driver left again without driving; by the back door she
+    // got in by, which opens for her on this screen alone, or by the other if that is the one that opened. Only with the mask, as the car has to hide her in its doorway.
+    property bool visitorRides: false
+    property bool visitorArrived: false
+    property int visitorSeat: 2
+    // The first side door to open since the car parked, though the camera is still on its way back.
+    property int visitorExit: -1
+    readonly property bool visitorMayRide: maskSource.toString() !== "" && mask.status !== Loader3D.Error
+    readonly property int visitorDoor: visitor.item?.door ?? -1
+    // Whether the car may stand before part of her: in a doorway, or with a door open or on its way.
+    readonly property bool visitorMasked: maskFrame.ready
+                                          && (visitorDoor >= 0 || (visitor.item?.y ?? 0) > 0 || doorFL.swing > 0
+                                              || doorFR.swing > 0 || doorRL.swing > 0 || doorRR.swing > 0)
+    readonly property bool visitorWaits: visitorStays && visitorRides && maskFrame.ready && visitor.item !== null
+
+    onDriveChanged: {
+        if (drive > 0 && visitorMayRide) {
+            // Left behind, she has come along on the side the card shows as it rests.
+            if (!visitorRides)
+                visitorSeat = 2
+            visitorArrived = true
+            visitorRides = true
+            if (!parked)
+                visitorExit = -1
+        }
+    }
+    onVisitorMayRideChanged: {
+        if (!visitorMayRide && visitorRides) {
+            visitorRides = false
+            visitor.item?.reappear()
+        }
+    }
+    onDriverSeatedChanged: {
+        if (!visitorStays || visitorRides || !maskFrame.ready || !visitor.item)
+            return
+        if (!driverSeated)
+            visitor.item.stay()
+        else if (live)
+            visitor.item.board()
+        else
+            visitor.item.ride()
+    }
+    // A drive too short for her to have been unloaded leaves her where she stood.
+    onVisitorStaysChanged: if (visitorStays && visitorRides && visitor.item && !visitor.item.aboard) visitor.item.ride()
+    onVisitorWaitsChanged: {
+        const open = [driverDoorOpen, passengerDoorOpen, rearLeftDoorOpen, rearRightDoorOpen].indexOf(true)
+        // Later, as letting her out ends the wait this tells of.
+        if (visitorWaits && visitorArrived && (visitorExit >= 0 || open >= 0))
+            Qt.callLater(letVisitorOut, visitorExit >= 0 ? visitorExit : open)
+    }
+    onDriverDoorOpenChanged: if (driverDoorOpen) doorOpened(0)
+    onPassengerDoorOpenChanged: if (passengerDoorOpen) doorOpened(1)
+    onRearLeftDoorOpenChanged: if (rearLeftDoorOpen) doorOpened(2)
+    onRearRightDoorOpenChanged: if (rearRightDoorOpen) doorOpened(3)
+
+    function doorOpened(door: int) {
+        if (parked && visitorExit < 0)
+            visitorExit = door
+        letVisitorOut(door)
+    }
+    function letVisitorOut(door: int) {
+        if (!visitorWaits || (!visitorArrived && driverSeated))
+            return
+        const seat = door < 2 ? visitorSeat : door
+        visitorRides = false
+        // Off screen a moment later, once she has heard which doors stand open.
+        if (live)
+            visitor.item.alight(seat)
+        else
+            Qt.callLater(() => visitor.item?.reappear())
+    }
+    Timer {
+        interval: root.visitorArrived ? 20000 : 3000
+        running: root.visitorWaits && (root.visitorArrived || !root.driverSeated)
+        onTriggered: root.letVisitorOut(root.visitorSeat)
+    }
+
     // Whether Nasu is there to be tapped at a place on this view, a finger's 48 px at the least: all of
     // her, or her head alone where the car covers the rest.
     function visitorAt(x: real, y: real): bool {
@@ -924,13 +1024,34 @@ Item {
         if (!visitorWelcome || (her.bodyCovered() && her.headCovered()))
             return false
         const whole = !her.bodyCovered()
-        const at = whole ? visitorPlace(false, width, height, her.x, 0.36, her.z)
+        const at = whole ? visitorPlace(false, width, height, her.x, her.y + 0.36, her.z)
                          : visitorPlace(false, width, height, her.headX, 0.5, her.headZ)
         return Math.abs(x - at.x) <= Math.max(24, 0.22 * at.perMetre)
             && Math.abs(y - at.y) <= Math.max(24, (whole ? 0.42 : 0.22) * at.perMetre)
     }
     function callVisitor() {
         visitor.item?.call()
+    }
+
+    CustomMaterial {
+        id: maskMaterial
+        shadingMode: CustomMaterial.Unshaded
+        cullMode: Material.NoCulling
+        fragmentShader: "qrc:/resources/car/mask.frag"
+    }
+    CustomMaterial {
+        id: maskGlassMaterial
+
+        // As dim as the seats look through the smoked windows (glass.frag), but for her pale cloth.
+        property real clear: 0.42
+
+        shadingMode: CustomMaterial.Unshaded
+        cullMode: Material.NoCulling
+        sourceBlend: CustomMaterial.Zero
+        destinationBlend: CustomMaterial.SrcAlpha
+        sourceAlphaBlend: CustomMaterial.Zero
+        destinationAlphaBlend: CustomMaterial.SrcAlpha
+        fragmentShader: "qrc:/resources/car/maskglass.frag"
     }
 
     // Her scene, apart from the car's: every view that imports a scene is redrawn whenever anything
@@ -946,6 +1067,18 @@ Item {
                 active: root.visitorStays || root.visitorShown > 0
                 y: root.floorY
                 sourceComponent: WanderingPiglet {
+                    openFL: root.driverDoorOpen
+                    openFR: root.passengerDoorOpen
+                    openRL: root.rearLeftDoorOpen
+                    openRR: root.rearRightDoorOpen
+                    Component.onCompleted: if (root.visitorRides) ride()
+                    onAboardChanged: {
+                        if (aboard && !root.visitorRides) {
+                            root.visitorArrived = false
+                            root.visitorSeat = outing.seat
+                            root.visitorRides = true
+                        }
+                    }
                     eyeX: root.eyeX
                     eyeY: root.eyeY
                     eyeZ: root.eyeZ
@@ -953,6 +1086,46 @@ Item {
                     eyeTall: Math.tan(camera.fieldOfView / 2 * Math.PI / 180)
                     freeRear: !root.chargerShown && !root.cableConnected
                               && !root.chargePortOpen && !root.trunkOpen
+                }
+            }
+
+            // The car again, unseen, where the car's view has it: it writes only depth, so in her view it
+            // hides of her what the car would, a door she stands behind or the sill she climbs. The car's
+            // own meshes would do it in some ninety draw calls a view; this is one a part. Only while
+            // something can stand before her: otherwise she goes over the car or under it, whole.
+            Node {
+                id: maskFrame
+
+                property var timelines: ({})
+                readonly property bool ready: mask.status === Loader3D.Ready && framing.measured
+
+                visible: root.visitorMasked
+                scale: Qt.vector3d(framing.scale, framing.scale, framing.scale)
+                position: framing.center.times(-framing.scale)
+
+                Loader3D {
+                    id: mask
+                    source: root.maskSource
+                    onLoaded: {
+                        const found = {}
+                        for (const object of item.resources) {
+                            if (object instanceof Timeline)
+                                found[object.objectName] = object
+                        }
+                        // A window that is down dims nothing.
+                        const down = { Door_FL_Glass: () => root.windowFL, Door_FR_Glass: () => root.windowFR,
+                                       Door_RL_Glass: () => root.windowRL, Door_RR_Glass: () => root.windowRR }
+                        const walk = node => {
+                            if (node instanceof Model)
+                                node.materials = [node.objectName.endsWith("_Glass") ? maskGlassMaterial : maskMaterial]
+                            if (down[node.objectName])
+                                node.visible = Qt.binding(() => down[node.objectName]() === 0)
+                            for (const child of node.children)
+                                walk(child)
+                        }
+                        walk(item)
+                        maskFrame.timelines = found
+                    }
                 }
             }
         }
@@ -1123,7 +1296,8 @@ Item {
     // its textures anew.
     function visitorPart(mirrored, wide, tall) {
         const reach = 0.5, farthest = 3.2
-        const at = visitorPlace(mirrored, wide, tall, visitor.item?.x ?? 0, 0.36, visitor.item?.z ?? 0)
+        const at = visitorPlace(mirrored, wide, tall, visitor.item?.x ?? 0, (visitor.item?.y ?? 0) + 0.36,
+                                visitor.item?.z ?? 0)
         const side = Math.min(wide, tall, 32 * Math.ceil(2 * reach * at.focal / Math.max(0.1, camera.z - farthest) / 32))
         const within = (middle, whole) => Math.max(0, Math.min(whole - side, Math.round(middle - side / 2)))
         return { x: within(at.x, wide), y: within(at.y, tall), side }
@@ -1280,12 +1454,14 @@ Item {
     readonly property bool weatherShown: rainFade.shown > 0 || ripplesFade.shown > 0 || snowFade.shown > 0
                                          || airFade.shown > 0
 
-    // Off screen nothing moves: a flash under way ends (the fades are set by `easing`).
+    // Off screen nothing moves: a flash under way ends (the fades are set by `easing`), and Nasu is at
+    // once where her way through a door leads.
     onLiveChanged: {
         if (live)
             return
         flashing.stop()
         flash = 0
+        visitor.item?.settle()
     }
 
     // Seconds, stepped every Theme.carWeatherStepMs while the weather shows or fades and the car

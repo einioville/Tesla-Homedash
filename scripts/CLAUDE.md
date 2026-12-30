@@ -34,6 +34,16 @@
   and the car's true box. Run by hand, it writes the home charger's box into its `ZappiStation.qml`
   (`frontend_v2/items/car/CLAUDE.md`, *The home charger*). A skinned mesh is left out of the box: its
   bounds are its bind pose's, the charger's cable laid out straight.
+- For a `.glb`, the import also runs `make-car-mask.py <model.glb> <out.glb>` and converts the
+  result with the same `balsam` into `mask/CarMask.qml`, `mask/meshes/` and `mask/animations/`.
+  This copy of the bought car stays outside git too. A failure warns and leaves the car usable.
+  The plush's separate view needs the car's depth. One shared material and one mesh each for
+  `Body`, the four doors and the two lids, with their windows apart (`Body_Glass`, `Door_FL_Glass` …),
+  cost at most twelve draws. Each hinge carries its whole subtree, with just its own opening tracks in
+  the car's coordinates.
+  At 4.7 m car length the grid is 1 cm. Parts under 4 cm on every axis go, and the body alone
+  loses short edges if it still exceeds 60 000 triangles. Keep the hinges separate and the
+  timelines manual. Generating normals, even just for levels of detail, splits shared vertices.
 - `gen-car-studio.py` writes `frontend_v2/resources/car/studio.hdr`, the studio the dashboard's 3D
   car is lit by and reflects (`frontend_v2/items/car/CLAUDE.md`, *What it costs the Pi*). Pure
   Python; run it after changing a light and commit both.

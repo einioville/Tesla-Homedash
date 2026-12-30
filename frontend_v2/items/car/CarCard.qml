@@ -325,6 +325,8 @@ Item {
         windowFR: card.windowDown(Tesla.fpWindow)
         windowRL: card.windowDown(Tesla.rdWindow)
         windowRR: card.windowDown(Tesla.rpWindow)
+        maskSource: CarModel.maskSource
+        driverSeated: Tesla.driverSeatOccupied
         chargerSource: CarModel.chargerSource
         chargerShown: card.atHome && card.parked
         cableConnected: card.pluggedIn

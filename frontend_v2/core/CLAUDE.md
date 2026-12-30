@@ -275,6 +275,7 @@ the one extension list: `ScreenSaver.qml` plays with it and the backend copies t
 Where the dashboard's 3D car is: `source` is `Car.qml` in the fixed folder
 `<GenericConfigLocation>/Tesla-Homedash/car`, or empty, looked for once at startup. The model is
 bought and kept out of git and the binary; the import and the folder are `../items/car/CLAUDE.md`.
+`maskSource` is the import's `mask/CarMask.qml`, which hides Nasu behind the car's parts,
 `chargerSource` is the home charger's `ZappiStation.qml` in `…/Tesla-Homedash/charger` beside it,
 found the same way (`../items/car/CLAUDE.md`, *The home charger*).
 

@@ -15,7 +15,16 @@ Node {
     property real eyeWide: 0.4
     property real eyeTall: 0.3
     property bool freeRear: true
+    // Which side doors of the real car stand open.
+    property bool openFL: false
+    property bool openFR: false
+    property bool openRL: false
+    property bool openRR: false
     readonly property var outing: Wander.create()
+    // Whether she is in the car, and the side door she needs open to get in or out: front left, front
+    // right, rear left, rear right, -1 for none.
+    property bool aboard: false
+    property int door: -1
     // Whether she stands where she no longer may: the rear closed while she was there.
     // Set at each step rather than bound, which would judge her new x with her old z.
     property bool astray: false
@@ -27,12 +36,45 @@ Node {
 
     // Beside the driver's door again; for the caller, once she is out of sight.
     function reappear() {
-        Wander.restart(outing, Wander.start())
+        outing.aboard = false
+        outing.freeRear = freeRear
+        outing.doors = doors()
+        Wander.restart(outing, Wander.start(outing))
         advance(0)
+    }
+    // In the car, out of sight, until alight().
+    function ride() {
+        Wander.restart(outing, outing.here)
+        outing.aboard = true
+        advance(0)
+    }
+    // Out of the back of the car by one of its doors, and into it by the nearer.
+    function alight(door: int) {
+        Wander.alight(outing, door)
+        advance(0)
+    }
+    function board() {
+        Wander.want(outing)
+    }
+    // The driver left again before she was in.
+    function stay() {
+        Wander.relent(outing)
+    }
+    // Where a scene in a doorway leads, at once: nobody watches it.
+    function settle() {
+        if (aboard)
+            return
+        if (outing.wanted)
+            ride()
+        else if (door >= 0 || walker.y > 0)
+            reappear()
     }
     // She was tapped: she waves, or runs behind the car and peeks round it.
     function call() {
         Wander.call(outing, eye())
+    }
+    function doors() {
+        return [openFL, openFR, openRL, openRR]
     }
     function eye() {
         return { x: eyeX, y: eyeY, z: eyeZ, wide: eyeWide, tall: eyeTall }
@@ -45,23 +87,26 @@ Node {
         return Wander.covered(headX, 0.5, headZ, eye())
     }
     function advance(seconds: real) {
-        const f = Wander.advance(outing, Math.min(0.15, seconds), eye(), freeRear)
-        walker.position = Qt.vector3d(f.x, 0, f.z)
+        const f = Wander.advance(outing, Math.min(0.15, seconds), eye(), freeRear, doors())
+        walker.position = Qt.vector3d(f.x, f.y, f.z)
         walker.eulerRotation.y = f.yaw * 180 / Math.PI
         toy.pose(f)
+        shadow.y = 0.006 - f.y
         shadow.z = -0.09 * f.sit
+        aboard = outing.aboard
+        door = f.door
         headX = f.x + 0.2 * f.lean * Math.cos(f.yaw)
         headZ = f.z - 0.2 * f.lean * Math.sin(f.yaw)
         calm = Wander.calm(outing)
         astray = Wander.astray(outing)
     }
 
-    Component.onCompleted: advance(0)
+    // Unless she was put in the car as this was made.
+    Component.onCompleted: if (!aboard) reappear()
 
     Model {
         id: shadow
         source: "#Rectangle"
-        y: 0.006
         eulerRotation.x: -90
         scale: Qt.vector3d(0.0063, 0.0063, 1)
         materials: PrincipledMaterial {

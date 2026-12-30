@@ -14,11 +14,20 @@ var legLength = .106646;
 var ankleHeight = .03219 - .00110029;
 var stance = hipOffset * size;
 var reactions = ["wave", "hide"];
-// Four steps, the two end ones half steps, fit between here and the seat.
-var door = 1.386;
+// Four steps, the two end ones half steps, fit between here and where she sits against a door.
+var doorstep = 1.386;
 var rearLimit = -1.29;
 // Half the car's height, where the camera looks.
 var middle = .725;
+// The side doors (front left, front right, rear left, rear right), as if on the left: the hinge and how
+// far out the door swings about it. At the back doors, her way in and out: where she sits, the sill,
+// where she lands beside it and a place clear of the door as it moves, each x, z and a height.
+var front = { hinge: [.86, .91], reach: 1.15 };
+var back = {
+    hinge: [.88, -.23], reach: 1.02, seat: [.48, -.72, .54], sill: [.8, -.68, .37], ground: [1.28, -1.02, 0],
+    clear: [1.76, -1.22, 0]
+};
+var doorways = [front, front, back, back];
 var radius = .42;
 var corner = pi / 2 * radius;
 var halfLap = 2 * (1.04 + corner + 2.36);
@@ -54,24 +63,39 @@ function wrap(a) {
 function near(a, b) {
     return a + wrap(b - a);
 }
-function place(x, z, yaw) {
+// `y` is the height of what she stands on.
+function place(x, z, yaw, y) {
     return {
         x: x,
+        y: y || 0,
         z: z,
         yaw: yaw
     };
 }
 function between(a, b, t) {
-    return place(mix(a.x, b.x, t), mix(a.z, b.z, t), mix(a.yaw, b.yaw, t));
+    return place(mix(a.x, b.x, t), mix(a.z, b.z, t), mix(a.yaw, b.yaw, t), mix(a.y, b.y, t));
 }
 
-function start() {
-    return place(1.70 + Math.random() * .32, .06 + Math.random() * 1.08, .08);
+// Beside the driver's door, or where there is room if it stands open.
+function start(s) {
+    for (let i = 0; i < 60; ++i) {
+        const p = i < 9 ? place(1.7 + Math.random() * .32, .06 + Math.random() * 1.08, .08)
+                        : place(Math.random() * 5 - 2.5, Math.random() * 6 - 3, .08);
+        if (allowed(s, p.x, p.z))
+            return p;
+    }
+    return place(1.7, .6, .08);
 }
 
 function create() {
-    const here = start();
+    const here = place(1.7 + Math.random() * .32, .06 + Math.random() * 1.08, .08);
     return {
+        // In the car, or on her way to it.
+        aboard: false,
+        wanted: false,
+        // The back door she got in by.
+        seat: 2,
+        doors: [false, false, false, false],
         here: here,
         age: 0,
         queue: [],
@@ -98,15 +122,29 @@ function clearance(x, z) {
     return Math.hypot(Math.max(0, Math.abs(x) - 1.04), Math.max(0, Math.abs(z) - 2.36));
 }
 
-// Keep a margin for the outstretched paw. Leave the rear quarter free for
-// the home charger, its cable or a raised lid. Keep clear of the card corners.
-function room(x, z, freeRear, margin) {
-    return (freeRear || z > rearLimit) && Math.abs(x) < 2.64
-        && x * x + z * z < 3.17 * 3.17 && clearance(x, z) > margin;
+// Whether a place is taken: the rear quarter by the home charger, its cable or a raised lid, and the
+// floor an open door stands over or swings across.
+function taken(s, x, z) {
+    if (!s.freeRear && z <= rearLimit)
+        return true;
+    for (let i = 0; i < 4; ++i) {
+        if (!s.doors[i])
+            continue;
+        const d = doorways[i];
+        const dx = (i % 2 ? -x : x) - d.hinge[0], dz = z - d.hinge[1];
+        if (dx > -.2 && dz < .25 && Math.hypot(dx, dz) < d.reach + .24)
+            return true;
+    }
+    return false;
 }
 
-function allowed(x, z, freeRear) {
-    return room(x, z, freeRear, .342);
+// Keep a margin for the outstretched paw. Keep clear of the card corners.
+function room(s, x, z, margin) {
+    return Math.abs(x) < 2.64 && x * x + z * z < 3.17 * 3.17 && clearance(x, z) > margin && !taken(s, x, z);
+}
+
+function allowed(s, x, z) {
+    return room(s, x, z, .342);
 }
 
 function candidate(s, start, length, bend, bow) {
@@ -121,7 +159,7 @@ function candidate(s, start, length, bend, bow) {
         const z = p.z + length / count * Math.cos(a);
         // The chord of a running pace can cut a centimetre off a corner
         // if a tap sends her running from this walk.
-        if (!room(x, z, s.freeRear, .356))
+        if (!room(s, x, z, .356))
             return null;
         path.push(place(x, z, heading));
     }
@@ -241,7 +279,7 @@ function foot(p, side) {
 }
 
 function still(s, seconds, kind, focus, pose) {
-    const end = pose ? place(s.here.x, s.here.z, s.here.yaw) : s.here;
+    const end = pose ? place(s.here.x, s.here.z, s.here.yaw, s.here.y) : s.here;
     if (pose) {
         end.sit = pose.sit || 0;
         end.sleep = pose.sleep || 0;
@@ -367,12 +405,34 @@ function outline(d, r) {
     return place(side * (1.04 + r * Math.sin(a)), end * (2.36 + r * Math.cos(a)), 0);
 }
 
+// The way along the car to a place, the shorter way round or else the other; with an open door across
+// both, straight there if nothing is in between.
 function route(s, goal) {
-    const start = along(s.here), r = clearance(s.here.x, s.here.z);
-    const finish = clearance(goal.x, goal.z);
-    let distance = along(goal) - start;
+    let distance = along(goal) - along(s.here);
     if (s.freeRear && Math.abs(distance) > halfLap)
         distance -= Math.sign(distance) * 2 * halfLap;
+    return way(s, goal, distance)
+        || (s.freeRear && way(s, goal, distance - (Math.sign(distance) || 1) * 2 * halfLap))
+        || direct(s, goal);
+}
+
+function line(a, b) {
+    const yaw = Math.atan2(b.x - a.x, b.z - a.z);
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / .045));
+    const path = [];
+    for (let i = 0; i <= n; ++i)
+        path.push(place(mix(a.x, b.x, i / n), mix(a.z, b.z, i / n), yaw));
+    return path;
+}
+
+function direct(s, goal) {
+    const path = line(s.here, goal);
+    return path.every(p => allowed(s, p.x, p.z)) ? path : null;
+}
+
+function way(s, goal, distance) {
+    const start = along(s.here), r = clearance(s.here.x, s.here.z);
+    const finish = clearance(goal.x, goal.z);
     const n = Math.max(1, Math.ceil((Math.abs(distance) + Math.abs(r - finish)) / .045));
     const path = [place(s.here.x, s.here.z, 0)];
     const ease = Math.max(1, Math.abs(distance) / 1.2);
@@ -385,7 +445,7 @@ function route(s, goal) {
         const scale = Math.max(1, Math.hypot(p.x, p.z) / 3.169);
         p.x /= scale;
         p.z /= scale;
-        if (!allowed(p.x, p.z, s.freeRear))
+        if (!allowed(s, p.x, p.z))
             return null;
         path.push(p);
     }
@@ -396,7 +456,8 @@ function route(s, goal) {
     return path;
 }
 
-function travel(s, path, kind) {
+// `rate` is a run's seconds a step.
+function travel(s, path, kind, rate) {
     const run = kind === "run";
     const delta = wrap(path[0].yaw - s.here.yaw);
     if (kind === "walk" && Math.abs(delta) > .28)
@@ -438,7 +499,7 @@ function travel(s, path, kind) {
     }
     points.push(path[path.length - 1]);
     const begin = s.queue.length;
-    steps(s, points, kind, run ? .2 : .34 + Math.random() * .091);
+    steps(s, points, kind, run ? rate || .2 : .34 + Math.random() * .091);
     return begin;
 }
 
@@ -474,7 +535,7 @@ function straight(s, x, kind) {
 
 function rise(s) {
     still(s, .9, "sit", 0, {});
-    straight(s, door, "walk");
+    straight(s, doorstep, "walk");
 }
 
 function nap(s) {
@@ -486,11 +547,11 @@ function nap(s) {
 }
 
 function rest(s, eye) {
-    if (s.age < s.restAfter || Math.abs(eye.x) < door || Math.random() >= 1 / 3)
+    if (s.age < s.restAfter || Math.abs(eye.x) < doorstep || Math.random() >= 1 / 3)
         return false;
     const side = Math.sign(eye.x);
     const z = -1 + Math.random() * 2;
-    const p = place(side * door, z > .3 ? z + .6 : z, side * pi / 2);
+    const p = place(side * doorstep, z > .3 ? z + .6 : z, side * pi / 2);
     const path = route(s, p);
     if (!path)
         return false;
@@ -502,7 +563,7 @@ function rest(s, eye) {
 
 function sitDown(s, eye) {
     // The camera can turn to the other side during the walk to the door.
-    if (eye.x * Math.sign(s.here.x) < door)
+    if (eye.x * Math.sign(s.here.x) < doorstep)
         return;
     straight(s, 1.08, "back");
     still(s, .9, "sit", 0, {sit: 1});
@@ -656,6 +717,110 @@ function hide(s, eye) {
     s.after = answer;
 }
 
+// A hop to a place higher or lower: she crouches, flies and lands.
+function leap(s, to) {
+    const crouch = .24, flight = .44, land = .22;
+    const seconds = crouch + flight + land;
+    to.yaw = near(s.here.yaw, to.yaw);
+    s.queue.push({
+        kind: "leap",
+        a: s.here,
+        b: to,
+        duration: seconds,
+        off: crouch / seconds,
+        down: (crouch + flight) / seconds,
+        peak: to.y > s.here.y ? .2 : .09,
+        gaze: 0
+    });
+    s.here = to;
+}
+
+// A place of a back door's, facing out of the car or into it.
+function doorPlace(door, name, out) {
+    const p = doorways[door][name], side = door % 2 ? -1 : 1;
+    return place(side * p[0], p[1], (out ? side : -side) * pi / 2, p[2]);
+}
+
+// The moves `act` plans need this door open: the frame asks for it, and she may be in its way.
+function through(s, door, act) {
+    const from = s.queue.length;
+    act();
+    for (let i = from; i < s.queue.length; ++i)
+        s.queue[i].door = door;
+}
+
+// Out of the car: on to the sill, a look round, down and clear of the door, and hello.
+function alight(s, door) {
+    s.aboard = false;
+    clearPlan(s, doorPlace(door, "seat", true));
+    s.current = s.here;
+    s.elapsed = 0;
+    s.look = 0;
+    through(s, door, () => {
+        still(s, s.doors[door] ? .15 : 1.05, "idle");
+        leap(s, doorPlace(door, "sill", true));
+        still(s, 1.1, "look");
+        const ground = doorPlace(door, "ground", true), clear = doorPlace(door, "clear", true);
+        ground.yaw = Math.atan2(clear.x - ground.x, clear.z - ground.z);
+        leap(s, ground);
+        travel(s, line(ground, clear), "run");
+    });
+    s.after = hello;
+}
+
+function hello(s, eye) {
+    if (inSight(s.here, eye))
+        greet(s, eye);
+    else
+        trip(s, eye);
+}
+
+// Into the back of the car, by the nearer door. With no way to either she waits for one.
+function board(s) {
+    let door = -1, path = null;
+    for (let i = 2; i < 4; ++i) {
+        const found = route(s, doorPlace(i, "clear"));
+        if (found && (!path || found.length < path.length)) {
+            path = found;
+            door = i;
+        }
+    }
+    s.after = board;
+    if (!path) {
+        still(s, .5, "idle");
+        return;
+    }
+    // Quicker than when she plays: the car may set off ten seconds after its driver sat down.
+    travel(s, path, "run", .165);
+    const ground = doorPlace(door, "ground");
+    turnTo(s, Math.atan2(ground.x - s.here.x, ground.z - s.here.z), undefined, true);
+    through(s, door, () => {
+        // It opens for her raised paw.
+        if (!s.doors[door])
+            still(s, .95, "reach");
+        travel(s, line(s.here, ground), "run");
+        leap(s, doorPlace(door, "sill"));
+        leap(s, doorPlace(door, "seat"));
+        still(s, .5, "look", 0, {sit: 1});
+    });
+    s.seat = door;
+    // The door shuts behind her.
+    still(s, 1.3, "look");
+    s.after = ride;
+}
+
+// In the car, out of sight, until alight().
+function ride(s) {
+    s.aboard = true;
+    s.wanted = false;
+    still(s, 60, "idle");
+}
+
+// Whether a move is one through a doorway, where the rules of the floor do not hold.
+function inDoorway(k) {
+    return k.door !== undefined || k.a.y > 0;
+}
+
 function clearPlan(s, here) {
     s.here = here;
     s.queue = [];
@@ -673,19 +838,13 @@ function restart(s, here) {
 
 // Her way is closed ahead: she stops at the end of her step, and does what she was at another way.
 function turnBack(s) {
-    const k = s.queue[s.next];
-    if (k.side) {
-        closeStep(s, k);
-    } else {
-        clearPlan(s, s.current);
-        s.elapsed = 0;
-        still(s, .4, "notice", 0, {});
-    }
+    leaveOff(s);
     s.after = s.reaction === "hide" ? hide : s.reaction ? answer : null;
 }
 
 function astray(s) {
-    return !s.freeRear && s.current.z <= rearLimit;
+    const k = s.queue[s.next];
+    return !s.aboard && !s.current.y && !(k && inDoorway(k)) && taken(s, s.current.x, s.current.z);
 }
 
 function calm(s) {
@@ -702,9 +861,9 @@ function found(s) {
 }
 
 function call(s, eye) {
-    if (astray(s))
-        return;
     const k = s.queue[s.next];
+    if (s.wanted || astray(s) || (k && inDoorway(k)))
+        return;
     if (s.reaction) {
         if (k && (k.kind === "hide" || k.kind === "peek"))
             found(s);
@@ -720,34 +879,72 @@ function call(s, eye) {
             s.after = hide;
         return;
     }
+    if (k && (k.kind === "sit" || k.kind === "sleep") && s.reaction === "wave") {
+        clearPlan(s, s.current);
+        s.elapsed = 0;
+        still(s, Math.max(.32, .9 * (1 - s.here.sit)), "sit", 0, {sit: 1});
+        greet(s, eye);
+        s.after = nap;
+        return;
+    }
+    leaveOff(s);
+    // The view and the way round the rear can both change while she gets up.
+    s.after = s.reaction === "hide" ? hide : answer;
+}
+
+// She stops what she is at, and ends up standing, clear of the car.
+function leaveOff(s) {
+    const k = s.queue[s.next];
     if (k && k.side) {
         closeStep(s, k);
     } else {
+        const waved = k && k.kind === "greet" ? s.elapsed / k.duration : 0;
         clearPlan(s, s.current);
         s.elapsed = 0;
-    }
-    if (k && (k.kind === "sit" || k.kind === "sleep")) {
-        if (s.reaction === "wave") {
-            still(s, Math.max(.32, .9 * (1 - s.here.sit)), "sit", 0, {sit: 1});
-            greet(s, eye);
-            s.after = nap;
+        // Her paw comes down from where the wave had it.
+        if (waved)
+            still(s, .25, "lower").waved = waved;
+        if (s.here.sit) {
+            if (s.here.sleep)
+                still(s, .32, "sit", 0, {sit: 1});
+            rise(s);
             return;
         }
-        if (s.here.sleep)
-            still(s, .32, "sit", 0, {sit: 1});
-        rise(s);
-    } else if (!allowed(s.here.x, s.here.z, s.freeRear)) {
-        straight(s, door, "walk");
+        if (s.here.crouch || s.here.lean)
+            still(s, .4, "notice", 0, {});
     }
-    // The view and the way round the rear can both change while she gets up.
-    s.after = s.reaction === "hide" ? hide : answer;
+    if (!allowed(s, s.here.x, s.here.z))
+        straight(s, doorstep, "walk");
+}
+
+// The driver left again: she need not come, unless she is in the doorway already.
+function relent(s) {
+    const k = s.queue[s.next];
+    if (!s.wanted || (k && inDoorway(k)))
+        return;
+    s.wanted = false;
+    if (!astray(s))
+        leaveOff(s);
+    s.after = null;
+}
+
+// Someone sat down to drive: she comes along, whatever she is at.
+function want(s) {
+    if (s.wanted || s.aboard)
+        return;
+    s.wanted = true;
+    s.reaction = "";
+    const k = s.queue[s.next];
+    if (!astray(s) && !(k && inDoorway(k)))
+        leaveOff(s);
+    s.after = board;
 }
 
 function lookAt(s, k, eye, p, active, t) {
     if (k.kind === "greet" || k.kind === "peek" || k.kind === "hide"
             || s.age - s.joltAt < .6 || s.reaction === "wave")
         return clamp(wrap(facing(p, eye) - p.yaw), -.85, .85);
-    if (k.kind === "sit")
+    if (k.kind === "sit" || k.kind === "look")
         return .43 * Math.sin(s.age * 2.3);
     if (k.kind === "turn")
         return clamp(wrap(k.to - p.yaw), -.57, .57);
@@ -774,21 +971,26 @@ function watch(s, k, eye, dt) {
     }
 }
 
-function advance(s, dt, eye, freeRear) {
-    if (s.freeRear && !freeRear) {
-        if (s.current.z <= rearLimit)
-            restart(s, s.current);
-        else if (s.queue.slice(s.next).some(k => k.b.z <= rearLimit))
-            turnBack(s);
+// `doors` tells which side doors of the real car stand open.
+function advance(s, dt, eye, freeRear, doors) {
+    if (freeRear !== s.freeRear || doors.some((open, i) => open !== s.doors[i])) {
+        s.freeRear = freeRear;
+        s.doors = doors.slice();
+        const k = s.queue[s.next];
+        if (k && !s.aboard && !inDoorway(k)) {
+            if (taken(s, s.current.x, s.current.z))
+                restart(s, s.current);
+            else if (s.queue.slice(s.next).some(k => !inDoorway(k) && taken(s, k.b.x, k.b.z)))
+                turnBack(s);
+        }
     }
-    s.freeRear = freeRear;
     s.elapsed += dt;
     s.age += dt;
     if (s.age > s.blink + .14)
         s.blink = s.age + 1.63 + Math.random() * 3.26;
     while (true) {
         if (s.next >= s.queue.length) {
-            const plan = s.after || trip;
+            const plan = s.aboard ? ride : s.after || (s.wanted ? board : trip);
             clearPlan(s, s.here);
             if (astray(s))
                 still(s, 1, "idle", 0, {});
@@ -813,8 +1015,11 @@ function advance(s, dt, eye, freeRear) {
 function frame(s, dt, eye) {
     const k = s.queue[s.next];
     const t = s.elapsed / k.duration;
-    const f = k.start ? t * t : k.stop ? 1 - (1 - t) * (1 - t) : t;
+    const flown = k.kind === "leap" ? clamp((t - k.off) / (k.down - k.off), 0, 1) : 0;
+    const f = k.kind === "leap" ? flown : k.start ? t * t : k.stop ? 1 - (1 - t) * (1 - t) : t;
     const p = between(k.a, k.b, f);
+    if (flown)
+        p.y += 4 * k.peak * flown * (1 - flown);
     const eased = smooth(t);
     const active = k.side ? (k.start ? eased : k.stop ? 1 - eased : 1) : 0;
     p.sit = mix(k.a.sit || 0, k.b.sit || 0, eased);
@@ -842,8 +1047,15 @@ function frame(s, dt, eye) {
     const jolt = (s.age - s.joltAt) / .45;
     return {
         x: p.x,
+        y: p.y,
         z: p.z,
         yaw: p.yaw,
+        // The door she needs open, -1 for none.
+        door: k.door === undefined ? -1 : k.door,
+        // How far through the air of a hop she is, and how low she crouches for it and after it.
+        flown: flown,
+        squat: k.kind !== "leap" ? 0 : t < k.off ? smooth(t / k.off) : t > k.down ? Math.sin(pi * (t - k.down) / (1 - k.down))
+                                     : 1 - smooth(flown * 5),
         sit: p.sit,
         sleep: p.sleep,
         crouch: p.crouch,
