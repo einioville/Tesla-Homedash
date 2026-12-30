@@ -891,17 +891,46 @@ Item {
     // and the camera is beyond the same one, so that nothing of the car can stand before her.
     readonly property bool visitorInFront: {
         const x = visitor.item?.x ?? 0, z = visitor.item?.z ?? 0
-        const away = camera.z * Math.cos(pitch * Math.PI / 180)
-        const turn = (yaw + frontQuarter) * Math.PI / 180
         const beyond = (she, eye, side) => she * eye > 0 && Math.abs(she) > side && Math.abs(eye) > side
-        return beyond(x, -away * Math.sin(turn), framing.size.x * framing.scale / 2)
-            || beyond(z, away * Math.cos(turn), framing.size.z * framing.scale / 2)
+        return beyond(x, eyeX, framing.size.x * framing.scale / 2)
+            || beyond(z, eyeZ, framing.size.z * framing.scale / 2)
     }
+    // Where the camera stands round the parked car, in the car's own directions, up from the floor.
+    readonly property real eyeAway: camera.z * Math.cos(pitch * Math.PI / 180)
+    readonly property real eyeX: -eyeAway * Math.sin((yaw + frontQuarter) * Math.PI / 180)
+    readonly property real eyeY: camera.z * Math.sin(pitch * Math.PI / 180) - floorY
+    readonly property real eyeZ: eyeAway * Math.cos((yaw + frontQuarter) * Math.PI / 180)
 
     MotionTimer {
+        // Milliseconds she has not taken yet: asleep she takes every other step, also when something
+        // else has the shared clock run faster than she asks for.
+        property real owed
+
         running: root.live && root.visitorShown > 0
-        interval: 50
-        onStep: (ms) => visitor.item?.advance(ms / 1000)
+        interval: visitor.item?.calm ? 100 : 50
+        onStep: (ms) => {
+            owed += ms
+            if (visitor.item?.calm && owed < 90)
+                return
+            visitor.item?.advance(owed / 1000)
+            owed = 0
+        }
+    }
+
+    // Whether Nasu is there to be tapped at a place on this view, a finger's 48 px at the least: all of
+    // her, or her head alone where the car covers the rest.
+    function visitorAt(x: real, y: real): bool {
+        const her = visitor.item
+        if (!visitorWelcome || (her.bodyCovered() && her.headCovered()))
+            return false
+        const whole = !her.bodyCovered()
+        const at = whole ? visitorPlace(false, width, height, her.x, 0.36, her.z)
+                         : visitorPlace(false, width, height, her.headX, 0.5, her.headZ)
+        return Math.abs(x - at.x) <= Math.max(24, 0.22 * at.perMetre)
+            && Math.abs(y - at.y) <= Math.max(24, (whole ? 0.42 : 0.22) * at.perMetre)
+    }
+    function callVisitor() {
+        visitor.item?.call()
     }
 
     // Her scene, apart from the car's: every view that imports a scene is redrawn whenever anything
@@ -917,7 +946,11 @@ Item {
                 active: root.visitorStays || root.visitorShown > 0
                 y: root.floorY
                 sourceComponent: WanderingPiglet {
-                    cameraYaw: -root.yaw - root.frontQuarter
+                    eyeX: root.eyeX
+                    eyeY: root.eyeY
+                    eyeZ: root.eyeZ
+                    eyeWide: eyeTall * root.width / Math.max(1, root.height)
+                    eyeTall: Math.tan(camera.fieldOfView / 2 * Math.PI / 180)
                     freeRear: !root.chargerShown && !root.cableConnected
                               && !root.chargePortOpen && !root.trunkOpen
                 }
@@ -1070,25 +1103,30 @@ Item {
         }
     }
 
-    // Which part of a picture `wide` by `tall` pixels of this whole view, or of its mirrored one, holds
-    // Nasu: a square, in whole pixels, from the picture's top left. Its side is for her nearest to the
-    // camera anywhere on her walks, in steps, as a view given another size makes its textures anew.
-    function visitorPart(mirrored, wide, tall) {
-        const middle = 0.36, reach = 0.5, farthest = 3.2
+    // Where a place by the car, `high` metres over the floor, is in a picture `wide` by `tall` pixels of
+    // this whole view, or of its mirrored one, from its top left, and how many pixels a metre takes there
+    // and at a metre's distance.
+    function visitorPlace(mirrored, wide, tall, x, high, z) {
         const turn = (yaw + frontQuarter) * Math.PI / 180
         const tilt = (mirrored ? -pitch : pitch) * Math.PI / 180
-        const x = visitor.item?.x ?? 0, z = visitor.item?.z ?? 0
         const across = x * Math.cos(turn) + z * Math.sin(turn)
         const out = z * Math.cos(turn) - x * Math.sin(turn) - pivotZ
-        const over = (mirrored ? -floorY : floorY) + middle
+        const over = (mirrored ? -floorY : floorY) + high
         const up = over * Math.cos(tilt) - out * Math.sin(tilt)
         const toward = over * Math.sin(tilt) + out * Math.cos(tilt)
-        // Pixels a metre covers at a metre's distance.
         const focal = tall / 2 / Math.tan(camera.fieldOfView / 2 * Math.PI / 180)
         const perMetre = focal / Math.max(0.1, camera.z - toward)
-        const side = Math.min(wide, tall, 32 * Math.ceil(2 * reach * focal / Math.max(0.1, camera.z - farthest) / 32))
-        const within = (at, whole) => Math.max(0, Math.min(whole - side, Math.round(at - side / 2)))
-        return { x: within(wide / 2 + across * perMetre, wide), y: within(tall / 2 - up * perMetre, tall), side }
+        return { x: wide / 2 + across * perMetre, y: tall / 2 - up * perMetre, perMetre, focal }
+    }
+    // Which part of that picture holds her: a square, in whole pixels, from its top left. Its side is
+    // for her nearest to the camera anywhere on her walks, in steps, as a view given another size makes
+    // its textures anew.
+    function visitorPart(mirrored, wide, tall) {
+        const reach = 0.5, farthest = 3.2
+        const at = visitorPlace(mirrored, wide, tall, visitor.item?.x ?? 0, 0.36, visitor.item?.z ?? 0)
+        const side = Math.min(wide, tall, 32 * Math.ceil(2 * reach * at.focal / Math.max(0.1, camera.z - farthest) / 32))
+        const within = (middle, whole) => Math.max(0, Math.min(whole - side, Math.round(middle - side / 2)))
+        return { x: within(at.x, wide), y: within(at.y, tall), side }
     }
 
     // Nasu as the car's camera sees her, or mirrored below the floor, drawn no larger than she needs:

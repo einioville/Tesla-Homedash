@@ -1,0 +1,254 @@
+/* How Nasu's body follows a frame of Wander.advance(): the turn of each bone and where her hips are.
+ * Lengths are the plush skeleton's own, before its display scale; turns are quaternions in glTF
+ * order (x, y, z, w), x to her left, y up and z ahead of her.
+ */
+.pragma library
+.import "Wander.js" as Wander
+
+var pi = Math.PI;
+var standing = .13085;
+// Seated, her bottom is on the floor and her hips behind her heels, which stay where she stood.
+var seated = .0705;
+var seatBehind = .085;
+
+// The upper body's bones in rig order, each with its turn at rest. A tip or paw is at rest in
+// its ear's or arm's frame.
+var rig = [
+    { name: "chest" },
+    { name: "head" },
+    { name: "earL", rest: [-.0389165, -.140065, -.140065, .979413] },
+    { name: "tipL", rest: [.000173503, -.0670936, -.0726978, .995095], on: 2 },
+    { name: "earR", rest: [-.184245, .368565, .368565, .833291] },
+    { name: "tipR", rest: [.105588, -.128133, -.0809619, .982791], on: 4 },
+    { name: "armL", rest: [.922401, .269425, .269425, -.0632189] },
+    { name: "pawL", rest: [-.141279, -.134542, .0657362, .978579], on: 6 },
+    { name: "armR", rest: [.922401, -.269425, -.269425, -.0632189] },
+    { name: "pawR", rest: [-.141279, .134542, -.0657362, .978579], on: 8 }
+];
+
+function product(a, b) {
+    return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+            a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+            a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+            a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+}
+function inverse(a) {
+    return [-a[0], -a[1], -a[2], a[3]];
+}
+function xrot(a) {
+    return [Math.sin(a / 2), 0, 0, Math.cos(a / 2)];
+}
+function yrot(a) {
+    return [0, Math.sin(a / 2), 0, Math.cos(a / 2)];
+}
+function zrot(a) {
+    return [0, 0, Math.sin(a / 2), Math.cos(a / 2)];
+}
+function blend(a, b, t) {
+    const sign = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -1 : 1;
+    const x = Wander.mix(a[0], sign * b[0], t), y = Wander.mix(a[1], sign * b[1], t);
+    const z = Wander.mix(a[2], sign * b[2], t), w = Wander.mix(a[3], sign * b[3], t);
+    const length = Math.sqrt(x * x + y * y + z * z + w * w);
+    return [x / length, y / length, z / length, w / length];
+}
+function sample(keys, frame) {
+    const f = Wander.clamp(frame, 0, keys.length - 1);
+    const k = Math.floor(f);
+    return blend(keys[k], keys[Math.min(keys.length - 1, k + 1)], f - k);
+}
+
+// A pose from degrees a bone, in her own directions whatever way the bone points: +x tips forward
+// what points up and backward what hangs, +y turns to her left, +z tips to her right what points up.
+function posed(degrees) {
+    const turned = d => {
+        const r = pi / 180;
+        return product(yrot(d[1] * r), product(zrot(d[2] * r), xrot(d[0] * r)));
+    };
+    return rig.map(bone => {
+        const d = degrees[bone.name];
+        const q = d ? turned(d) : [0, 0, 0, 1];
+        if (!bone.rest)
+            return q;
+        if (bone.on === undefined)
+            return product(q, bone.rest);
+        const parent = rig[bone.on].rest;
+        return product(inverse(parent), product(q, product(parent, bone.rest)));
+    });
+}
+// The pose `t` of the way from one to another, neither of them worked out where it does not show.
+function toward(from, to, t) {
+    if (t <= 0)
+        return from();
+    if (t >= 1)
+        return to();
+    const pose = to();
+    return from().map((q, i) => blend(q, pose[i], t));
+}
+
+// Leaning forward, elbows bent, each arm against its own leg, the ears streaming behind.
+function running(k, t) {
+    const pump = -Math.cos(pi * t) * k.side;
+    const bob = Math.cos(2 * pi * t);
+    return posed({
+        chest: [15 + 2 * bob, 7 * pump, 2.5 * pump],
+        head: [-11 - 2.5 * bob, -5 * pump, -2 * pump],
+        earL: [-34 + 9 * bob, 0, -5], tipL: [-24 + 15 * bob, 0, -4],
+        earR: [-34 + 9 * bob, 0, 5], tipR: [-24 + 15 * bob, 0, 4],
+        armL: [46 * pump - 12, 0, 17], pawL: [-46, 0, 0],
+        armR: [-46 * pump - 12, 0, -17], pawR: [-46, 0, 0]
+    });
+}
+
+// Against the car, her paws in her lap. `breath` is in and out, -1 to 1.
+function seatedAwake(breath) {
+    return posed({
+        chest: [-8 + .8 * breath, 0, 0],
+        head: [5 - .8 * breath, 0, 0],
+        earL: [-2, 0, -2], earR: [-2, 0, 2],
+        armL: [-26, 0, -3], pawL: [-14, 0, -12],
+        armR: [-26, 0, 3], pawR: [-14, 0, 12]
+    });
+}
+
+// Her chin on her chest and her ears down.
+function asleep(breath) {
+    return posed({
+        chest: [-5 + 1.7 * breath, 0, 2],
+        head: [25 - 1.2 * breath, 4, 9],
+        earL: [6, 0, -24], tipL: [6, 0, -34],
+        earR: [6, 0, 10], tipR: [6, 0, 30],
+        armL: [-17, 0, 0], pawL: [-8, 0, -6],
+        armR: [-17, 0, 0], pawR: [-8, 0, 6]
+    });
+}
+
+// Making herself small behind the car, paws to her mouth, shaking with a giggle.
+function hiding(clock) {
+    const giggle = Math.sin(clock * 21) * Math.max(0, Math.sin(clock * 2.6));
+    return posed({
+        chest: [13 + 1.3 * giggle, 0, 0],
+        head: [-3 + 1.6 * giggle, 0, 0],
+        earL: [-16, 0, -9], tipL: [-14, 0, -12],
+        earR: [-16, 0, 6], tipR: [-14, 0, 10],
+        armL: [-112, -58, 0], pawL: [-30, -26, 0],
+        armR: [-112, 58, 0], pawR: [-30, 26, 0]
+    });
+}
+
+// Out past the corner, to her left for a `lean` of 1: the head stays nearly upright.
+function leaning(lean) {
+    return posed({
+        chest: [7, 0, -36 * lean],
+        head: [-4, 0, 22 * lean],
+        earL: [4, 0, 9 * lean], tipL: [2, 0, 12 * lean],
+        earR: [4, 0, 9 * lean], tipR: [2, 0, 12 * lean],
+        armL: [lean > 0 ? -30 : -58, 0, lean > 0 ? 34 : -14], pawL: [-24, 0, 0],
+        armR: [lean < 0 ? -30 : -58, 0, lean < 0 ? -34 : 14], pawR: [-24, 0, 0]
+    });
+}
+
+// A tap makes her jump: ears up, arms out.
+function startled() {
+    return posed({
+        chest: [-7, 0, 0],
+        head: [-7, 0, 0],
+        earL: [8, 0, 7], tipL: [6, 0, 6],
+        earR: [8, 0, -27], tipR: [6, 0, -16],
+        armL: [-18, 0, 58], pawL: [-10, 0, 10],
+        armR: [-18, 0, -58], pawR: [-10, 0, -10]
+    });
+}
+
+// Solve the two equal leg segments to the planted ankle. Counter-rotate
+// the foot to preserve its heading while the hips turn above it.
+function leg(f, p, side, hips, up) {
+    const dx = p.x - f.x, dz = p.z - f.z;
+    const x = (dx * Math.cos(f.yaw) - dz * Math.sin(f.yaw)) / Wander.size - side * Wander.hipOffset - hips.x;
+    const z = (dx * Math.sin(f.yaw) + dz * Math.cos(f.yaw)) / Wander.size - hips.z;
+    const run = f.k.kind === "run";
+    const swing = p.air > 0 ? Math.pow(Math.sin(pi * p.air), run ? 1.2 : 1.85) : 0;
+    const high = run ? .034 : f.k.kind === "walk" ? .025 : .013;
+    // On her heels as she sits, which stand a little higher over the floor than her soles.
+    const y = hips.y - Wander.ankleHeight - swing * high - up - .013 * f.sit;
+    const lean = Math.atan2(x, y);
+    const pitch = pi - Math.atan2(z, Math.hypot(x, y));
+    const bend = Math.acos(Wander.clamp(Math.sqrt(x * x + y * y + z * z) / Wander.legLength, 0, 1));
+    const thigh = product(zrot(lean), xrot(pitch - bend));
+    const shin = xrot(2 * bend);
+    // Kicked up behind her in a run, the toes down.
+    const toe = (run ? swing * .75 * Math.cos(pi * p.air) + .15 * swing : swing * .19 * Math.sin(2 * pi * p.air))
+              - 1.06 * f.sit;
+    const ankle = product(yrot(p.yaw - f.yaw), xrot(pi + Math.atan2(.325, .86) + toe));
+    const bind = [-.44662 * side, .363408 * side, -.464843, .672596];
+    const below = product(xrot(-pitch - bend), zrot(-lean));
+    return [thigh, shin, product(below, product(ankle, bind))];
+}
+
+// The upper body as she stands, walks and waves: the five plush actions.
+function acted(f, clips, gait) {
+    const k = f.k, t = f.t;
+    const phase = t + (k.side === 1 ? 1 : 0);
+    const track = k.special ? clips[k.special] : clips.Walk;
+    const at = k.special ? (k.index + t) * 12 : phase * 12;
+    return rig.map((bone, i) => {
+        const idle = sample(clips.Idle[i], (f.age * 30) % 120);
+        return gait > 0 ? blend(idle, sample(track[i], at), gait) : idle;
+    });
+}
+
+function animate(f, clips) {
+    const k = f.k, t = f.t;
+    const run = k.kind === "run";
+    const gait = f.active * (k.kind === "turn" ? .42 : k.kind === "back" ? .55 : 1);
+    const breath = Math.sin(f.age * 3.04);
+    const glance = k.kind === "inspect" ? Wander.smooth(t * 4) * Wander.smooth((1 - t) * 4) : 0;
+    // Quick to rise, but over two steps or three: in one, her arms would be up from nowhere.
+    const jolt = f.jolt >= 0 ? Math.sin(pi * Math.pow(f.jolt, .8)) : 0;
+
+    // Asleep she breathes slower, on a wave of its own: one wave slowing down would run through all the
+    // breaths since she came as she falls asleep.
+    const seatedPose = () => toward(() => seatedAwake(breath), () => asleep(Math.sin(f.age * 1.7)), f.sleep);
+    const moving = () => toward(() => acted(f, clips, run ? 0 : gait), () => running(k, t), run ? f.active : 0);
+    let upper = toward(moving, seatedPose, f.sit);
+    upper = toward(() => upper, () => hiding(f.age), f.crouch);
+    upper = toward(() => upper, () => leaning(Math.sign(f.lean)), Math.abs(f.lean));
+    if (k.kind === "greet") {
+        const wave = Wander.smooth(t * 7) * Wander.smooth((1 - t) * 7);
+        upper = toward(() => upper, () => rig.map((bone, i) => sample(clips.Wave[i], t * 90)), wave);
+    }
+    upper = toward(() => upper, startled, .8 * jolt);
+    // Awake, she looks where Wander has her look.
+    upper[1] = product(yrot(f.look * (1 - f.sleep)), product(xrot(-.31 * glance - .046 * breath * (1 - f.sit)), upper[1]));
+    // Bent over her knees on the way down and up.
+    const stoop = Math.sin(pi * f.sit);
+    upper[0] = product(xrot(.55 * stoop), upper[0]);
+
+    const peak = Math.sin(pi * t);
+    const dip = Math.pow(Math.cos(pi * t), 2);
+    const step = run ? .021 * dip - .0165 : .0013 - .008 * dip;
+    const hips = {
+        x: (k.side && !run ? -.00765 * k.side * peak : 0) + .034 * f.lean,
+        y: Wander.mix(standing + Wander.mix(.0012 * breath, step, gait) - .021 * f.crouch, seated, f.sit),
+        z: -seatBehind * f.sit
+    };
+    // Settle lower for a wide step: no foot on the floor is farther off than a leg is long.
+    for (const [p, side] of [[f.left, 1], [f.right, -1]]) {
+        if (p.air > 0)
+            continue;
+        const dx = p.x - f.x, dz = p.z - f.z;
+        const x = (dx * Math.cos(f.yaw) - dz * Math.sin(f.yaw)) / Wander.size - side * Wander.hipOffset - hips.x;
+        const z = (dx * Math.sin(f.yaw) + dz * Math.cos(f.yaw)) / Wander.size - hips.z;
+        hips.y = Math.min(hips.y, Wander.ankleHeight + .013 * f.sit
+                                  + Math.sqrt(Math.max(0, Wander.legLength * Wander.legLength - x * x - z * z)));
+    }
+    // The jump takes her feet along, unless she sits.
+    const hop = .03 * jolt * (1 - f.sit);
+    hips.y += hop + .012 * jolt * f.sit;
+    return {
+        upper: upper,
+        hips: hips,
+        eye: Math.min(.15 + .85 * Wander.smooth((f.blink - .024) / .078), 1 - .85 * Wander.smooth(f.sleep * 2)),
+        left: leg(f, f.left, 1, hips, hop),
+        right: leg(f, f.right, -1, hips, hop)
+    };
+}

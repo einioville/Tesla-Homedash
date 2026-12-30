@@ -373,7 +373,7 @@ every frame while it drives with the dashboard current (the road under it, the c
 moves in the picture), and not while it stands — the home
 charger's plug only for the 3 s it moves, and the charger's coming and going for its fade, and while
 the car charges at home 30 times a second for the 1.2 s of each 3 s that a pulse runs along its
-cable. Nasu, the plush round the parked car, steps 20 times a second; she and the pulse are drawn in
+cable. Nasu, the plush round the parked car, steps 20 times a second, 10 asleep; she and the pulse are drawn in
 views of their own, so the window is redrawn but not the car. Its battery bar's chevrons step 20 times a second while the car charges and the
 dashboard is current, and the weather round it 20 times a second while rain, snow or a wind of
 4 m/s or more is reported near the home and the dashboard is current. Under the screensaver and

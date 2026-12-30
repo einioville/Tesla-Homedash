@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick3D
 
 import "Motion.js" as Motion
-import "Wander.js" as Steps
+import "Body.js" as Body
 
 Node {
     id: root
@@ -12,8 +12,8 @@ Node {
         return Qt.quaternion(a[3], a[0], a[1], a[2])
     }
     function pose(frame) {
-        const p = Steps.animate(frame, Motion.clips)
-        hips.position = Qt.vector3d(p.hipX, p.hipY, 0)
+        const p = Body.animate(frame, Motion.clips)
+        hips.position = Qt.vector3d(p.hips.x, p.hips.y, p.hips.z)
         blink_L.scale = Qt.vector3d(1, p.eye, 1)
         blink_R.scale = blink_L.scale
         chest.rotation = rotationFor(p.upper[0])

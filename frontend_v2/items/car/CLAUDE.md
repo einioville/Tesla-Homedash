@@ -37,12 +37,34 @@ bundled; the car and the charger stay outside git.
 - The parked camera stands 13 % farther off for her (`floorMargin`), which `backedOff` counts, so the
   nearest zoom and the paint's level of detail are for the same distance as without her.
 
-`piglet/Wander.js` chooses a new curved walk after each pause. Distances are in
-metres around the centred 4.7 m car. The alternating feet land at the next support position and the
-two leg joints reach each ankle, so no foot slides, turning on the spot included. Her head turns
-first and her body follows it. `Motion.js` holds the upper-body rotations
-sampled at 30 Hz from the five plush actions in rig order (chest, head, both
-ears and tips, both arms and paws). `Plush.qml` binds them to the Qt 6.12 skin.
+**`piglet/Wander.js` decides where she goes and what she does, `piglet/Body.js` how her body follows.**
+The first is a queue of moves in metres around the centred 4.7 m car: a new curved walk after each
+pause, a rest, or what a tap calls for. Each step it gives a frame, her place, her two feet and how far
+she sits, sleeps, crouches, leans or starts, and `Body.animate()` turns that into bone turns for
+`Plush.qml`'s skin. The two leg joints reach for each foot, so no foot slides, turning on the spot
+included, and sitting down is the hips going back and down behind feet that stay. Her head turns first
+and her body follows it. The upper body plays the five plush actions in `Motion.js`, sampled at 30 Hz in
+rig order (chest, head, both ears and tips, both arms and paws), and poses written in degrees in
+`Body.js` for the rest: running, resting, hiding, leaning and the start a tap gives her.
+
+- **A tap on her calls her** (`CarView.visitorAt()`, `callVisitor()`; a finger's 48 px at the least, on
+  her head alone where the car covers the rest): she starts, stops at the end of her step and waves, or
+  runs behind the car and peeks round it, by turns. It is answered at once rather than after the wait
+  that would tell a double tap, so a second tap there, on her or where she has just ducked, does not turn
+  the car home. A control's label and the charger's warning triangle go before her.
+- **She waves where she is seen** (`Wander.answer()`): behind the car, or outside the picture of a camera
+  brought near, she first runs to where she is.
+- **Where she hides is worked out for the camera as it stands**, by a line of sight past the car
+  (`Wander.seen()`): a few planes for its sides and round corners and a height over its length, measured
+  off the model. The nearest place that hides her standing and shows her face as she leans, else one
+  behind the bonnet, where only her ears come up over it, both in the camera's picture; with neither, as
+  from straight ahead at home, where the charger closes the rear, she waves instead. Turn the car until
+  she shows, or tap her there, and she is found. The search takes 3 to 10 ms on the dev box, once a tap.
+- **A run has both feet off the floor between steps**, a walk never: a step's `flight` is how much of it
+  its foot is still up at either end.
+- **Now and then she sits down against a door or a wheel and sleeps.** Only the straight steps to and
+  from the car go inside the margin she keeps elsewhere. Asleep she steps 10 times a second, not 20,
+  counted out by `CarView`, as the shared clock runs at the pace of the quickest on it.
 
 She stands 40 to 80 px tall, so her mesh carries two levels of detail, 16 000 and 8 000 triangles of
 its 29 000, and her maps are 512 × 768. At 2 000 triangles an eye and the eyebrows went. The levels

@@ -522,9 +522,33 @@ Item {
             }
         }
 
+        // A tap on Nasu calls her, at once, not after the wait that would tell a double one, and a second
+        // one there does not turn the car home, though the first may have made her duck.
         TapHandler {
             enabled: card.handled
-            onDoubleTapped: card.goHome()
+
+            // Whether the finger came down on something over the car, which hears of it first. Looked up
+            // then: a label shrinks under the finger, and may have let go of it by the end of the tap.
+            property bool onControl
+            property bool afterNasu
+
+            function onNasu(point) {
+                const at = car.mapFromItem(parent, point.position)
+                return !onControl && car.visitorAt(at.x, at.y)
+            }
+            onPressedChanged: {
+                if (pressed)
+                    onControl = faultTap.pressed || callouts.controls.some(control => control.pressed)
+            }
+            onSingleTapped: (point) => {
+                afterNasu = onNasu(point)
+                if (afterNasu)
+                    car.callVisitor()
+            }
+            onDoubleTapped: (point) => {
+                if (!afterNasu && !onNasu(point))
+                    card.goHome()
+            }
         }
     }
 
