@@ -29,8 +29,8 @@ bundled; the car and the charger stay outside git.
 - **Her view goes over the car's or under it** (`visitorInFront`), as no depth is shared: over it where
   she is beyond one of the car's sides and the camera is beyond the same one. That holds as
   `Wander.js` keeps her clear of the car.
-- **In a doorway, on top of the car, or with a side door open, a mask lets it hide part of her** (`maskFrame`,
-  `visitorMasked`): the car again in her own scene, unseen, writing only its depth and a transparent
+- **In a doorway or the frunk, on top of the car, or with a side door open, a mask lets it hide part of
+  her** (`maskFrame`, `visitorMasked`): the car again in her own scene, unseen, writing only its depth and a transparent
   nothing (`resources/car/mask.frag`), so what is nearer than she is cuts her off, in the floor's
   reflection too. Her view then lies over the car's. Its windows only dim her (`maskglass.frag`), as the
   smoked glass does the seats. The doors of both swing on the same animations.
@@ -38,6 +38,10 @@ bundled; the car and the charger stay outside git.
     moves, made by the import (`scripts/make-car-mask.py`). The car's own meshes would take some ninety
     draw calls a view, as its body has a subset for every material. Drawn only while something can stand
     before her.
+  - **It is drawn whole, its levels of detail off** (`levelOfDetailBias: 0`): a `FrustumCamera`, as her
+    views have, takes every model at its coarsest level, whatever the bias. The lid was then a few large
+    polygons, and she showed past its real edge. That makes some 97 000 triangles a view while it shows,
+    not measured on the Pi.
   - Without it, or if it does not load, she keeps to the floor and fades out while a side door is open.
 - **The floor's pool and snow are a view of their own under both**, or they would be drawn over her behind
   the car. It has no studio (`Scenery`), as nothing in it is lit: the studio turns with the car, and would
@@ -68,12 +72,12 @@ she sits, sleeps, crouches, leans, hops or starts, and `Body.animate()` turns th
 included, and sitting down is the hips going back and down behind feet that stay. Her head turns first
 and her body follows it. The upper body plays the five plush actions in `Motion.js`, sampled at 30 Hz in
 rig order (chest, head, both ears and tips, both arms and paws), and poses written in degrees in
-`Body.js` for the rest: running, resting, hiding, leaning, hopping, clambering, sliding and the start a
-tap gives her.
+`Body.js` for the rest: running, resting, hiding, leaning, hopping, clambering, sliding, ducking in the
+frunk and the start a tap gives her.
 
 - **A tap on her calls her** (`CarView.visitorAt()`, `callVisitor()`; a finger's 48 px at the least, on
-  her head alone where the car covers the rest): she starts, stops at the end of her step and waves, or
-  runs behind the car and peeks round it, by turns. It is answered at once rather than after the wait
+  her head alone where the car covers the rest): she starts, stops at the end of her step and waves, runs
+  behind the car and peeks round it, or climbs into the frunk, never the same twice in a row. It is answered at once rather than after the wait
   that would tell a double tap, so a second tap there, on her or where she has just ducked, does not turn
   the car home. A control's label and the charger's warning triangle go before her.
 - **She waves where she is seen** (`Wander.answer()`): behind the car, or outside the picture of a camera
@@ -84,19 +88,38 @@ tap gives her.
   behind the bonnet, where only her ears come up over it, both in the camera's picture; with neither, as
   from straight ahead at home, where the charger closes the rear, she waves instead. Turn the car until
   she shows, or tap her there, and she is found. The search takes 3 to 10 ms on the dev box, once a tap.
+- **In the frunk** (`Wander.stow()`) she opens its lid, tumbles in over the rim, watches it come down and
+  goes down with it, peeps out under it twice, then comes up with it, waves and hops out; tapped in there, or once someone sits
+  down to drive, she comes up at once. Only while the camera sees the car's nose from ahead
+  (`frunkInSight()`), the real bonnet is shut and there is a mask.
+  - **The lid opens for her only on this screen** (`visitorLid`, as `visitorDoor` a side door), as far as the
+    move she is at asks for (`lid`). The frunk's control is out of sight until it is shut again
+    (`frunkLent`), as it says what the car reports. The real bonnet opening wins.
+  - **She goes by where the lid is, not by the clock** (`lidOpen`): an animation steps with the frames, so the
+    lid falls behind where the car is slow to draw, and she would come up through it. It presses her down
+    (`pressed`), a move that needs it out of her way waits (`room`), and one that takes it along (`takeLid()`)
+    waits until it is where the last step asked for it. Where this step asks for it, it can never be yet:
+    waiting for that, she stood still for good.
+  - The bin is 42 cm deep, so she curls up in it sitting, and peeps out from where she sits, the user's
+    choice over leaning out on to its rim; folded forward, her head was in its front wall.
+  - The bin, the rim and the lid's heights are measured off the model. She keeps 14 cm to a side, as the latch
+    hangs down in the middle, and the lid opens as far as the line from the camera to her face needs
+    (`peepLid()`), 0.3 to 0.46 of its way: farther the steeper the camera looks down.
 - **A run has both feet off the floor between steps**, a walk never: a step's `flight` is how much of it
   its foot is still up at either end.
 - **Now and then she climbs the car** (`Wander.mount()`), if there is a mask and the bonnet is shut: over
   its front edge, up the bonnet and the windscreen, a sit on the edge of the roof, and down again on her
   bottom. She goes by the car's height along its middle (`crown`), measured off the model, and each foot by
   the height where it stands. Tapped up there she waves, or slides down to hide; someone sitting down to
-  drive brings her down at once. The bonnet opening under her puts her back on the floor, faded out and in.
+  drive brings her down at once. The bonnet opening under her stops her as she is (`strand()`), and she
+  fades out and in beside the car.
 - **Now and then she sits down against a door or a wheel and sleeps.** Only the straight steps to and
   from the car go inside the margin she keeps elsewhere. Asleep she steps 10 times a second, not 20,
   counted out by `CarView`, as the shared clock runs at the pace of the quickest on it.
 
 She stands 40 to 80 px tall, so her mesh carries two levels of detail, 16 000 and 8 000 triangles of
-its 29 000, and her maps are 512 × 768. At 2 000 triangles an eye and the eyebrows went. The levels
+its 29 000, and her maps are 512 × 768. At 2 000 triangles an eye and the eyebrows went. Her own
+views always take the lesser (`FrustumCamera`, above). The levels
 join vertices only where position and UV agree, or the shirt's pink would run into the skin.
 
 ## The stats round the car

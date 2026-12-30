@@ -159,6 +159,8 @@ Item {
         // How far above its point the label may begin, the height wanted first. None is far.
         property list<real> rises: [64, 56, 48, 40, 32, 24, 72, 80, 88, 96, 104, 112]
         property bool placed: false
+        // Out of sight for a while, its place kept.
+        property bool withheld: false
         // What a tap asks for.
         property bool wanted: !on
 
@@ -168,7 +170,7 @@ Item {
 
         at: point.at
         ceiling: callouts.ceiling
-        shown: callouts.shown && callouts.arranged && placed
+        shown: callouts.shown && callouts.arranged && placed && !withheld
         onRestAtChanged: Qt.callLater(callouts.arrange)
         onLabelWidthChanged: Qt.callLater(callouts.arrange)
         onActivated: {
@@ -202,6 +204,7 @@ Item {
         part: "frunk"
         point: callouts.carView.frunkPoint
         on: callouts.frunkOpen
+        withheld: callouts.carView.frunkLent
         name: qsTr("Etutavaratila")
     }
     LidCallout {

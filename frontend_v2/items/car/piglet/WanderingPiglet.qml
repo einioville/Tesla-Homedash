@@ -22,18 +22,23 @@ Node {
     property bool openRR: false
     // Whether she is to keep off the car's top.
     property bool barred: false
+    // How far open, of 1, the frunk's lid is on the screen.
+    property real lidOpen: 0
     readonly property var outing: Wander.create()
     // Whether she is in the car, and the side door she needs open to get in or out: front left, front
     // right, rear left, rear right, -1 for none.
     property bool aboard: false
     property int door: -1
+    // How far open, of 1, she needs the frunk's lid.
+    property real lid: 0
     // Whether she stands where she no longer may: the rear closed while she was there.
     // Set at each step rather than bound, which would judge her new x with her old z.
     property bool astray: false
     // Whether she sleeps, when half the steps are enough.
     property bool calm: false
-    // Where her head is over the floor, wherever she leans it.
+    // Where her head is, wherever she leans it, tips it over the car's edge or folds it over her knees.
     property real headX: 0
+    property real headY: 0.5
     property real headZ: 0
 
     // Beside the driver's door again; for the caller, once she is out of sight.
@@ -68,10 +73,10 @@ Node {
             return
         if (outing.wanted)
             ride()
-        else if (door >= 0 || walker.y > 0)
+        else if (door >= 0 || lid > 0 || walker.y > 0)
             reappear()
     }
-    // She was tapped: she waves, or runs behind the car and peeks round it.
+    // She was tapped: she waves, runs behind the car and peeks round it, or climbs into the frunk.
     function call() {
         Wander.call(outing, eye())
     }
@@ -86,22 +91,26 @@ Node {
         return Wander.covered(walker.x, walker.y + 0.3, walker.z, eye())
     }
     function headCovered(): bool {
-        return Wander.covered(headX, walker.y + 0.5, headZ, eye())
+        return Wander.covered(headX, headY, headZ, eye())
     }
     function advance(seconds: real) {
         const f = Wander.advance(outing, Math.min(0.15, seconds), eye(), freeRear, doors(),
-                                 barred)
+                                 barred, lidOpen)
         walker.position = Qt.vector3d(f.x, f.y, f.z)
-        walker.eulerRotation.y = f.yaw * 180 / Math.PI
+        walker.eulerRotation = Qt.vector3d(0, f.yaw * 180 / Math.PI, 0)
         toy.pose(f)
         // On the car it lies on the bonnet or the roof, held up a little from what curves under it.
-        shadow.y = f.ground - f.y + (f.ground > 0 ? 0.03 : 0.006)
-        shadow.z = -0.09 * f.sit
-        shadow.eulerRotation.x = -90 - f.slope * 180 / Math.PI
+        const back = -0.09 * f.sit
+        shadow.y = f.ground - f.y + (f.ground > 0 ? 0.03 : 0.006) + back * Math.tan(f.slope)
+        shadow.z = back
+        shadow.eulerRotation = Qt.vector3d(-90 - f.slope * 180 / Math.PI, 0, 0)
         aboard = outing.aboard
         door = f.door
-        headX = f.x + 0.2 * f.lean * Math.cos(f.yaw)
-        headZ = f.z - 0.2 * f.lean * Math.sin(f.yaw)
+        lid = f.lid
+        const aside = 0.2 * f.lean, ahead = 0.5 * Math.sin(f.tilt) + 0.05 * f.duck
+        headX = f.x + aside * Math.cos(f.yaw) + ahead * Math.sin(f.yaw)
+        headY = f.y + 0.5 * Math.cos(f.tilt) - 0.26 * f.duck
+        headZ = f.z - aside * Math.sin(f.yaw) + ahead * Math.cos(f.yaw)
         calm = Wander.calm(outing)
         astray = Wander.astray(outing)
     }

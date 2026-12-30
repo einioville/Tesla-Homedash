@@ -10,6 +10,7 @@ var standing = .13085;
 // Seated, her bottom is on the floor and her hips behind her heels, which stay where she stood.
 var seated = .0705;
 var seatBehind = .085;
+var shoulder = .28246;
 
 // The upper body's bones in rig order, each with its turn at rest. A tip or paw is at rest in
 // its ear's or arm's frame.
@@ -147,6 +148,33 @@ function leaning(lean) {
     });
 }
 
+// Down in the frunk, curled up with her ears back and her paws to her chin; for a `peep` of 1 she looks out,
+// from where she sits. Her head turns by `look` about the upright, not about her bent back.
+function ducking(peep, look) {
+    const ears = Wander.mix(-128, -78, peep);
+    const pose = posed({
+        chest: [58, 0, 0],
+        earL: [ears, 0, 10], tipL: [-20, 0, 0],
+        earR: [ears, 0, -10], tipR: [-20, 0, 0],
+        armL: [-104, -44, 0], pawL: [-30, -20, 0],
+        armR: [-104, 44, 0], pawR: [-30, 20, 0]
+    });
+    pose[1] = product(inverse(pose[0]), product(yrot(look), xrot(Wander.mix(46, -6, peep) * pi / 180)));
+    return pose;
+}
+
+// Up out of the frunk, pushing the lid.
+function lifting() {
+    return posed({
+        chest: [-4, 0, 0],
+        head: [-14, 0, 0],
+        earL: [-10, 0, -4], tipL: [-8, 0, -4],
+        earR: [-10, 0, 4], tipR: [-8, 0, 4],
+        armL: [-162, 0, 14], pawL: [-6, 0, 0],
+        armR: [-162, 0, -14], pawR: [-6, 0, 0]
+    });
+}
+
 // Low before a hop and after it, her arms back.
 function crouched() {
     return posed({
@@ -172,17 +200,23 @@ function flying(t) {
     });
 }
 
-// Up over the bonnet's edge, `t` of the way: reaching for it, hanging from it, then pushing it down
-// beside her.
-function clambering(t) {
-    const push = Wander.smooth((t - .52) / .28), strain = Math.sin(t * 40) * Wander.smooth(t * 5) * Wander.smooth((1 - t) * 5);
+// Up over the bonnet's edge, `t` of the way: her arms reach for it and hold on to it as she hangs there and
+// pulls herself up, then push it down beside her.
+function clambering(f, t) {
+    const push = Wander.smooth((t - .68) / .14), strain = Math.sin(t * 40) * Wander.smooth((t - .3) * 8) * Wander.smooth((1 - t) * 5);
+    const chest = Wander.mix(-6, 8, push);
+    // From her shoulders to the edge ahead of her, from straight down and forward.
+    const tipped = f.tilt + chest * pi / 180, high = shoulder * Wander.size;
+    const ahead = f.z - high * Math.sin(tipped) - Wander.grip.z, below = f.y + high * Math.cos(tipped) - Wander.grip.y;
+    const hold = -(Math.atan2(ahead, below) + tipped) * 180 / pi;
+    const arms = Wander.mix(Wander.mix(-50, hold, Wander.smooth((t - .1) / .15)), -62, push);
     return posed({
-        chest: [Wander.mix(-6, 8, push), 5 * strain, 4 * strain],
+        chest: [chest, 5 * strain, 4 * strain],
         head: [Wander.mix(-24, -38, push), -4 * strain, 0],
         earL: [-14, 0, -6], tipL: [-16, 0, -8],
         earR: [-14, 0, 6], tipR: [-16, 0, 8],
-        armL: [Wander.mix(-158, -62, push), 0, Wander.mix(-6, 26, push)], pawL: [-12, 0, 0],
-        armR: [Wander.mix(-158, -62, push), 0, Wander.mix(6, -26, push)], pawR: [-12, 0, 0]
+        armL: [arms, 0, Wander.mix(-6, 26, push)], pawL: [-12, 0, 0],
+        armR: [arms, 0, Wander.mix(6, -26, push)], pawR: [-12, 0, 0]
     });
 }
 
@@ -232,7 +266,8 @@ function leg(f, p, side, hips, up) {
     const swing = p.air > 0 ? Math.pow(Math.sin(pi * p.air), run ? 1.2 : 1.85) : 0;
     const high = run ? .034 : f.k.kind === "walk" ? .025 : .013;
     // On her heels as she sits, which stand a little higher over the floor than her soles.
-    const y = hips.y - Wander.ankleHeight - swing * high - up - .013 * f.sit - (p.y - f.y) / Wander.size;
+    // Never with the ankle over the hip, which would turn the leg right round.
+    const y = Math.max(.02, hips.y - Wander.ankleHeight - swing * high - up - .013 * f.sit - (p.y - f.y) / Wander.size);
     const lean = Math.atan2(x, y);
     const pitch = pi - Math.atan2(z, Math.hypot(x, y));
     const bend = Math.acos(Wander.clamp(Math.sqrt(x * x + y * y + z * z) / Wander.legLength, 0, 1));
@@ -267,7 +302,7 @@ function animate(f, clips) {
     const breath = Math.sin(f.age * 3.04);
     const glance = k.kind === "inspect" ? Wander.smooth(t * 4) * Wander.smooth((1 - t) * 4) : 0;
     // Quick to rise, but over two steps or three: in one, her arms would be up from nowhere.
-    const jolt = f.jolt >= 0 ? Math.sin(pi * Math.pow(f.jolt, .8)) : 0;
+    const jolt = f.jolt >= 0 ? f.headroom * Math.sin(pi * Math.pow(f.jolt, .8)) : 0;
 
     // The knees come up under her in the air.
     const aloft = Math.min(1, 1.6 * Math.sin(pi * f.flown));
@@ -285,16 +320,19 @@ function animate(f, clips) {
         upper = toward(() => upper, () => rig.map((bone, i) => sample(clips.Wave[i], at * 90)), wave);
     }
     if (k.kind === "clamber")
-        upper = toward(() => upper, () => clambering(t), Wander.smooth(t * 6) * Wander.smooth((1 - t) * 6));
+        upper = toward(() => upper, () => clambering(f, t), Wander.smooth(t * 6) * Wander.smooth((1 - t) * 6));
     if (k.kind === "slide" || (k.kind === "leap" && k.a.sit))
         upper = toward(() => upper, () => sliding(f.age), k.kind === "slide" ? Wander.smooth(t * 4) : 1 - Wander.smooth(t * 1.6));
     if (k.kind === "reach")
         upper = toward(() => upper, () => reaching(breath), Wander.smooth(t * 3) * Wander.smooth((1 - t) * 4));
+    if (k.kind === "rise")
+        upper = toward(() => upper, lifting, (k.a.duck || 0) * Wander.smooth((1 - t) * 2));
+    upper = toward(() => upper, () => ducking(f.peep, f.look), f.duck);
     upper = toward(() => upper, crouched, f.squat);
     upper = toward(() => upper, () => flying(f.flown), f.flown > 0 && f.flown < 1 ? aloft : 0);
     upper = toward(() => upper, startled, .8 * jolt);
     // Awake, she looks where Wander has her look.
-    upper[1] = product(yrot(f.look * (1 - f.sleep)), product(xrot(-.31 * glance - .046 * breath * (1 - f.sit)), upper[1]));
+    upper[1] = product(yrot(f.look * (1 - f.sleep) * (1 - f.duck)), product(xrot(-.31 * glance - .5 * f.wary - .046 * breath * (1 - f.sit)), upper[1]));
     // Bent over her knees on the way down and up, and into a slope she walks up.
     const stoop = Math.sin(pi * f.sit) * (k.kind === "leap" ? 0 : 1);
     upper[0] = product(xrot(.55 * stoop + .75 * f.slope * (1 - f.sit)), upper[0]);
@@ -304,19 +342,21 @@ function animate(f, clips) {
     const step = run ? .021 * dip - .0165 : .0013 - .008 * dip;
     const hips = {
         x: (k.side && !run ? -.00765 * k.side * peak : 0) + .034 * f.lean,
-        y: Wander.mix(standing + Wander.mix(.0012 * breath, step, gait) - .021 * f.crouch - .042 * f.squat, seated, f.sit),
-        z: -seatBehind * f.sit,
+        y: Wander.mix(standing + Wander.mix(.0012 * breath, step, gait) - .021 * f.crouch - .042 * f.squat, seated, f.sit)
+           - Wander.mix(.18, .11, f.peep) * f.duck,
+        z: -seatBehind * f.sit - .135 * f.duck,
         // Her legs kick for a hold as she clambers up.
         kick: k.kind === "clamber" ? .05 * Math.sin(t * 38) * Wander.smooth((t - .2) * 8) * Wander.smooth((.92 - t) * 8) : 0
     };
-    // Settle lower for a wide step: no foot on the floor is farther off than a leg is long.
+    // Settle lower for a wide step: no foot on the floor is farther off than a leg is long. Ducked in the frunk
+    // her feet are out of sight.
     for (const [p, side] of [[f.left, 1], [f.right, -1]]) {
         if (p.air > 0)
             continue;
         const dx = p.x - f.x, dz = p.z - f.z;
         const x = (dx * Math.cos(f.yaw) - dz * Math.sin(f.yaw)) / Wander.size - side * Wander.hipOffset - hips.x;
         const z = (dx * Math.sin(f.yaw) + dz * Math.cos(f.yaw)) / Wander.size - hips.z;
-        hips.y = Math.min(hips.y, Wander.ankleHeight + .013 * f.sit + (p.y - f.y) / Wander.size
+        hips.y = Math.min(hips.y, f.duck + Wander.ankleHeight + .013 * f.sit + (p.y - f.y) / Wander.size
                                   + Math.sqrt(Math.max(0, Wander.legLength * Wander.legLength - x * x - z * z)));
     }
     // The jump takes her feet along, unless she sits.
@@ -326,7 +366,7 @@ function animate(f, clips) {
         upper: upper,
         hips: hips,
         eye: Math.min(.15 + .85 * Wander.smooth((f.blink - .024) / .078), 1 - .85 * Wander.smooth(f.sleep * 2)),
-        left: leg(f, f.left, 1, hips, hop + .036 * aloft),
-        right: leg(f, f.right, -1, hips, hop + .036 * aloft)
+        left: leg(f, f.left, 1, hips, hop + .036 * aloft * (1 - f.sit)),
+        right: leg(f, f.right, -1, hips, hop + .036 * aloft * (1 - f.sit))
     };
 }

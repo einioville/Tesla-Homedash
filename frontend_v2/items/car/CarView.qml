@@ -547,7 +547,14 @@ Item {
     Door { id: doorFR; animation: "PassengerDoor_Open"; opened: root.passengerDoorOpen || root.visitorDoor === 1 }
     Door { id: doorRL; animation: "RearLeftDoor_Open"; opened: root.rearLeftDoorOpen || root.visitorDoor === 2 }
     Door { id: doorRR; animation: "RearRightDoor_Open"; opened: root.rearRightDoorOpen || root.visitorDoor === 3 }
-    Door { animation: "Frunk_Open"; opened: root.frunkOpen }
+    // So does the frunk's lid, as far as she needs it.
+    Door {
+        id: bonnet
+        animation: "Frunk_Open"
+        opened: root.frunkOpen || root.visitorLid > 0
+        amount: root.frunkOpen ? 1 : root.visitorLid
+        onSwingChanged: if (swing === 0) root.frunkLent = root.visitorLid > 0
+    }
     Door { animation: "Trunk_Open"; opened: root.trunkOpen }
     Door { animation: "Window_FL_Down"; opened: root.windowFL > 0; amount: root.windowFL }
     Door { animation: "Window_FR_Down"; opened: root.windowFR > 0; amount: root.windowFR }
@@ -949,6 +956,11 @@ Item {
     property int visitorExit: -1
     readonly property bool visitorMayRide: maskSource.toString() !== "" && mask.status !== Loader3D.Error
     readonly property int visitorDoor: visitor.item?.door ?? -1
+    readonly property real visitorLid: visitor.item?.lid ?? 0
+    // Whether the frunk's lid is up for her alone, until it is shut again: its control says otherwise.
+    property bool frunkLent: false
+    onVisitorLidChanged: if (visitorLid > 0) frunkLent = !frunkOpen
+    onFrunkOpenChanged: if (frunkOpen) frunkLent = false
     // Whether the car may stand before part of her: in a doorway, or with a door open or on its way.
     readonly property bool visitorMasked: maskFrame.ready
                                           && (visitorDoor >= 0 || (visitor.item?.y ?? 0) > 0 || doorFL.swing > 0
@@ -1024,8 +1036,10 @@ Item {
         if (!visitorWelcome || (her.bodyCovered() && her.headCovered()))
             return false
         const whole = !her.bodyCovered()
-        const at = whole ? visitorPlace(false, width, height, her.x, her.y + 0.36, her.z)
-                         : visitorPlace(false, width, height, her.headX, her.y + 0.5, her.headZ)
+        // Of the whole of her, a little under her head.
+        const up = whole ? 0.72 : 1
+        const at = visitorPlace(false, width, height, her.x + up * (her.headX - her.x),
+                                her.y + up * (her.headY - her.y), her.z + up * (her.headZ - her.z))
         return Math.abs(x - at.x) <= Math.max(24, 0.22 * at.perMetre)
             && Math.abs(y - at.y) <= Math.max(24, (whole ? 0.42 : 0.22) * at.perMetre)
     }
@@ -1071,7 +1085,8 @@ Item {
                     openFR: root.passengerDoorOpen
                     openRL: root.rearLeftDoorOpen
                     openRR: root.rearRightDoorOpen
-                    barred: root.frunkOpen || !maskFrame.ready
+                    barred: root.frunkOpen || !maskFrame.ready || !bonnet.timeline
+                    lidOpen: bonnet.swing
                     Component.onCompleted: if (root.visitorRides) ride()
                     onAboardChanged: {
                         if (aboard && !root.visitorRides) {
@@ -1117,8 +1132,12 @@ Item {
                         const down = { Door_FL_Glass: () => root.windowFL, Door_FR_Glass: () => root.windowFR,
                                        Door_RL_Glass: () => root.windowRL, Door_RR_Glass: () => root.windowRR }
                         const walk = node => {
-                            if (node instanceof Model)
+                            if (node instanceof Model) {
                                 node.materials = [node.objectName.endsWith("_Glass") ? maskGlassMaterial : maskMaterial]
+                                // Whole, or she shows past the edges of the car: a FrustumCamera draws every
+                                // model at its coarsest level of detail, whatever the bias but for 0.
+                                node.levelOfDetailBias = 0
+                            }
                             if (down[node.objectName])
                                 node.visible = Qt.binding(() => down[node.objectName]() === 0)
                             for (const child of node.children)

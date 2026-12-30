@@ -13,7 +13,7 @@ var hipOffset = .057188;
 var legLength = .106646;
 var ankleHeight = .03219 - .00110029;
 var stance = hipOffset * size;
-var reactions = ["wave", "hide"];
+var reactions = ["wave", "hide", "stow"];
 // Four steps, the two end ones half steps, fit between here and where she sits against a door.
 var doorstep = 1.386;
 var rearLimit = -1.29;
@@ -24,11 +24,24 @@ var crown = [
     [1.1, .98], [1.3, .93], [1.5, .89], [1.7, .85], [1.9, .79], [2.1, .72], [2.3, .62]
 ];
 var camber = .11;
-// Up over the front of the car, over the time it takes: z, height and how far she lies forward.
+// Up over the front of the car, over the time it takes: z, height and how far she lies forward. She jumps
+// for the edge, hangs from it by her paws, pulls herself up and goes over it on her belly.
 var scramble = [
-    [0, 2.5, 0, 0], [.16, 2.5, 0, .1], [.27, 2.47, .15, .06], [.44, 2.46, .13, .1], [.6, 2.41, .34, .3],
-    [.78, 2.2, .6, .95], [.9, 2.06, .71, .5], [1, 2, .755, 0]
+    [0, 2.64, 0, 0], [.14, 2.64, 0, .05], [.28, 2.47, .25, .2], [.46, 2.465, .22, .16], [.62, 2.41, .43, .3],
+    [.72, 2.31, .66, .65], [.82, 2.2, .76, .85], [.92, 2.06, .775, .45], [1, 2, .755, 0]
 ];
+// The same over the frunk's rim and down into its bin.
+var tumble = [
+    [0, 2.64, 0, 0], [.14, 2.64, 0, .05], [.28, 2.47, .25, .2], [.46, 2.465, .22, .16], [.62, 2.41, .43, .3],
+    [.72, 2.31, .67, .65], [.82, 2.17, .71, .8], [.92, 2, .63, .35], [1, 1.9, .515, 0]
+];
+// What her paws hold on to.
+var grip = { z: 2.3, y: .64 };
+// Where she stands on the rim, how far to a side she keeps of the latch in its middle, and how far open,
+// of 1, the lid is when she is down under it.
+var rim = { z: 2.16, y: .64 };
+var offLatch = .14;
+var lidDown = .17;
 // Before the car, clear of it, and where she sits on the roof's edge.
 var foreground = 2.8;
 var perch = .08;
@@ -129,6 +142,8 @@ function create() {
         restAfter: 20,
         climbAfter: 40,
         barred: false,
+        lidOpen: 0,
+        stranded: false,
         exposed: 0,
         recent: [],
         look: 0
@@ -322,6 +337,8 @@ function still(s, seconds, kind, focus, pose) {
         end.sit = pose.sit || 0;
         end.sleep = pose.sleep || 0;
         end.crouch = pose.crouch || 0;
+        end.duck = pose.duck || 0;
+        end.peep = pose.peep || 0;
     }
     const k = {
         kind: kind,
@@ -758,8 +775,9 @@ function hide(s, eye) {
     s.after = answer;
 }
 
-// A hop to a place higher or lower: she crouches, flies and lands. From a seat she only slips off.
-function leap(s, to) {
+// A hop to a place higher or lower: she crouches, flies and lands. From a seat she only slips off. `peak` is
+// how far over the straight way it takes her, more where she has the car's nose to clear.
+function leap(s, to, peak) {
     const crouch = s.here.sit ? .05 : .24, flight = .44, land = .22;
     const seconds = crouch + flight + land;
     to.yaw = near(s.here.yaw, to.yaw);
@@ -770,7 +788,7 @@ function leap(s, to) {
         duration: seconds,
         off: crouch / seconds,
         down: (crouch + flight) / seconds,
-        peak: to.y > s.here.y ? .2 : .09,
+        peak: peak || (to.y > s.here.y ? .2 : .09),
         tilt: s.here.sit ? -rise(s.here) : 0,
         gaze: 0
     });
@@ -860,7 +878,12 @@ function ride(s) {
 
 // Whether a move is one through a doorway, where the rules of the floor do not hold.
 function inDoorway(k) {
-    return k.door !== undefined || (k.a.y > 0 && !k.top);
+    return k.door !== undefined || (k.a.y > 0 && !k.top && !inFrunk(k));
+}
+
+// Whether a move is in the frunk, or right before it with the lid open for her.
+function inFrunk(k) {
+    return k.lid !== undefined;
 }
 
 // Now and then she climbs the car: to its front, up over the bonnet and the windscreen to the edge of the
@@ -885,6 +908,12 @@ function onCar(s, act) {
         s.queue[i].top = true;
 }
 
+// Up over an edge of the car by one of the tables above, to the place it ends at.
+function clamber(s, way, to) {
+    s.queue.push({kind: "clamber", way: way, a: s.here, b: to, duration: 2.3, gaze: 0});
+    s.here = to;
+}
+
 function climb(s) {
     if (s.barred)
         return;
@@ -892,9 +921,7 @@ function climb(s) {
     onCar(s, () => {
         travel(s, line(s.here, place(s.here.x, scramble[0][1])), "walk");
         const x = s.here.x, z = scramble[scramble.length - 1][1];
-        const to = place(x, z, s.here.yaw, top(x, z));
-        s.queue.push({kind: "clamber", a: s.here, b: to, duration: 2.3, gaze: 0});
-        s.here = to;
+        clamber(s, scramble, place(x, z, s.here.yaw, top(x, z)));
     });
     s.after = ascend;
 }
@@ -903,7 +930,9 @@ function ascend(s) {
     onCar(s, () => {
         if (s.here.z > 1.3)
             travel(s, line(s.here, place(s.here.x, 1.15)), "run");
-        travel(s, line(s.here, place(s.here.x, perch)), "walk");
+        // Not again when a tap stopped her there.
+        if (s.here.z > perch + .01)
+            travel(s, line(s.here, place(s.here.x, perch)), "walk");
     });
     s.after = settle;
 }
@@ -947,9 +976,135 @@ function slideDown(s) {
             gaze: 0
         });
         s.here = edge;
-        leap(s, place(x, foreground, 0));
+        leap(s, place(x, foreground, 0), .24);
     });
-    s.after = s.wanted ? board : s.reaction === "hide" ? hide : hello;
+    s.after = s.wanted ? board : replyTo(s) || hello;
+}
+
+// Whether she would be seen as she peeps out of the frunk: from ahead, with the car's nose on the card.
+function frunkInSight(eye) {
+    return Math.abs(Math.atan2(eye.x, eye.z)) < 1.1 && inView(0, .8, rim.z, .3, eye);
+}
+
+// How far open the lid is as she peeps out under it: so far that the line from the camera to her face, `depth`
+// behind its front edge, just passes under that.
+function peepLid(eye) {
+    const depth = .29, face = .88, away = Math.hypot(eye.x, eye.z);
+    const edge = face + depth * away / Math.max(.4 * away, eye.z) * (eye.y - face) / away;
+    // The edge's height was measured at some openings; between them it is as good as straight.
+    return clamp(.3 + (edge - .91) / 1.7, .3, .46);
+}
+
+// To the front of the car and into the frunk, to peep out from under its lid.
+function stow(s, eye) {
+    const path = !s.barred && frunkInSight(eye)
+        && route(s, place(eye.x < 0 ? -offLatch : offLatch, foreground, 0));
+    if (!path) {
+        s.lastReaction = "wave";
+        answer(s, eye);
+        return;
+    }
+    s.reaction = "stow";
+    travel(s, path, "run");
+    turnTo(s, pi, undefined, true);
+    s.after = climbIn;
+}
+
+// The moves `act` plans are in the frunk, or right before it, with its lid this far open: the frame asks
+// for it. The first of them waits until it is as far open as `room`: where the car is slow to draw, its
+// animation falls behind her.
+function underLid(s, lid, room, act) {
+    const from = s.queue.length;
+    act();
+    for (let i = from; i < s.queue.length; ++i)
+        s.queue[i].lid = lid;
+    if (s.queue.length > from)
+        s.queue[from].room = room;
+}
+
+function climbIn(s, eye) {
+    if (s.barred) {
+        answer(s, eye);
+        return;
+    }
+    const ajar = peepLid(eye);
+    // It opens for her raised paw.
+    underLid(s, 1, 0, () => still(s, .95, "reach"));
+    underLid(s, 1, .4, () => {
+        travel(s, line(s.here, place(s.here.x, tumble[0][1])), "walk");
+        const end = tumble[tumble.length - 1];
+        clamber(s, tumble, place(s.here.x, end[1], s.here.yaw, end[2]));
+        turnTo(s, 0, undefined, true);
+    });
+    underLid(s, lidDown, 0, () => {
+        // She watches it come, and goes down with it as it reaches her.
+        const k = still(s, 3.2, "duck", 0, {duck: 1});
+        takeLid(k, 1, 0, 1);
+        k.pressed = true;
+        still(s, .9, "duck");
+    });
+    peepOut(s, ajar, 2.2);
+    underLid(s, lidDown, 0, () => {
+        // It comes down after her.
+        takeLid(still(s, 1.3, "duck", 0, {duck: 1}), ajar, .3, 1);
+        still(s, .8, "duck");
+    });
+    peepOut(s, ajar, 3.2);
+    s.after = popUp;
+}
+
+// Up from under the lid, which goes up before her, and a look round.
+function peepOut(s, ajar, seconds) {
+    underLid(s, ajar, 0, () => {
+        takeLid(still(s, 1.3, "peep", 0, {duck: 1, peep: 1}), lidDown, 0, .65);
+        still(s, seconds, "peep");
+    });
+}
+
+// A move that takes the lid along from `ajar` to its `lid`, from one part of its time to another.
+function takeLid(k, ajar, begin, end) {
+    k.ajar = ajar;
+    k.begin = begin;
+    k.end = end;
+}
+// How far open a move wants the lid, `t` of the way through it.
+function lidAt(k, t) {
+    if (k.ajar === undefined)
+        return k.lid || 0;
+    return mix(k.ajar, k.lid, smooth((t - k.begin) / (k.end - k.begin)));
+}
+
+// Up with the lid, and hello.
+function popUp(s, eye) {
+    underLid(s, 1, .5, () => {
+        still(s, 1, "rise", 0, {peep: s.here.peep});
+        if (inSight(s.here, eye))
+            greet(s, eye);
+    });
+    s.after = climbOut;
+}
+
+function climbOut(s) {
+    underLid(s, 1, .5, () => {
+        if (s.here.duck)
+            still(s, 1, "rise", 0, {peep: s.here.peep});
+        turnTo(s, 0);
+        leap(s, place(s.here.x, rim.z, 0, rim.y));
+        leap(s, place(s.here.x, foreground, 0), .17);
+    });
+    // Its lid has to come down before she goes up there.
+    s.climbAfter = Math.max(s.climbAfter, s.age + 60);
+    s.after = s.wanted ? board : s.reaction ? answer : null;
+}
+
+// Down from where she is on the car.
+function wayDown(s) {
+    return onTop(s.here) ? slideDown : climbOut;
+}
+
+// What a tap has her do, by `reaction`.
+function replyTo(s) {
+    return {wave: answer, hide: hide, stow: stow}[s.reaction];
 }
 
 function clearPlan(s, here) {
@@ -965,20 +1120,25 @@ function restart(s, here) {
     s.elapsed = 0;
     s.joltAt = -1;
     s.reaction = "";
+    s.stranded = false;
 }
 
 // Her way is closed ahead: she stops at the end of her step, and does what she was at another way.
 function turnBack(s) {
     leaveOff(s);
-    s.after = s.reaction === "hide" ? hide : s.reaction ? answer : null;
+    s.after = replyTo(s) || null;
+}
+
+// The bonnet opened under her: she stops as she is, in the middle of a move, until she is put elsewhere.
+function strand(s) {
+    s.stranded = true;
+    if (s.next >= s.queue.length)
+        still(s, 1, "idle");
 }
 
 function astray(s) {
     const k = s.queue[s.next];
-    // Put down inside the car as the bonnet opened under her.
-    if (!s.current.y && !(k && k.top) && clearance(s.current.x, s.current.z) < .02)
-        return !s.aboard;
-    return !s.aboard && !s.current.y && !(k && inDoorway(k)) && taken(s, s.current.x, s.current.z);
+    return s.stranded || !s.aboard && !s.current.y && !(k && inDoorway(k)) && taken(s, s.current.x, s.current.z);
 }
 
 function calm(s) {
@@ -994,28 +1154,45 @@ function found(s) {
     s.after = answer;
 }
 
+function foundInFrunk(s) {
+    clearPlan(s, s.current);
+    s.elapsed = 0;
+    s.joltAt = s.age;
+    s.after = popUp;
+}
+
 function call(s, eye) {
     const k = s.queue[s.next];
-    if (s.wanted || astray(s) || (k && (inDoorway(k) || comingDown(k))))
+    if (s.wanted || astray(s) || (k && (inDoorway(k) || comingDown(k) || (inFrunk(k) && !s.reaction))))
         return;
     if (s.reaction) {
         if (k && (k.kind === "hide" || k.kind === "peek"))
             found(s);
+        else if (k && (k.kind === "duck" || k.kind === "peep"))
+            foundInFrunk(s);
         return;
     }
-    const choices = reactions.filter(r => r !== s.lastReaction);
+    const choices = reactions.filter(r => r !== s.lastReaction && (r !== "stow" || (!s.barred && frunkInSight(eye))));
     s.reaction = choices[Math.floor(Math.random() * choices.length)];
     s.lastReaction = s.reaction;
     s.joltAt = s.age;
     // Waving of her own accord already, she waves it out, which is the answer or comes before it.
     if (k && k.kind === "greet") {
-        if (s.reaction === "hide")
-            s.after = k.top ? slideDown : hide;
+        if (s.reaction !== "wave") {
+            // The end of a wave takes a tap as answered.
+            const asked = s.reaction;
+            s.queue.length = s.next + 1;
+            s.here = k.b;
+            s.after = (s, eye) => {
+                s.reaction = asked;
+                (k.top ? slideDown : replyTo(s))(s, eye);
+            };
+        }
         return;
     }
     if (k && k.top && (s.current.y || k.kind === "clamber")) {
         leaveOff(s);
-        s.after = s.reaction === "hide" ? slideDown : salute;
+        s.after = s.reaction === "wave" ? salute : slideDown;
         return;
     }
     if (k && (k.kind === "sit" || k.kind === "sleep") && s.reaction === "wave") {
@@ -1028,17 +1205,18 @@ function call(s, eye) {
     }
     leaveOff(s);
     // The view and the way round the rear can both change while she gets up.
-    s.after = s.reaction === "hide" ? hide : answer;
+    s.after = replyTo(s);
 }
 
 function comingDown(k) {
-    return k.top && (k.kind === "slide" || k.kind === "leap");
+    return (k.top || inFrunk(k)) && (k.kind === "slide" || k.kind === "leap");
 }
 
-// She stops what she is at, and ends up standing, clear of the car, or where she is on top of it.
+// She stops what she is at, and ends up standing, clear of the car, or where she is on top of it. A clamber,
+// a paw raised to the car and sitting down up there she finishes.
 function leaveOff(s) {
     const k = s.queue[s.next];
-    if (k && k.kind === "clamber") {
+    if (k && (k.kind === "clamber" || k.kind === "reach" || (k.top && k.kind === "sit"))) {
         s.queue.length = s.next + 1;
         s.here = k.b;
     } else if (k && k.side) {
@@ -1061,7 +1239,7 @@ function leaveOff(s) {
     }
     if (s.here.y) {
         for (let i = s.next; i < s.queue.length; ++i)
-            s.queue[i].top = true;
+            Object.assign(s.queue[i], k.top ? {top: true} : {lid: 1});
     } else if (clearance(s.here.x, s.here.z) <= .342) {
         if (s.here.z > 2.36)
             travel(s, line(s.here, place(s.here.x, foreground)), "walk");
@@ -1076,7 +1254,7 @@ function relent(s) {
     if (!s.wanted || (k && inDoorway(k)))
         return;
     s.wanted = false;
-    if (k && k.top) {
+    if (k && (k.top || inFrunk(k))) {
         if (s.after === board)
             s.after = null;
         return;
@@ -1095,13 +1273,16 @@ function want(s) {
     const k = s.queue[s.next];
     if (!astray(s) && !(k && (inDoorway(k) || comingDown(k))))
         leaveOff(s);
-    s.after = s.here.y && !(k && inDoorway(k)) ? slideDown : board;
+    s.after = s.here.y && !(k && inDoorway(k)) ? wayDown(s) : board;
 }
 
 function lookAt(s, k, eye, p, active, t) {
     if (k.kind === "greet" || k.kind === "peek" || k.kind === "hide"
             || s.age - s.joltAt < .6 || s.reaction === "wave")
         return clamp(wrap(facing(p, eye) - p.yaw), -.85, .85);
+    // Round her first, then at whoever watches.
+    if (k.kind === "peep")
+        return clamp(wrap(facing(p, eye) - p.yaw) + .6 * Math.sin(s.age * 1.7) * (1 - t * t), -.85, .85);
     if (k.kind === "sit" || k.kind === "look")
         return .43 * Math.sin(s.age * 2.3);
     if (k.kind === "turn")
@@ -1130,14 +1311,22 @@ function watch(s, k, eye, dt) {
 }
 
 // `doors` tells which side doors of the real car stand open, `barred` whether its top is
-// closed to her.
-function advance(s, dt, eye, freeRear, doors, barred) {
+// closed to her, `lidOpen` how far the frunk's lid is up on the screen.
+function advance(s, dt, eye, freeRear, doors, barred, lidOpen) {
+    s.lidOpen = lidOpen;
     if (barred !== s.barred) {
         s.barred = barred;
         const k = s.queue[s.next];
-        if (barred && k && k.top)
-            restart(s, place(s.current.x, Math.min(s.current.z, 2.3), s.current.yaw));
+        // A tap or the driver may have cleared the queue since the last step.
+        if (barred && !s.aboard && (k ? k.top || inFrunk(k) : s.current.y > 0)) {
+            if (s.current.y || (k && k.kind === "clamber"))
+                strand(s);
+            else
+                turnBack(s);
+        }
     }
+    if (s.stranded)
+        return frame(s, 0, eye);
     if (freeRear !== s.freeRear || doors.some((open, i) => open !== s.doors[i])) {
         s.freeRear = freeRear;
         s.doors = doors.slice();
@@ -1155,7 +1344,7 @@ function advance(s, dt, eye, freeRear, doors, barred) {
         s.blink = s.age + 1.63 + Math.random() * 3.26;
     while (true) {
         if (s.next >= s.queue.length) {
-            const plan = s.aboard ? ride : s.after || (s.here.y ? slideDown : s.wanted ? board : trip);
+            const plan = s.aboard ? ride : s.after || (s.here.y ? wayDown(s) : s.wanted ? board : trip);
             clearPlan(s, s.here);
             if (astray(s))
                 still(s, 1, "idle", 0, {});
@@ -1164,6 +1353,15 @@ function advance(s, dt, eye, freeRear, doors, barred) {
             continue;
         }
         const item = s.queue[s.next];
+        if (item.room > lidOpen)
+            s.elapsed = 0;
+        else
+            item.room = 0;
+        // One that takes the lid along waits for it to be where the last step asked for it, and not where
+        // this one would, which it cannot know: that would be a wait for ever.
+        const asked = Math.max(0, s.elapsed - dt);
+        if (item.ajar !== undefined && Math.abs(lidOpen - lidAt(item, asked / item.duration)) > .025)
+            s.elapsed = asked;
         if (s.elapsed < item.duration)
             break;
         if (item.kind === "greet")
@@ -1188,9 +1386,9 @@ function frame(s, dt, eye) {
         p.y += 4 * k.peak * flown * (1 - flown);
     if (k.kind === "clamber") {
         let i = 1;
-        while (t > scramble[i][0])
+        while (t > k.way[i][0])
             ++i;
-        const from = scramble[i - 1], to = scramble[i], part = smooth((t - from[0]) / (to[0] - from[0]));
+        const from = k.way[i - 1], to = k.way[i], part = smooth((t - from[0]) / (to[0] - from[0]));
         p.z = mix(from[1], to[1], part);
         p.y = mix(from[2], to[2], part);
         tilt = mix(from[3], to[3], part);
@@ -1202,13 +1400,17 @@ function frame(s, dt, eye) {
     const eased = smooth(t);
     const active = k.side ? (k.start ? eased : k.stop ? 1 - eased : 1) : 0;
     p.sit = mix(k.a.sit || 0, k.b.sit || 0, eased);
-    const slope = k.kind === "clamber" ? 0 : rise(p), surface = k.top ? top(p.x, p.z) : 0;
+    const slope = k.top && k.kind !== "clamber" ? rise(p) : 0;
+    const surface = k.top ? top(p.x, p.z) : inFrunk(k) && p.z < rim.z - .1 ? tumble[tumble.length - 1][2] : 0;
     if (slope && !flown)
         tilt = -slope * p.sit;
     p.sleep = mix(k.a.sleep || 0, k.b.sleep || 0, eased);
     p.lean = k.lean ? k.lean * smooth(s.elapsed / .4) * smooth((k.duration - s.elapsed) / .4)
                     : (k.a.lean || 0) * (1 - eased);
     p.crouch = mix(k.a.crouch || 0, k.b.crouch || 0, eased) * (k.lean ? 1 - Math.abs(p.lean) : 1);
+    // Under a lid on its way down she is as low as it has her.
+    p.duck = k.pressed ? clamp((.56 - s.lidOpen) / .36, 0, 1) : mix(k.a.duck || 0, k.b.duck || 0, eased);
+    p.peep = mix(k.a.peep || 0, k.b.peep || 0, eased);
     if (k.kind === "sit" && !s.current.sit && k.b.sit)
         s.restAfter = s.age + 90;
     s.current = p;
@@ -1225,6 +1427,9 @@ function frame(s, dt, eye) {
     } else {
         left = foot(p, 1);
         right = foot(p, -1);
+        // In the air they are where she is, not on what she passes over.
+        if (flown)
+            left.y = right.y = p.y;
     }
     const jolt = (s.age - s.joltAt) / .45;
     return {
@@ -1239,14 +1444,23 @@ function frame(s, dt, eye) {
         tilt: tilt,
         // The door she needs open, -1 for none.
         door: k.door === undefined ? -1 : k.door,
+        // How far she needs the frunk's lid open.
+        lid: lidAt(k, t),
+        // How far she looks up at it as it comes down on her.
+        wary: k.pressed ? smooth((1 - s.lidOpen) * 5) * (1 - smooth(p.duck * 2.5)) : 0,
+        // How much of a start she has room for: hardly any under the lid.
+        headroom: inFrunk(k) ? Math.max(.1, smooth((s.lidOpen - .5) * 5)) : 1,
         // How far through the air of a hop she is, and how low she crouches for it and after it.
         flown: flown,
-        squat: k.kind !== "leap" ? 0 : t > k.down ? Math.sin(pi * (t - k.down) / (1 - k.down))
+        squat: k.kind === "clamber" ? Math.sin(pi * Math.min(1, t / .16)) : k.kind !== "leap" ? 0 : t > k.down ? Math.sin(pi * (t - k.down) / (1 - k.down))
                                      : k.a.sit ? 0 : t < k.off ? smooth(t / k.off) : 1 - smooth(flown * 5),
         sit: p.sit,
         sleep: p.sleep,
         crouch: p.crouch,
         lean: p.lean,
+        // How far she is down under the frunk's lid, and how far her face is up to its gap.
+        duck: p.duck,
+        peep: p.peep,
         jolt: jolt <= 1 ? jolt : -1,
         active: active,
         k: k,
