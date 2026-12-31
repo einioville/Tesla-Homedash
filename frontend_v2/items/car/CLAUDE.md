@@ -23,7 +23,7 @@ bundled; the car and the charger stay outside git.
 - **She steps 30 times a second**, the user's choice over the 20 of the dashboard's other stepped motion, and
   what runs with her on the shared clock goes at her pace (`MotionTimer`). Measured on the Pi, the whole
   dashboard with fed telemetry: walking she takes 27 % of the GPU and 45 % of a core in the render thread (17 %
-  and 28 % at 20), in rain with the mask up 32 % and 61 %, with no step missed in either. What draws the car at
+  and 28 % at 20), in rain with the mask up 32 % and 61 %, at 30 pictures a second in both, the longest wait 124 ms. What draws the car at
   each step gets fewer: the charger errand 22 to 24 a second in rain.
 - **Her views are only as large as she needs** (`VisitorView`, `visitorPart()`): a square of whole
   pixels cut out of the whole view's picture, moved with her, by a `FrustumCamera` that sees that part of
@@ -151,9 +151,9 @@ frunk and the start a tap gives her.
     has come from there, carried along it without a twist (`frames()`), or it pinches.
   - **The rear is closed to her at home** (`freeRear`) but for these moves (`byCharger`, `atCharger()`).
   - **The charger, its plug and its cable hide her there as the car does** (`chargerMask`): its own meshes in her
-    scene, loaded only for the errand. As they first showed on the Pi the whole dashboard stood still for 6 s, the
-    graphics driver at its shaders; it keeps them on disk (`~/.cache/mesa_shader_cache`), and the next start had
-    no such pause. So it is once for a new build or a new Mesa.
+    scene, loaded only for the errand. As they first showed on the Pi the whole dashboard stood still for 6 s, in the
+    graphics driver (the swap), and not again after the next start: it looks to be building its shaders, which it
+    then keeps on disk (`~/.cache/mesa_shader_cache`). Not tried with that cache emptied.
   - **Her paws are put where they hold** (`Body.grasp()`), a two-bone reach that slows toward a straight arm
     (an elbow that straightens snaps). They reach 13 cm.
   - The cable's control is out of sight until the plug is in, or back in its holder, as the frunk's is while its
