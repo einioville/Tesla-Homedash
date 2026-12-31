@@ -219,6 +219,8 @@ Item {
         part: "chargePort"
         point: callouts.carView.chargePortPoint
         on: callouts.chargePortOpen
+        // On the screen the plug is not yet where it is, and Nasu is about where the label stands.
+        withheld: callouts.carView.visitorAwaited !== "" || (callouts.carView.visitorCable && !cable)
         // With a cable in, the port is open and the same command releases the cable; once the car
         // reports it released, the control says so and takes no taps until it is locked again.
         readonly property bool cable: callouts.chargeCable

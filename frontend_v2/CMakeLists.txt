@@ -260,6 +260,7 @@ qt_add_qml_module(appfrontend_v2
         items/car/piglet/Motion.js
         items/car/piglet/Wander.js
         items/car/piglet/Body.js
+        items/car/piglet/Cable.js
         items/car/CarWeather.qml
         items/car/WeatherEffects.qml
         items/tesla/Stat.qml

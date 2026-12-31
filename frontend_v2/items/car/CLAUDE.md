@@ -119,6 +119,36 @@ frunk and the start a tap gives her.
   - Where along the seat she is (`row`) is chosen for the camera, clear of the pillar before the window, and
     near enough its middle for her ears to clear both. The
     glass, the lining, the door and its frame are measured off the model, and her ears just clear them.
+- **At home she puts the charger's plug in, and takes it out** (`Wander.fetch()`): as the car reports a
+  cable, she runs round the rear corner, tugs at the hanging cable until the plug comes out of its holder and
+  down on her shoulder, walks it to the car, the cable dragging after her, hops up to the port with it,
+  shoves it as she hangs there and drops off. Mostly 14 to 20 s from the cable to the plug sitting, 27 at the
+  most simulated. **Her feet stay on the floor but for that hop**, the user's choice: carried through the air by
+  the plug on the model's own clip, she looked to be flying.
+  - **Out again she tugs it from the port the same way** (`takeOut()`), takes it to the charger and tosses it up
+    into its holder, twice as high as she is: some 16 to 27 s. She does so off to a side, where the car does
+    not hide her from its front quarter.
+  - **The plug waits for her where it is** (`plugWaits`, `errand`). If she is in the car, on it, in the frunk or
+    off screen, or finds no way in 25 s, it goes by itself, and from wherever it is if she has to let go: the
+    real cable gone the other way again, or someone sitting down to drive. A tap on the way is not taken.
+  - **While she has it the cable is `piglet/Cable.js`'s, not the clip's** (`cableLoose`, `visitorCable`),
+    whose plug never comes near the floor: 30 links that fall, lie on the floor and drag, held at the charger
+    and at the plug, from which the model's 64 joints are placed and turned (`homeFrame.showCable()`).
+    0.1 ms a step in node on the dev box; the Pi's cost is not measured. It ends in the clip's own pose, and
+    is the clip's again (`showClip()`).
+  - **It keeps the model's shape while she only tugs at it**: the real one is stiff and stands in curves, which
+    the links would sink out of. Thrown up after the plug it is slowed more, or it whips about over the car.
+  - **The two poses it starts from and ends in are read off the loaded charger** (`homeFrame.cablePoses()`) once
+    a cable goes in, so a new export needs nothing here but its names, `Lead_00` to `Lead_63` and `Zappi_Plug`.
+    All its joints have one and the same turn at rest: each other turn is how far the cable's own direction
+    has come from there, carried along it without a twist (`frames()`), or it pinches.
+  - **The rear is closed to her at home** (`freeRear`) but for these moves (`byCharger`, `atCharger()`).
+  - **The charger, its plug and its cable hide her there as the car does** (`chargerMask`): its own meshes in her
+    scene, loaded only for the errand.
+  - **Her paws are put where they hold** (`Body.grasp()`), a two-bone reach that slows toward a straight arm
+    (an elbow that straightens snaps). They reach 13 cm.
+  - The cable's control is out of sight until the plug is in, or back in its holder, as the frunk's is while its
+    lid is hers.
 - **A run has both feet off the floor between steps**, a walk never: a step's `flight` is how much of it
   its foot is still up at either end.
 - **Now and then she climbs the car** (`Wander.mount()`), if there is a mask and the bonnet is shut: over
@@ -252,8 +282,8 @@ model's, so moving the charger takes a new export, not a change here.
   written into its QML (`boxMin`, `boxMax`): its meshes load only once shown.
 - **Plugging in plays as the car does it**: the port opens (`ChargePort_Open`, 1.1 s), then the plug
   moves over (`connectionProgress` 0 to 1, linearly over the clip's own 3 s, which bends the cable
-  with it). Unplugging is the reverse, the port shutting only once the plug is back in its holder;
-  a door the car reports open stays so. Away from the charger the plug is where it would be, at
+  with it), or Nasu comes and puts it in or takes it out (*Nasu on the floor*). Unplugging is the reverse, the port
+  shutting only once the plug is back in its holder; a door the car reports open stays so. Away from the charger the plug is where it would be, at
   once. **The first cable state heard is set, not played** (`cable.settled`, half a second after the
   car is measured and the charge state known), so a car already plugged in at startup, or a
   reconnect's snapshot, comes up seated. Each move renders only while it plays.

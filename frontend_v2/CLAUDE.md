@@ -371,7 +371,7 @@ has reached its newest fix, so a parked car keeps no frames coming. The 3D car o
 (`items/car/`) renders while a finger turns or zooms it, a flick spins it or it turns back to the front, and
 every frame while it drives with the dashboard current (the road under it, the car itself only as it
 moves in the picture), and not while it stands — the home
-charger's plug only for the 3 s it moves, and the charger's coming and going for its fade, and while
+charger's plug only for the 3 s it moves (some 12 with Nasu, in her steps), and the charger's coming and going for its fade, and while
 the car charges at home 30 times a second for the 1.2 s of each 3 s that a pulse runs along its
 cable. Nasu, the plush round the parked car, steps 20 times a second, 10 asleep; she and the pulse are drawn in
 views of their own, so the window is redrawn but not the car. Its battery bar's chevrons step 20 times a second while the car charges and the

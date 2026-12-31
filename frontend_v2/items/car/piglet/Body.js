@@ -61,13 +61,13 @@ function sample(keys, frame) {
 // A pose from degrees a bone, in her own directions whatever way the bone points: +x tips forward
 // what points up and backward what hangs, +y turns to her left, +z tips to her right what points up.
 function posed(degrees) {
-    const turned = d => {
+    const spun = d => {
         const r = pi / 180;
         return product(yrot(d[1] * r), product(zrot(d[2] * r), xrot(d[0] * r)));
     };
     return rig.map(bone => {
         const d = degrees[bone.name];
-        const q = d ? turned(d) : [0, 0, 0, 1];
+        const q = d ? spun(d) : [0, 0, 0, 1];
         if (!bone.rest)
             return q;
         if (bone.on === undefined)
@@ -244,6 +244,58 @@ function atWindow(f) {
     });
 }
 
+// At the charger's cable, her paws where grasp() puts them: looking up at the plug as she tugs, following it down
+// on to her shoulder, and up at it again as she hangs from it; and up at its holder as she tosses it there.
+function straining(f) {
+    const catching = f.hold === "catch" ? Wander.smooth(f.t * 1.3) : 0;
+    const flap = 60 * f.tilt;
+    return posed({
+        chest: [f.hold === "raise" || f.hold === "toss" ? -4 : 5, f.hold === "heave" ? -12 * f.squat : 0, 0],
+        head: [f.hold === "seat" || f.hold === "heave" ? -20 : Wander.mix(-32, 2, catching), 0, 0],
+        earL: [-14 + flap, 0, -6], tipL: [-14 + flap, 0, -6],
+        earR: [-14 + flap, 0, 6], tipR: [-14 + flap, 0, 6],
+        armL: [-120, 0, 10], pawL: [-16, 0, 0],
+        armR: [-150, 0, -6]
+    });
+}
+
+// The turn of a bone, brought the shortest way from `turn` to point along `to`.
+function aim(turn, to) {
+    const from = turned(turn, [0, 1, 0]);
+    const x = from[1] * to[2] - from[2] * to[1], y = from[2] * to[0] - from[0] * to[2], z = from[0] * to[1] - from[1] * to[0];
+    const w = 1 + from[0] * to[0] + from[1] * to[1] + from[2] * to[2], length = Math.hypot(x, y, z, w) || 1;
+    return product([x / length, y / length, z / length, w / length], turn);
+}
+
+function turned(q, v) {
+    return product(product(q, [v[0], v[1], v[2], 0]), inverse(q)).slice(0, 3);
+}
+
+// An arm, `side` 1 the left, bent at its elbow for the middle of its paw to be at a place by the car: the turns of
+// its two bones. `back` is her chest's.
+function grasp(f, hips, back, side, at) {
+    const upper = .0710937, palm = .046;
+    const root = product(yrot(f.yaw), xrot(f.tilt));
+    const own = turned(inverse(root), [at[0] - f.x, at[1] - f.y, at[2] - f.z]).map(v => v / Wander.size);
+    const joint = turned(back, [side * .08033, .09628, 0]);
+    const to = turned(inverse(back), [own[0] - hips.x - joint[0], own[1] - hips.y - .0553303 - joint[1], own[2] - hips.z - joint[2]]);
+    // Never quite straight, but slower and slower toward it: an elbow that straightens all the way snaps.
+    const whole = upper + palm, soft = .2 * whole, length = Math.hypot(...to) || 1;
+    const reach = length < whole - soft ? Math.max(.04, length) : whole - soft * Math.exp((whole - soft - length) / soft);
+    const way = to.map(v => v / length);
+    // Out to the side and down.
+    const pole = [side * .6, -.8, 0], along = way[0] * pole[0] + way[1] * pole[1] + way[2] * pole[2];
+    const out = pole.map((v, i) => v - along * way[i]), wide = Math.hypot(...out) || 1;
+    const cos = (upper * upper + reach * reach - palm * palm) / (2 * upper * reach), sin = Math.sqrt(Math.max(0, 1 - cos * cos));
+    const first = way.map((v, i) => v * cos + out[i] / wide * sin);
+    const second = way.map((v, i) => (v * reach - first[i] * upper) / palm);
+    const arm = rig[side > 0 ? 6 : 8].rest, paw = rig[side > 0 ? 7 : 9].rest;
+    // From straight ahead of her, which nothing she holds is far from: the shortest way from where her arm hangs
+    // flips as it goes up.
+    const bone = aim(product(xrot(-pi / 2), arm), first);
+    return [bone, product(inverse(bone), aim(product(bone, paw), second))];
+}
+
 // Both paws out to the door, to pull it shut.
 function pulling() {
     return posed({
@@ -355,6 +407,7 @@ function animate(f, clips) {
                ? Wander.smooth(at * 7) * Wander.smooth((1 - at) * 7) * (k.kind === "greet" ? 1 : 1 - Wander.smooth(t)) : 0;
     upper = toward(() => upper, () => atWindow(f), Math.min(1, f.ledge * 3.4 + f.over * 8));
     upper = toward(() => upper, pulling, f.pull);
+    upper = toward(() => upper, () => straining(f), f.effort);
     if (wave) {
         // At the window with one paw, the other holding on, and only while it is up: on its way there it would
         // go through the door.
@@ -371,7 +424,8 @@ function animate(f, clips) {
         upper = toward(() => upper, lifting, (k.a.duck || 0) * Wander.smooth((1 - t) * 2));
     upper = toward(() => upper, () => ducking(f.peep, f.look), f.duck);
     upper = toward(() => upper, crouched, f.squat);
-    upper = toward(() => upper, () => flying(f.flown), f.flown > 0 && f.flown < 1 ? aloft : 0);
+    // With the plug in her paws they go up with it instead.
+    upper = toward(() => upper, () => flying(f.flown), f.flown > 0 && f.flown < 1 && !f.hold ? aloft : 0);
     upper = toward(() => upper, startled, .8 * jolt);
     // Awake, she looks where Wander has her look.
     upper[1] = product(yrot(f.look * (1 - f.sleep) * (1 - f.duck)), product(xrot(-.31 * glance - .5 * f.wary - .046 * breath * (1 - f.sit)), upper[1]));
@@ -400,6 +454,13 @@ function animate(f, clips) {
         const z = (dx * Math.sin(f.yaw) + dz * Math.cos(f.yaw)) / Wander.size - hips.z;
         hips.y = Math.min(hips.y, f.duck + Wander.ankleHeight + .013 * f.sit + (p.y - f.y) / Wander.size
                                   + Math.sqrt(Math.max(0, Wander.legLength * Wander.legLength - x * x - z * z)));
+    }
+    for (const [side, own] of [[1, 0], [-1, 1]]) {
+        if (f.held[own] > 0 && f.grips) {
+            const [arm, paw] = grasp(f, hips, upper[0], side, f.grips[own]), i = side > 0 ? 6 : 8;
+            upper[i] = blend(upper[i], arm, f.held[own]);
+            upper[i + 1] = blend(upper[i + 1], paw, f.held[own]);
+        }
     }
     // The jump takes her feet along, unless she sits.
     const hop = .03 * jolt * (1 - f.sit);

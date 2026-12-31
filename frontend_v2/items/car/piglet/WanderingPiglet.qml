@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick3D
+import "Cable.js" as Cable
 import "Wander.js" as Wander
 
 // In carPlace coordinates. The caller supplies the dashboard's shared clock.
@@ -26,6 +27,8 @@ Node {
     property real lidOpen: 0
     // How far down, of 1, the window she asked for is.
     property real paneDown: 0
+    // Where the home charger's cable really is, "in" the car or "out" of it; "" with no charger beside the car.
+    property string realCable: ""
     readonly property var outing: Wander.create()
     // Whether she is in the car, and the side door she needs open to get in or out: front left, front
     // right, rear left, rear right, -1 for none.
@@ -37,6 +40,13 @@ Node {
     property int window: -1
     // How far open, of 1, she needs the frunk's lid.
     property real lid: 0
+    // Where the charger's plug is to wait for her, "in" the car or "out" of it, "" if it is not; whether its
+    // cable is hers, to be shown as `outing.cable` has it and not as the model does, and then whether the plug
+    // has come loose; and whether she is round the charger, which may stand before her.
+    property string plugWaits: ""
+    property bool cableLoose: false
+    property bool plugOut: false
+    property bool byCharger: false
     // Whether she stands where she no longer may: the rear closed while she was there.
     // Set at each step rather than bound, which would judge her new x with her old z.
     property bool astray: false
@@ -52,11 +62,13 @@ Node {
         outing.aboard = false
         outing.freeRear = freeRear
         outing.doors = doors()
+        outing.cable = null
         Wander.restart(outing, Wander.start(outing))
         advance(0)
     }
     // In the car, out of sight, until alight().
     function ride() {
+        outing.cable = null
         Wander.restart(outing, outing.here)
         outing.aboard = true
         advance(0)
@@ -73,13 +85,19 @@ Node {
     function stay() {
         Wander.relent(outing)
     }
+    // The real cable went into the car, or came out of it: she goes to do the same with the charger's plug,
+    // between the two poses of the model given (Cable.create()). `plugWaits` stays "" if she is busy.
+    function fetch(rest: var, end: var, goesIn: bool) {
+        if (!cableLoose && Wander.fetch(outing, Cable.create(rest, end, goesIn ? rest : end), goesIn ? "in" : "out"))
+            plugWaits = goesIn ? "out" : "in"
+    }
     // Where a scene in a doorway leads, at once: nobody watches it.
     function settle() {
         if (aboard)
             return
         if (outing.wanted)
             ride()
-        else if (door >= 0 || lid > 0 || walker.y > 0)
+        else if (door >= 0 || lid > 0 || walker.y > 0 || plugWaits !== "" || byCharger || cableLoose)
             reappear()
     }
     // She was tapped: she waves, runs behind the car and peeks round it, or climbs into the frunk.
@@ -106,7 +124,10 @@ Node {
     }
     function advance(seconds: real) {
         const f = Wander.advance(outing, Math.min(0.15, seconds), eye(), freeRear, doors(),
-                                 barred, lidOpen, paneDown)
+                                 barred, lidOpen, paneDown, realCable)
+        const lead = outing.cable
+        const loose = lead !== null && Cable.advance(lead, Math.min(0.15, seconds), f, realCable === "in")
+        plugOut = lead !== null && lead.out
         walker.position = Qt.vector3d(f.x, f.y, f.z)
         walker.eulerRotation = Qt.vector3d(0, f.yaw * 180 / Math.PI, 0)
         toy.pose(f)
@@ -114,12 +135,17 @@ Node {
         const back = -0.09 * f.sit
         shadow.y = f.ground - f.y + (f.ground > 0 ? 0.03 : 0.006) + back * Math.tan(f.slope)
         shadow.z = back
+        // Fainter the higher she is over it, and gone before her view ends short of it.
+        shadow.opacity = Wander.clamp(1.3 - (f.y - f.ground) / 0.35, 0, 1)
         shadow.eulerRotation = Qt.vector3d(-90 - f.slope * 180 / Math.PI, 0, 0)
         aboard = outing.aboard
         door = f.door
         lid = f.lid
         inside = f.inside
         window = f.window ? outing.seat : -1
+        cableLoose = loose
+        plugWaits = !outing.waits ? "" : outing.errand === "in" ? "out" : "in"
+        byCharger = outing.byCharger
         const aside = 0.2 * f.lean, ahead = 0.5 * Math.sin(f.tilt) + 0.05 * f.duck
         headX = f.x + aside * Math.cos(f.yaw) + ahead * Math.sin(f.yaw)
         headY = f.y + 0.5 * Math.cos(f.tilt) - 0.26 * f.duck

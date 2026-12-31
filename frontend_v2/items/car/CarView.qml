@@ -581,17 +581,35 @@ Item {
 
     // The charger's plug, 0 in its holder and 1 in the car (its Zappi_Connect, which bends the cable
     // with it): in once the port is fully open, out before it shuts, linearly over the clip's 3 s,
-    // which eases the plug itself. Away from the charger it is where it would be, at once.
+    // which eases the plug itself. Away from the charger it is where it would be, at once. Where Nasu
+    // comes to put it in or take it out, it waits for her, and is not the clip's until it sits.
     QtObject {
         id: plug
 
         readonly property real seconds: 3
-        property real progress: root.cableConnected && (chargePort.swing >= 1 || !chargePort.timeline) ? 1 : 0
+        property real progress: 0
+        readonly property real wanted: {
+            if (root.visitorAwaited !== "")
+                return root.visitorAwaited === "in" ? 1 : 0
+            return root.cableConnected && (chargePort.swing >= 1 || !chargePort.timeline) ? 1 : 0
+        }
+        readonly property NumberAnimation moving: NumberAnimation { target: plug; property: "progress" }
 
-        Behavior on progress {
-            id: plugging
-            enabled: root.live && cable.settled && root.home > 0
-            NumberAnimation { duration: Math.abs(plugging.targetValue - plug.progress) * plug.seconds * 1000 }
+        onWantedChanged: move()
+        Component.onCompleted: move()
+
+        function move() {
+            moving.stop()
+            // Her cable comes to rest where the clip has it then; still in its holder, the plug sets off after.
+            if (root.visitorCable && !visitor.item.plugOut)
+                return
+            if (root.live && cable.settled && root.home > 0 && !root.visitorCable) {
+                moving.to = wanted
+                moving.duration = Math.abs(wanted - progress) * seconds * 1000
+                moving.start()
+            } else {
+                progress = wanted
+            }
         }
     }
 
@@ -603,7 +621,8 @@ Item {
     // through (tether.frag), so whatever hides the cable hides the glow. Only an export whose moving
     // lead has a material of its own, Zappi_Tether, with its u along the cable (tether.vert), takes
     // it; the rest keep their cable.
-    readonly property bool pulsing: live && charging && home >= 1 && plug.progress >= 1 && pulseLoader.glowing !== null
+    readonly property bool pulsing: live && charging && home >= 1 && plug.progress >= 1 && !visitorCable
+                                    && pulseLoader.glowing !== null
     CustomMaterial {
         id: tetherMaterial
 
@@ -781,11 +800,89 @@ Item {
             }
             return Qt.vector3d(0, 0, 0)
         }
+        // The joints of the cable and the plug of a charger loaded as `charger`, and what takes a place in the
+        // car's frame to theirs; null where it lacks them. Looked up once for each.
+        property var leads: []
+        function lead(charger) {
+            const known = leads.find(one => one.charger === charger)
+            if (known)
+                return known
+            const named = {}
+            const found = charger ? [charger] : []
+            for (let i = 0; i < found.length; ++i) {
+                named[found[i].objectName] = found[i]
+                for (const child of found[i].children)
+                    found.push(child)
+            }
+            const joints = Array.from({ length: 64 }, (_, i) => named["Lead_" + String(i).padStart(2, "0")])
+            if (!named.Zappi_Plug || joints.includes(undefined))
+                return null
+            const origin = named.Home_Zappi.mapPositionToNode(charger, Qt.vector3d(0, 0, 0))
+            const unit = named.Home_Zappi.mapPositionToNode(charger, Qt.vector3d(1, 0, 0)).x - origin.x
+            const from = origin.minus(framing.center).times(framing.scale)
+            const own = { charger, joints, plug: named.Zappi_Plug, unit: unit * framing.scale,
+                          from: [from.x, from.y - root.floorY, from.z] }
+            leads = leads.filter(one => one.charger).concat([own])
+            return own
+        }
+        // Where they are with the plug in its holder and in the car, for Nasu (piglet/Cable.js): in the car's
+        // frame, up from the floor. The model's clip is run to its end and back for it, unseen.
+        function cablePoses() {
+            const own = lead(item)
+            if (!own)
+                return null
+            const at = node => {
+                const p = node.mapPositionToNode(loader, Qt.vector3d(0, 0, 0)).minus(framing.center).times(framing.scale)
+                return [p.x, p.y - root.floorY, p.z]
+            }
+            const turn = node => {
+                const q = node.rotation
+                return [q.x, q.y, q.z, q.scalar]
+            }
+            const pose = progress => {
+                item.connectionProgress = progress
+                return { joints: own.joints.map(at), turns: own.joints.map(turn),
+                         plug: { place: at(own.plug), turn: turn(own.plug) } }
+            }
+            const end = pose(1), rest = pose(0)
+            item.connectionProgress = plug.progress
+            return { rest, end }
+        }
+        // Shows the cable as Nasu has it, on the charger and on its copy that hides her.
+        function showCable(cable) {
+            for (const charger of [item, chargerMask.item]) {
+                const own = lead(charger)
+                if (!own)
+                    continue
+                const set = (node, place, turn) => {
+                    const [x, y, z] = place.map((v, i) => (v - own.from[i]) / own.unit)
+                    node.position = Qt.vector3d(x, y, z)
+                    node.rotation = Qt.quaternion(turn[3], turn[0], turn[1], turn[2])
+                }
+                own.joints.forEach((joint, i) => set(joint, cable.joints[i], cable.turns[i]))
+                set(own.plug, cable.plug.place, cable.plug.turn)
+            }
+        }
+        // The model's again: its clip sets every joint anew only as it moves.
+        function showClip() {
+            for (const charger of [item, chargerMask.item]) {
+                if (charger) {
+                    charger.connectionProgress = plug.progress > 0.5 ? 0.9 : 0.1
+                    charger.connectionProgress = plug.progress
+                }
+            }
+        }
     }
 
     Binding {
         target: chargerLoader.item
         when: chargerLoader.item !== null
+        property: "connectionProgress"
+        value: plug.progress
+    }
+    Binding {
+        target: chargerMask.item
+        when: chargerMask.item !== null
         property: "connectionProgress"
         value: plug.progress
     }
@@ -946,13 +1043,16 @@ Item {
         property real owed
 
         running: root.live && root.visitorShown > 0
-        interval: visitor.item?.calm ? 100 : 50
+        // With the plug in her paws as smoothly as the pulses run, since the cable goes with her.
+        interval: visitor.item?.calm ? 100 : root.visitorCable ? Theme.carPulseStepMs : 50
         onStep: (ms) => {
             owed += ms
             if (visitor.item?.calm && owed < 90)
                 return
             visitor.item?.advance(owed / 1000)
             owed = 0
+            if (root.visitorCable)
+                homeFrame.showCable(visitor.item.outing.cable)
         }
     }
 
@@ -973,9 +1073,31 @@ Item {
     property bool frunkLent: false
     onVisitorLidChanged: if (visitorLid > 0) frunkLent = !frunkOpen
     onFrunkOpenChanged: if (frunkOpen) frunkLent = false
-    // Whether the car may stand before part of her: in a doorway, or with a door open or on its way.
+    // A cable went into the real car with the home charger beside it, or came out of it: she runs to do the
+    // same with the charger's plug, which waits for her where it is (`visitorAwaited`, "in" the car or "out" of
+    // it), and from her taking hold until it has come to rest its cable is hers (`visitorCable`). Only on the
+    // card, and only with the mask, as the charger and the car both have to hide her there. If she is busy or in
+    // the car it goes by itself, and from wherever it is if she has to let go.
+    readonly property string visitorAwaited: visitor.item?.plugWaits ?? ""
+    readonly property bool visitorCable: visitor.item?.cableLoose ?? false
+    onVisitorCableChanged: {
+        if (!visitorCable) {
+            homeFrame.showClip()
+            plug.move()
+        }
+    }
+    onCableConnectedChanged: {
+        if (!live || !cable.settled || home < 1 || !chargerShown || !visitorWelcome || !maskFrame.ready
+                || visitorCable || plug.progress !== (cableConnected ? 0 : 1))
+            return
+        const poses = homeFrame.cablePoses()
+        if (poses)
+            visitor.item.fetch(poses.rest, poses.end, cableConnected)
+    }
+    // Whether the car may stand before part of her: in a doorway, round the charger, or with a door open or
+    // on its way.
     readonly property bool visitorMasked: maskFrame.ready
-                                          && (visitorDoor >= 0 || (visitor.item?.y ?? 0) > 0 || doorFL.swing > 0
+                                          && (visitorDoor >= 0 || (visitor.item?.byCharger ?? false) || (visitor.item?.y ?? 0) > 0 || doorFL.swing > 0
                                               || doorFR.swing > 0 || doorRL.swing > 0 || doorRR.swing > 0)
     readonly property bool visitorWaits: visitorStays && visitorRides && maskFrame.ready && visitor.item !== null
 
@@ -1118,6 +1240,7 @@ Item {
                     eyeTall: Math.tan(camera.fieldOfView / 2 * Math.PI / 180)
                     freeRear: !root.chargerShown && !root.cableConnected
                               && !root.chargePortOpen && !root.trunkOpen
+                    realCable: !root.chargerShown ? "" : root.cableConnected ? "in" : "out"
                 }
             }
 
@@ -1161,6 +1284,25 @@ Item {
                         }
                         walk(item)
                         maskFrame.timelines = found
+                    }
+                }
+
+                // The charger likewise while she is round it, its plug and cable where they are.
+                Loader3D {
+                    id: chargerMask
+                    active: root.visitorAwaited !== "" || root.visitorCable || (visitor.item?.byCharger ?? false)
+                    asynchronous: true
+                    source: root.chargerSource
+                    onLoaded: {
+                        const found = [item]
+                        for (let i = 0; i < found.length; ++i) {
+                            if (found[i] instanceof Model) {
+                                found[i].materials = [maskMaterial]
+                                found[i].levelOfDetailBias = 0
+                            }
+                            for (const child of found[i].children)
+                                found.push(child)
+                        }
                     }
                 }
             }
@@ -1331,7 +1473,7 @@ Item {
     // for her nearest to the camera anywhere on her walks, in steps, as a view given another size makes
     // its textures anew.
     function visitorPart(mirrored, wide, tall) {
-        const reach = 0.5, farthest = 3.2
+        const reach = 0.5, farthest = 3.4
         const at = visitorPlace(mirrored, wide, tall, visitor.item?.x ?? 0, (visitor.item?.y ?? 0) + 0.36,
                                 visitor.item?.z ?? 0)
         const side = Math.min(wide, tall, 32 * Math.ceil(2 * reach * at.focal / Math.max(0.1, camera.z - farthest) / 32))

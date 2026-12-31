@@ -62,6 +62,21 @@ var cabin = { window: [.43, .57], edge: [.72, 1.07] };
 // Up from there to hang from that edge by her paws with the window down, over the way: x, height and how far
 // she tips. Her body stays inside the door, which is solid from x .7 to .8, with only her head over it.
 var hoist = [[0, .43, .57, 0], [.5, .47, .63, .1], [1, .5, .69, .33]];
+// To the home charger's cable and back, as if on the car's left: from where the rear begins round the corner to
+// before the cable.
+var lane = [[1.76, -1.22], [1.68, -2.1], [1.3, -2.74], [.6, -2.87]];
+// With the plug on her shoulder from there to before the car's port, round its corner, and back to where she tosses
+// it up into its holder: off to a side, where the car does not hide her from its front quarter.
+var haul = [[.95, -2.8], [1.52, -2.5]];
+var haulBack = [[1.32, -2.6], [.62, -2.8]];
+// To the cable as it hangs from the car: from the car's left, and on from the lane's end from its right.
+var toPort = {left: [[1.62, -1.85]], right: [[.3, -2.74], [1.25, -2.72]]};
+// Her shoulders over her feet; how high her paws take hold of the hanging cable, the left first, and how far
+// before her it is then, against her belly, as her arms are short; how far under the end of the plug in the
+// car and behind it she hangs.
+var shoulders = .305;
+var hands = [.355, .28], hug = .085;
+var under = .1, behind = .04;
 var radius = .42;
 var corner = pi / 2 * radius;
 var halfLap = 2 * (1.04 + corner + 2.36);
@@ -157,7 +172,22 @@ function create() {
         stranded: false,
         exposed: 0,
         recent: [],
-        look: 0
+        look: 0,
+        // The home charger's cable (Cable.create()); whether she is to put its plug "in" the car or to take it
+        // "out", and until when she may set about it; and whether the plug waits for her where it is.
+        cable: null,
+        errand: "",
+        fetchBy: 0,
+        waits: false,
+        // Whether she is round the charger, on moves atCharger() tagged or between them.
+        byCharger: false,
+        // How far each paw has hold of the cable or the plug, the left first, how far the rest of her is at it, and
+        // how far she leans back from it or swings under it.
+        held: [0, 0],
+        effort: 0,
+        // How low she crouches.
+        low: 0,
+        sway: 0
     };
 }
 
@@ -485,6 +515,41 @@ function route(s, goal) {
         || direct(s, goal);
 }
 
+// A path round the corners of a line through some places, each x and z.
+function curve(places) {
+    let points = places;
+    for (let n = 0; n < 3; ++n) {
+        const cut = [points[0]];
+        for (let i = 1; i < points.length; ++i) {
+            const a = points[i - 1], b = points[i];
+            if (i > 1)
+                cut.push([mix(a[0], b[0], .25), mix(a[1], b[1], .25)]);
+            if (i < points.length - 1)
+                cut.push([mix(a[0], b[0], .75), mix(a[1], b[1], .75)]);
+        }
+        cut.push(points[points.length - 1]);
+        points = cut;
+    }
+    const path = [];
+    for (let i = 1; i < points.length; ++i) {
+        const a = points[i - 1], b = points[i];
+        const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / .045);
+        for (let j = i > 1 ? 1 : 0; j <= n; ++j)
+            path.push(place(mix(a[0], b[0], j / n), mix(a[1], b[1], j / n), 0));
+    }
+    head(path);
+    return path;
+}
+
+// Turns each place of a path the way it runs there.
+function head(path) {
+    const n = path.length - 1;
+    for (let i = 0; i <= n; ++i) {
+        const a = path[Math.max(0, i - 2)], b = path[Math.min(n, i + 2)];
+        path[i].yaw = Math.atan2(b.x - a.x, b.z - a.z);
+    }
+}
+
 function line(a, b) {
     const yaw = Math.atan2(b.x - a.x, b.z - a.z);
     const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / .045));
@@ -521,14 +586,11 @@ function way(s, goal, distance) {
             return null;
         path.push(p);
     }
-    for (let i = 0; i <= n; ++i) {
-        const a = path[Math.max(0, i - 2)], b = path[Math.min(n, i + 2)];
-        path[i].yaw = Math.atan2(b.x - a.x, b.z - a.z);
-    }
+    head(path);
     return path;
 }
 
-// `rate` is a run's seconds a step.
+// `rate` is its seconds a step.
 function travel(s, path, kind, rate) {
     const run = kind === "run";
     const delta = wrap(path[0].yaw - s.here.yaw);
@@ -571,7 +633,7 @@ function travel(s, path, kind, rate) {
     }
     points.push(path[path.length - 1]);
     const begin = s.queue.length;
-    steps(s, points, kind, run ? rate || .2 : .34 + Math.random() * .091);
+    steps(s, points, kind, rate || (run ? .2 : .34 + Math.random() * .091));
     return begin;
 }
 
@@ -792,7 +854,7 @@ function hide(s, eye) {
 // A hop to a place higher or lower: she crouches, flies and lands. From a seat she only slips off. `peak` is
 // how far over the straight way it takes her, more where she has the car's nose to clear.
 function leap(s, to, peak) {
-    const crouch = s.here.sit ? .05 : .24, flight = .44, land = .22;
+    const crouch = s.here.sit || s.here.hang ? .05 : .24, flight = .44, land = .22;
     const seconds = crouch + flight + land;
     to.yaw = near(s.here.yaw, to.yaw);
     s.queue.push({
@@ -803,7 +865,7 @@ function leap(s, to, peak) {
         off: crouch / seconds,
         down: (crouch + flight) / seconds,
         peak: peak || (to.y > s.here.y ? .2 : .09),
-        tilt: s.here.sit ? -rise(s.here) : 0,
+        tilt: s.here.hang ? undefined : s.here.sit ? -rise(s.here) : 0,
         gaze: 0
     });
     s.here = to;
@@ -982,7 +1044,7 @@ function ride(s) {
 
 // Whether a move is one through a doorway, where the rules of the floor do not hold.
 function inDoorway(k) {
-    return k.door !== undefined || (k.a.y > 0 && !k.top && !inFrunk(k) && !k.inside);
+    return k.door !== undefined || (k.a.y > 0 && !k.top && !inFrunk(k) && !k.inside && !k.charger);
 }
 
 // Whether a move is in the frunk, or right before it with the lid open for her.
@@ -1201,6 +1263,205 @@ function climbOut(s) {
     s.after = s.wanted ? board : s.reaction ? answer : null;
 }
 
+// Where the charger's cable hangs at a height as she comes to it.
+function cableAt(cable, y) {
+    const joints = cable.begin.joints;
+    let i = joints.length - 1;
+    while (i > joints.length / 2 && y < joints[i - 1][1])
+        --i;
+    const a = joints[i - 1], b = joints[i], t = clamp((y - a[1]) / (b[1] - a[1]), 0, 1);
+    return {x: mix(a[0], b[0], t), z: mix(a[2], b[2], t)};
+}
+
+// Where she hangs by her paws from the plug in the car, swung forward by `tilt`.
+function hanging(cable, tilt) {
+    const joints = cable.end.joints, end = joints[joints.length - 1], tip = cable.end.plug.place;
+    const yaw = Math.atan2(tip[0] - end[0], tip[2] - end[2]), out = behind + shoulders * Math.sin(tilt);
+    const p = place(end[0] - out * Math.sin(yaw), end[2] - out * Math.cos(yaw), yaw,
+                    end[1] - under - shoulders * Math.cos(tilt));
+    p.hang = 1;
+    return p;
+}
+
+// The cable was plugged into the real car, or came out of it: she goes to do the same on the screen, `errand` "in" or
+// "out", where the plug waits for her. False if she is at something she does not leave for it, and it goes by itself.
+function fetch(s, cable, errand) {
+    const k = s.queue[s.next];
+    // Coming out of the car she finishes that first.
+    const leaving = k && inDoorway(k) && s.after === hello;
+    const busy = s.current.y || (k && (inDoorway(k) || k.charger || k.inside || k.top || inFrunk(k)));
+    if (s.aboard || s.wanted || s.errand || astray(s) || (busy && !leaving))
+        return false;
+    s.cable = cable;
+    s.errand = errand;
+    s.waits = true;
+    s.fetchBy = s.age + 25;
+    s.reaction = "";
+    if (!leaving)
+        leaveOff(s);
+    s.after = goFetch;
+    return true;
+}
+
+// The moves `act` plans are round the charger, where the rear is closed to her otherwise.
+function atCharger(s, act) {
+    const from = s.queue.length;
+    act();
+    for (let i = from; i < s.queue.length; ++i)
+        s.queue[i].charger = true;
+}
+
+// The moves `act` plans are with something in her paws (Cable.js, `hold`).
+function holding(s, what, act) {
+    const from = s.queue.length;
+    act();
+    for (let i = from; i < s.queue.length; ++i)
+        s.queue[i].hold = what;
+}
+
+// To where the rear begins, on the side that is nearer to the cable from where she is.
+function goFetch(s) {
+    const out = s.errand === "out";
+    let best = null, side = 0, length = Infinity;
+    for (const way of [1, -1]) {
+        const path = route(s, place(way * lane[0][0], lane[0][1]));
+        // From the right the way round the corner is the longer.
+        const far = path ? path.length * .045 + (way < 0 ? out ? 2.4 : .9 : 0) : Infinity;
+        if (far < length) {
+            best = path;
+            side = way;
+            length = far;
+        }
+    }
+    if (!best) {
+        // Tried again until her time is up: a door may shut.
+        still(s, .5, "idle");
+        s.after = goFetch;
+        return;
+    }
+    travel(s, best, "run", .18);
+    s.after = s => {
+        atCharger(s, () => {
+            // Facing the charger, or the port in the car's flank.
+            const at = cableAt(s.cable, hands[0]), yaw = out ? hanging(s.cable, 0).yaw : pi;
+            const foot = [at.x - hug * Math.sin(yaw), at.z - hug * Math.cos(yaw)];
+            const round = lane.slice(1).map(p => [side * p[0], p[1]]);
+            const corner = !out ? round : side > 0 ? toPort.left : round.slice(0, 2).concat(toPort.right);
+            travel(s, curve([[s.here.x, s.here.z]].concat(corner, [foot])), "run", .18);
+            turnTo(s, yaw, undefined, true);
+        });
+        s.after = out ? takeOut : plugIn;
+    };
+}
+
+// She tugs at the cable until the plug comes out of its holder and down on her shoulder, and takes it to the
+// car: up to the port with it, in, a shove as she hangs there, and down.
+function plugIn(s) {
+    atCharger(s, () => {
+        const up = hanging(s.cable, 0), below = away(up);
+        tugOut(s, .95);
+        carry(s, haul.concat([[below.x, below.z]]), up.yaw);
+        // As high as she gets, so that the plug goes in level.
+        holding(s, "raise", () => leap(s, up, up.y / 4));
+        holding(s, "seat", () => still(s, 1.1, "shove"));
+        letGo(s);
+        // Up at it, whether it sits.
+        still(s, 1, "inspect");
+    });
+    s.after = leaveCharger;
+}
+
+// The other way: she tugs it out of the car, takes it to the charger and tosses it up into its holder, which is
+// twice as high as she is.
+function takeOut(s) {
+    atCharger(s, () => {
+        const [x, z] = haulBack[haulBack.length - 1], holder = s.cable.rest.plug.place;
+        // It has less far to fall than from the charger.
+        tugOut(s, .8);
+        carry(s, haulBack, Math.atan2(holder[0] - x, holder[2] - z));
+        holding(s, "heave", () => still(s, 1.3, "heave"));
+        holding(s, "toss", () => still(s, .6, "toss"));
+        still(s, 1, "inspect");
+    });
+    s.after = leaveCharger;
+}
+
+function tugOut(s, seconds) {
+    holding(s, "cable", () => {
+        still(s, .5, "grasp");
+        still(s, 1.7, "tug");
+    });
+    holding(s, "catch", () => still(s, seconds, "catch"));
+}
+
+function carry(s, way, yaw) {
+    holding(s, "carry", () => {
+        const path = curve([[s.here.x, s.here.z]].concat(way));
+        turnTo(s, path[0].yaw, undefined, true);
+        travel(s, path, "walk", .23);
+        turnTo(s, yaw, undefined, true);
+    });
+}
+
+// On the floor below a place where she hangs, off from what she hangs on and clear of the car.
+function away(p) {
+    const x = p.x - .34 * Math.sin(p.yaw), z = p.z - .34 * Math.cos(p.yaw);
+    return place(x, Math.abs(x) < 1.1 ? Math.min(z, -2.68) : z, p.yaw);
+}
+function letGo(s) {
+    leap(s, away(s.here));
+}
+
+// Out of the rear again, by the side she is on.
+function leaveCharger(s) {
+    const side = s.here.x < -.5 ? -1 : 1, x = side * s.here.x, z = s.here.z;
+    atCharger(s, () => {
+        // From behind the car round its corner, from beside it straight on.
+        const ahead = lane.filter((p, i) => i === 0 || (p[0] > x + .25 && p[1] > z + (x < 1 ? -.1 : .05)));
+        travel(s, curve([[s.here.x, z]].concat(ahead.reverse().map(p => [side * p[0], p[1]]))), "run");
+    });
+    s.after = s.wanted ? board : hello;
+}
+
+// The plug need not wait for her any more: the real cable went the other way again, someone sits down to drive, or
+// she does not get there. She lets go, and leaves the rear.
+function callOff(s) {
+    const k = s.queue[s.next];
+    s.errand = "";
+    s.waits = false;
+    if (k && k.charger) {
+        if (k.kind === "leap" && !k.hold) {
+            s.queue.length = s.next + 1;
+            s.here = k.b;
+        } else if (k.side) {
+            closeStep(s, k);
+        } else {
+            // Crouched for a hop or a toss she straightens first.
+            const low = s.low;
+            clearPlan(s, s.current);
+            s.elapsed = 0;
+            atCharger(s, () => {
+                if (s.here.y) {
+                    s.here.hang = 1;
+                    letGo(s);
+                } else if (low) {
+                    still(s, .3, "straighten").low = low;
+                }
+            });
+        }
+        for (let i = s.next; i < s.queue.length; ++i)
+            s.queue[i].hold = "";
+        s.after = leaveCharger;
+        return;
+    }
+    if (k && inDoorway(k)) {
+        s.after = s.wanted ? board : hello;
+        return;
+    }
+    leaveOff(s);
+    s.after = s.wanted ? board : null;
+}
+
 // Down from where she is on the car.
 function wayDown(s) {
     return onTop(s.here) ? slideDown : climbOut;
@@ -1225,12 +1486,18 @@ function restart(s, here) {
     s.joltAt = -1;
     s.reaction = "";
     s.stranded = false;
+    s.errand = "";
+    s.waits = false;
+    s.byCharger = false;
+    s.held = [0, 0];
+    s.effort = 0;
+    s.sway = 0;
 }
 
 // Her way is closed ahead: she stops at the end of her step, and does what she was at another way.
 function turnBack(s) {
     leaveOff(s);
-    s.after = replyTo(s) || null;
+    s.after = s.errand ? goFetch : replyTo(s) || null;
 }
 
 // The bonnet opened under her: she stops as she is, in the middle of a move, until she is put elsewhere.
@@ -1242,7 +1509,7 @@ function strand(s) {
 
 function astray(s) {
     const k = s.queue[s.next];
-    return s.stranded || !s.aboard && !s.current.y && !(k && inDoorway(k)) && taken(s, s.current.x, s.current.z);
+    return s.stranded || !s.aboard && !s.byCharger && !s.current.y && !(k && inDoorway(k)) && taken(s, s.current.x, s.current.z);
 }
 
 function calm(s) {
@@ -1267,7 +1534,7 @@ function foundInFrunk(s) {
 
 function call(s, eye) {
     const k = s.queue[s.next];
-    if (s.wanted || astray(s) || (k && (inDoorway(k) || comingDown(k) || (inFrunk(k) && !s.reaction))))
+    if (s.wanted || s.errand || astray(s) || (k && (k.charger || inDoorway(k) || comingDown(k) || (inFrunk(k) && !s.reaction))))
         return;
     if (k && k.inside) {
         // At the window she waves; anywhere else in there she is on her way to it.
@@ -1378,7 +1645,7 @@ function relent(s) {
     if (!s.wanted || s.after === buckleUp || (k && (inDoorway(k) || k.inside)))
         return;
     s.wanted = false;
-    if (k && (k.top || inFrunk(k))) {
+    if (k && (k.top || inFrunk(k) || k.charger)) {
         if (s.after === board)
             s.after = null;
         return;
@@ -1395,6 +1662,16 @@ function want(s) {
     s.wanted = true;
     s.reaction = "";
     const k = s.queue[s.next];
+    if (s.errand) {
+        callOff(s);
+        return;
+    }
+    if (k && k.charger) {
+        // On her way out from there already, or about to be.
+        if (s.after !== leaveCharger)
+            s.after = board;
+        return;
+    }
     if (k && k.inside) {
         // On her way over the window's edge or back she goes on, and then comes in.
         if (k.kind === "hoist") {
@@ -1420,7 +1697,19 @@ function want(s) {
     s.after = s.here.y && !(k && inDoorway(k)) ? wayDown(s) : board;
 }
 
+// Where her feet are as she hangs from the plug, kicking a little.
+function dangle(s, p, left, right) {
+    [left, right].forEach((foot, i) => {
+        const ahead = .02 + .03 * Math.sin(s.age * 9 + pi * i);
+        foot.x += ahead * Math.sin(p.yaw);
+        foot.z += ahead * Math.cos(p.yaw);
+        foot.y = p.y + .012 + .02 * Math.max(0, Math.cos(s.age * 9 + pi * i));
+    });
+}
+
 function lookAt(s, k, eye, p, active, t) {
+    if (k.hold && k.hold !== "carry")
+        return 0;
     if (k.kind === "greet" || k.kind === "peek" || k.kind === "hide"
             || s.age - s.joltAt < .6 || s.reaction === "wave")
         return clamp(wrap(facing(p, eye) - p.yaw), -.85, .85);
@@ -1458,9 +1747,13 @@ function watch(s, k, eye, dt) {
 
 // `doors` tells which side doors of the real car stand open, `barred` whether its top is
 // closed to her, `lidOpen` how far the frunk's lid is up on the screen, `paneDown` how far the window
-// she asked for is down.
-function advance(s, dt, eye, freeRear, doors, barred, lidOpen, paneDown) {
+// she asked for is down, `real` where the home charger's cable really is, "in" the car or "out" of it, "" away from
+// the charger.
+function advance(s, dt, eye, freeRear, doors, barred, lidOpen, paneDown, real) {
     s.lidOpen = lidOpen;
+    const at = s.queue[s.next];
+    if (s.errand ? s.errand !== real || (s.age > s.fetchBy && !(at && at.charger)) : at && at.hold === "seat" && real !== "in")
+        callOff(s);
     if (barred !== s.barred) {
         s.barred = barred;
         const k = s.queue[s.next];
@@ -1478,10 +1771,10 @@ function advance(s, dt, eye, freeRear, doors, barred, lidOpen, paneDown) {
         s.freeRear = freeRear;
         s.doors = doors.slice();
         const k = s.queue[s.next];
-        if (k && !s.aboard && !inDoorway(k)) {
+        if (k && !s.aboard && !inDoorway(k) && !k.charger) {
             if (taken(s, s.current.x, s.current.z))
                 restart(s, s.current);
-            else if (s.queue.slice(s.next).some(k => !inDoorway(k) && taken(s, k.b.x, k.b.z)))
+            else if (s.queue.slice(s.next).some(k => !inDoorway(k) && !k.charger && taken(s, k.b.x, k.b.z)))
                 turnBack(s);
         }
     }
@@ -1519,16 +1812,72 @@ function advance(s, dt, eye, freeRear, doors, barred, lidOpen, paneDown) {
     const item = s.queue[s.next];
     if (item.kind === "hide" || item.kind === "peek")
         watch(s, item, eye, dt);
+    s.byCharger = !!item.charger;
+    // The plug sits, in the car or in its holder; and once it is out of the car it waits there no more.
+    if (item.hold === "seat" || (s.errand === "out" && item.kind === "inspect"))
+        s.errand = "";
+    if (!s.errand || (s.errand === "out" && item.hold === "carry"))
+        s.waits = false;
     return frame(s, dt, eye);
+}
+
+// How far she leans back from the cable as she tugs at it, twice, the plug coming out at the second; and swings
+// under the plug as she gives it a shove.
+function leaning(k, t) {
+    if (k.kind === "tug")
+        return t < .45 ? -.17 * Math.sin(pi * t / .45) : -.36 * smooth((t - .5) / .4);
+    if (k.kind === "shove")
+        return t < .38 ? -.18 : t < .7 ? .13 : 0;
+    if (k.kind === "heave")
+        return t < .3 ? 0 : t < .8 ? -.1 : .12;
+    return 0;
+}
+
+// How low she crouches: before a hop and after it, under the plug as it lands on her shoulder, and before she tosses
+// it, once a little and once all the way.
+function crouching(k, t, flown) {
+    if (k.low)
+        return k.low * (1 - smooth(t));
+    if (k.kind === "clamber")
+        return Math.sin(pi * Math.min(1, t / .16));
+    if (k.kind === "catch")
+        return .5 * Math.sin(pi * clamp((t - .66) / .34, 0, 1));
+    if (k.kind === "heave")
+        return t < .28 ? .4 * Math.sin(pi * t / .28) : t < .8 ? smooth((t - .28) / .3) : 1 - smooth((t - .8) / .2);
+    if (k.kind !== "leap" || (k.b.hang && t > k.down))
+        return 0;
+    if (t > k.down)
+        return Math.sin(pi * (t - k.down) / (1 - k.down));
+    return k.a.sit || k.a.hang ? 0 : t < k.off ? smooth(t / k.off) : 1 - smooth(flown * (k.hold ? 2 : 5));
+}
+
+// How far each paw has hold, eased, and the rest of her.
+function hold(s, k, t, dt) {
+    const wants = {cable: [1, 1], catch: [t < .15 ? 1 : 0, 1], carry: [0, 1], raise: [t > .45 ? 1 : 0, 1], seat: [1, 1],
+                   heave: [0, 1]}[k.hold] || [0, 0];
+    const toward = (v, to) => clamp(v + clamp(to - v, -dt / .35, dt / .3), 0, 1);
+    s.held = s.held.map((v, i) => toward(v, wants[i]));
+    s.effort = toward(s.effort, k.hold && k.hold !== "carry" ? 1 : 0);
 }
 
 function frame(s, dt, eye) {
     const k = s.queue[s.next];
     const t = s.elapsed / k.duration;
+    // Off from where she hangs just then, which swings.
+    if (k.kind === "leap" && k.a.hang && k.tilt === undefined) {
+        k.a = s.current;
+        k.b.yaw = near(k.a.yaw, k.b.yaw);
+        k.tilt = s.sway;
+        s.sway = 0;
+    }
+    if (k.hold)
+        s.sway += (leaning(k, t) - s.sway) * (1 - Math.exp(-dt * 11));
+    else if (!k.a.hang)
+        s.sway *= Math.exp(-dt * 8);
     const flown = k.kind === "leap" ? clamp((t - k.off) / (k.down - k.off), 0, 1) : 0;
     const f = k.kind === "leap" ? flown : k.kind === "slide" ? Math.pow(t, 1.8) : k.start ? t * t : k.stop ? 1 - (1 - t) * (1 - t) : t;
-    const p = between(k.a, k.b, f);
-    let tilt = 0;
+    const p = k.hold === "seat" ? hanging(s.cable, s.sway) : between(k.a, k.b, f);
+    let tilt = s.sway;
     if (flown)
         p.y += 4 * k.peak * flown * (1 - flown);
     if (k.kind === "clamber") {
@@ -1578,6 +1927,8 @@ function frame(s, dt, eye) {
     tilt += .5 * p.ledge;
     if (k.kind === "sit" && !s.current.sit && k.b.sit)
         s.restAfter = s.age + 90;
+    hold(s, k, t, dt);
+    s.low = crouching(k, t, flown);
     s.current = p;
     const target = lookAt(s, k, eye, p, active, t);
     const quickest = 2.4 * dt;
@@ -1595,6 +1946,8 @@ function frame(s, dt, eye) {
         // In the air they are where she is, not on what she passes over.
         if (flown)
             left.y = right.y = p.y;
+        if (p.hang)
+            dangle(s, p, left, right);
     }
     const jolt = (s.age - s.joltAt) / .45;
     return {
@@ -1618,6 +1971,12 @@ function frame(s, dt, eye) {
         over: p.over,
         // How far out she reaches for the door.
         pull: p.pull,
+        // What she has hold of at the charger: the cable, the plug as she catches, carries or raises it, or its
+        // end in the car; how far each paw has, how far the rest of her is at it, and how high up the cable they are.
+        hold: k.hold || "",
+        held: s.held.map(smooth),
+        effort: smooth(s.effort),
+        hands: hands,
         window: !!k.window,
         // How far she looks up at it as it comes down on her.
         wary: k.pressed ? smooth((1 - s.lidOpen) * 5) * (1 - smooth(p.duck * 2.5)) : 0,
@@ -1625,8 +1984,7 @@ function frame(s, dt, eye) {
         headroom: inFrunk(k) ? Math.max(.1, smooth((s.lidOpen - .5) * 5)) : 1,
         // How far through the air of a hop she is, and how low she crouches for it and after it.
         flown: flown,
-        squat: k.kind === "clamber" ? Math.sin(pi * Math.min(1, t / .16)) : k.kind !== "leap" ? 0 : t > k.down ? Math.sin(pi * (t - k.down) / (1 - k.down))
-                                     : k.a.sit ? 0 : t < k.off ? smooth(t / k.off) : 1 - smooth(flown * 5),
+        squat: s.low,
         sit: p.sit,
         sleep: p.sleep,
         crouch: p.crouch,
