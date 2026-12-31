@@ -38,9 +38,7 @@ bundled; the car and the charger stay outside git.
     moves, made by the import (`scripts/make-car-mask.py`). The car's own meshes would take some ninety
     draw calls a view, as its body has a subset for every material. Drawn only while something can stand
     before her, which is a fifth of the time the car is parked: she climbs it or sits in it that often.
-    Its parts beside her small picture are left out (`frustumCullingEnabled`), but for the charger errand,
-    as a skinned cable's bounds are those of its bind pose. Hidden, it does not follow the doors and lids
-    either, as each step of one would draw her views again.
+    Hidden, it does not follow the doors and lids, as each step of one would draw her views again.
   - **It is drawn whole, its levels of detail off** (`levelOfDetailBias: 0`): a `FrustumCamera`, as her
     views have, takes every model at its coarsest level, whatever the bias. The lid was then a few large
     polygons, and she showed past its real edge. That makes up to 97 000 triangles a view while it shows,

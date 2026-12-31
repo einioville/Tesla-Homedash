@@ -879,15 +879,19 @@ Item {
         }
     }
 
+    // The clip leaves the cable alone while it is Nasu's (showClip() takes it back): written to in between two of her
+    // steps, as when the backend comes back with the cable the other way, it had the plug out of her paws for a frame.
     Binding {
         target: chargerLoader.item
-        when: chargerLoader.item !== null
+        when: chargerLoader.item !== null && !root.visitorCable
+        restoreMode: Binding.RestoreNone
         property: "connectionProgress"
         value: plug.progress
     }
     Binding {
         target: chargerMask.item
-        when: chargerMask.item !== null
+        when: chargerMask.item !== null && !root.visitorCable
+        restoreMode: Binding.RestoreNone
         property: "connectionProgress"
         value: plug.progress
     }
@@ -1524,9 +1528,8 @@ Item {
                 clipNear: view.camera.clipNear
                 clipFar: view.camera.clipFar
                 z: view.camera.z
-                // The mask's parts beside her are left out. Not with the charger's: its cable's bounds are
-                // those of its bind pose, laid out straight, and it would go with them.
-                frustumCullingEnabled: !chargerMask.active
+                // No frustumCullingEnabled for the mask's parts beside her: Qt goes by the bounds of a skin's bind
+                // pose, and near the card's edge took her away with part of her still to be seen.
                 left: halfWidth * (2 * visitorView.part.x / visitorView.wholeWidth - 1)
                 right: halfWidth * (2 * (visitorView.part.x + visitorView.part.side) / visitorView.wholeWidth - 1)
                 top: halfHeight * (1 - 2 * visitorView.part.y / visitorView.wholeHeight)
