@@ -73,7 +73,7 @@ Item {
     property bool charging: false
     // Whether cableConnected is the car's report: the first one heard is shown as it is, not played.
     property bool cableKnown: true
-    // The charger's lamp, a warm spot on the car's roof (`SpotLight` below), and what the light on
+    // The charger's lamp, a warm glow on the glass of the car's roof (`lampGlow`), and what the light on
     // its front shows, transparent while dark: the bolt itself, a pixel or two at rest, and a pool of
     // it on the floor round the pole's foot.
     property bool chargerLampOn: false
@@ -331,9 +331,6 @@ Item {
             property real coatRoughness: 0.05
             property real edgeFlop: 0.6
             property real lightHeadroom: 3
-            // The charger's lamp on the paint: how strongly, and how much paler than the paint.
-            property real lampSheen: 1.2
-            property real lampPale: 0.35
 
             shadingMode: CustomMaterial.Shaded
             fragmentShader: "qrc:/resources/car/paint.frag"
@@ -362,8 +359,13 @@ Item {
             property real lampOpacity: 0.8
             property real lampReflection: 0.5
             property real lampTint: 0
-            // The charger's lamp on the glass, a faint sheen.
-            property real lampGlass: 0.06
+            // The charger's lamp by night, a warm glow on the glass under it: where it hangs and how strong it is.
+            property real lampX: root.lampX
+            property real lampY: homeFrame.lamp.y
+            property real lampZ: root.lampZ
+            property real lampAimY: framing.size.y * framing.scale / 2
+            property color lampLight: "#ffd9ab"
+            property real lampGlow: root.chargerLampOn ? 2 * root.home : 0
 
             shadingMode: CustomMaterial.Shaded
             sourceBlend: CustomMaterial.SrcAlpha
@@ -1080,6 +1082,13 @@ Item {
         return beyond(x, eyeX, framing.size.x * framing.scale / 2)
             || beyond(z, eyeZ, framing.size.z * framing.scale / 2)
     }
+    // Where the charger's lamp hangs in the scene, the car on its turntable: for the glass, which works out its glow by
+    // itself (glass.frag). No light of Qt's: with one in a scene it hands every draw call a table of sixteen, value by
+    // value on OpenGL ES, and turning the car by night fell from 28 pictures a second to 10 on the Pi.
+    readonly property real lampX: homeFrame.lamp.x * Math.cos((yaw + frontQuarter) * Math.PI / 180)
+                                  + homeFrame.lamp.z * Math.sin((yaw + frontQuarter) * Math.PI / 180)
+    readonly property real lampZ: homeFrame.lamp.z * Math.cos((yaw + frontQuarter) * Math.PI / 180)
+                                  - homeFrame.lamp.x * Math.sin((yaw + frontQuarter) * Math.PI / 180)
     // Where the camera stands round the parked car, in the car's own directions, up from the floor.
     readonly property real eyeAway: camera.z * Math.cos(pitch * Math.PI / 180)
     readonly property real eyeX: -eyeAway * Math.sin((yaw + frontQuarter) * Math.PI / 180)
@@ -1419,23 +1428,6 @@ Item {
                             onLoaded: root.fitTether()
                         }
                     }
-                }
-
-                // The charger's lamp by night, warm on the car's roof and the charger: a spot from
-                // the lamp aimed at the middle of the roof, lighting nothing but these two. The
-                // scene's only light, the studio staying as it is; the paint and the glass take it
-                // in their SPOT_LIGHT (paint.frag, glass.frag).
-                SpotLight {
-                    visible: root.chargerLampOn && root.home > 0
-                    scope: carPlace
-                    position: homeFrame.lamp
-                    rotation: Quaternion.lookAt(homeFrame.lamp, Qt.vector3d(0, framing.size.y * framing.scale / 2, 0),
-                                                Qt.vector3d(0, 0, -1), Qt.vector3d(0, 1, 0))
-                    color: "#ffd9ab"
-                    brightness: 5 * root.home
-                    coneAngle: 70
-                    innerConeAngle: 25
-                    castsShadow: false
                 }
 
                 // A soft shadow under the car in place of shadow mapping: a lit ground would cover
@@ -2006,8 +1998,8 @@ Item {
 
         // Lit by a dark studio that its paint and glass also mirror, with a broad light overhead
         // along the car, the sun (scripts/gen-car-studio.py draws it): the tops bright, the sides
-        // falling into shade, as in Tesla's own view. No lights of its own but the home charger's
-        // lamp by night: a light from the front lit the car evenly and flattened that. An HDR file, not
+        // falling into shade, as in Tesla's own view. No lights of its own (CLAUDE.md, *What it
+        // costs the Pi*): one from the front lit the car evenly and flattened that. An HDR file, not
         // ProceduralSkyTextureData, which regenerates its texture on the GUI thread at every
         // property set (220 ms on the dev box for a tinted sky).
         environment: SceneEnvironment {

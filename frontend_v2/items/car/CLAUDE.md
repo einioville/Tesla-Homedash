@@ -313,13 +313,13 @@ model's, so moving the charger takes a new export, not a change here.
     16 ms at the full 24. The Pi's cost is not measured.
   - An export whose lead shares the coils' material keeps its cable plain (`tetherOf()`).
 - **The lamp is on between sunset and sunrise at the home** (`WeatherUtil.dayness`, the Weather
-  view's sun times, looked at once a minute while at home): its lens glows, and a warm `SpotLight`
-  from the lamp aims at the middle of the car's roof. **The scene's only light, scoped to the car and
-  the charger** (`carPlace`); the floor, the shadow and the studio are untouched. The paint and the
-  glass take it in a `SPOT_LIGHT()` of their own (`paint.frag`'s `lampSheen` / `lampPale`,
-  `glass.frag`'s `lampGlass`), since Qt's default gives a metal paint only a glint the camera
-  rarely sees: the user asked for the light on the car's top, not the floor glow first tried. The
-  first night Qt builds those shaders' lit variants, once. The Pi's cost is not measured.
+  view's sun times, looked at once a minute while at home): its lens glows, and so does the
+  car's glass under it, warm on the roof: the user asked for the light on the car's top, not the floor glow
+  first tried. **The glass works it out by itself** (`glass.frag`, `lampGlow`, from where the lamp hangs,
+  `lampX`…), fitted to what a `SpotLight` gave, which showed on the glass and next to nothing else.
+  **No light of Qt's in the car's scene**: with a single one Qt 6.12 hands every draw call its table of
+  sixteen, value by value on OpenGL ES, and on the Pi turning the car by night fell from 28 pictures a second to
+  10, with the user's own dashboard round it. The four-light table is Qt's to choose, for weak drivers only.
 - **Its front light shows what the real zappi's does** (`chargerLight`, from `Charging.light` through
   `Theme.carChargerLights`; how the backend knows is in `backend/src/myenergi_service/CLAUDE.md`): the
   bolt, and a pool of the same colour on the floor round the pole's foot, since the bolt is a pixel or two
@@ -685,8 +685,9 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
   more triangles, for parts mostly hidden behind the spokes.
 - **Turning the car is held back by its draw calls**, not by pixels or triangles: on the Pi the render thread
   is at 100 % of a core with the GPU no more than two thirds busy, so a smaller picture would gain nothing and
-  every part left out does. Turned by a finger there, the whole dashboard with it: 28 pictures a second at home,
-  26 in rain and 33 without the charger, against 16, 16 and 18 with all of it drawn in both views.
+  every part left out does. Turned by a finger there, on the user's own dashboard with everything it has, by night
+  and in rain: 28 pictures a second, none over 80 ms after the last. Fed by day: 28 at home, 26 in rain and 33
+  without the charger, against 16, 16 and 18 with all of it drawn in both views.
   - **The parts nobody can see with the lids shut are left out** (`insides`), a third of the car's: the insides
     of the frunk, the trunk and the charge port. The import finds them by drawing the car from all round
     (`scripts/find-hidden-parts.py`) and writes them into `Car.qml` (`hiddenParts`), each with the lids that show
@@ -719,8 +720,8 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
   car, the sun, so the tops are bright and the sides fall into shade, the roof glass carries a
   reflection from end to end, and the glass shows the cabin. `scripts/gen-car-studio.py` draws it
   into `resources/car/studio.hdr` (committed, 53 KB); `probeExposure` 2.4. Load-bearing:
-  - **No lights of its own** but the home charger's lamp by night (*The home charger*). A
-    directional light from the front lit the car evenly and flattened the light from above; the
+  - **No lights of its own**, the home charger's lamp by night neither (*The home charger*, which has what one
+    costs). A directional light from the front lit the car evenly and flattened the light from above; the
     studio alone also spares the shader a light loop.
   - **The studio turns with the car** (`probeOrientation`, yaw + `frontQuarter`): the overhead
     light stays along the roof from every side. Free: under 1 ms a frame while turning on the dev
