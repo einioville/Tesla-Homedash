@@ -784,7 +784,7 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
   meshes and materials — a second draw of the car, at half the view's size and without MSAA, in
   the car's lesser detail (levels of detail, above) — at 55 % strength,
   fading out over 30 % of the view's height below the wheels, and renders, as the car does, only
-  while the car moves.
+  as the car changes, and not while the view turns (`mirrored`, above).
   - **The scene is a node of its own (`stage`) that both views import**, Qt's way of sharing one
     scene. Owned by the main view and imported by the mirror declared before it, it drew in neither
     view — nothing at all, with no warning.

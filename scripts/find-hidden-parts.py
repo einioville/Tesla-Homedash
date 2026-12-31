@@ -5,7 +5,7 @@ them into its Car.qml as `hiddenParts`: [model, material index, the lids that sh
 CarView to leave out until one of those lids stirs. Each part is a draw call in both of its
 views, and turning the car on the Pi is held back by the number of those alone.
 
-The car is drawn with each part in a flat colour of its own, its glass away, from all round at
+The car is drawn with each part in a flat colour of its own, what is see-through away, from all round at
 the pitches the card allows and those of its reflection, at rest and zoomed in: with the lids
 shut, with the side doors and windows open too, and with each lid open. A part that shows no
 more than a crack's worth of pixels counts as unseen.
@@ -77,7 +77,8 @@ Window {
                 continue
             const materials = []
             for (let i = 0; i < model.materials.length; ++i) {
-                if (/glass/i.test(model.materials[i].objectName)) {
+                // Glass, by its name as CarView goes by, and whatever else lets some of what is behind it through.
+                if (/glass/i.test(model.materials[i].objectName) || model.materials[i].opacity < 1) {
                     materials.push(away)
                     continue
                 }
@@ -146,10 +147,15 @@ def draw(car: Path, tool: str, folder: str, first: int, end: int) -> list:
     path.write_text(scene)
     run = subprocess.run([tool, "--core-profile", str(path)], capture_output=True, text=True, timeout=180,
                          env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "rhi"})
-    parts = re.search(r"PARTS (\[.*\])", run.stdout + run.stderr)
-    if not parts:
+    found = re.search(r"PARTS (\[.*\])", run.stdout + run.stderr)
+    if run.returncode or not found:
         raise RuntimeError(f"the car was not drawn: {(run.stderr or run.stdout)[-400:]}")
-    return json.loads(parts.group(1))
+    parts = json.loads(found.group(1))
+    if len(parts) > len(LEVELS) ** 3:
+        raise RuntimeError(f"{len(parts)} parts, and only {len(LEVELS) ** 3} colours to tell them apart")
+    if len({tuple(part) for part in parts}) < len(parts):
+        raise RuntimeError("two of the car's models have the same name, which CarView could not tell apart")
+    return parts
 
 
 def count(path: str) -> Counter:
@@ -174,6 +180,8 @@ def hidden(parts: list, pictures: list) -> list:
         parts (list): Each part's model and material index, in the order of their colours.
         pictures (list): Each picture's colours, through every pose and view.
     '''
+    if not all(pictures):
+        raise RuntimeError("some of the pictures show no car")
     values = sorted({v for seen in pictures for colour in seen for v in colour if v})
     if len(values) != len(LEVELS):
         raise RuntimeError(f"the pictures hold {len(values)} levels of colour, not {len(LEVELS)}")
@@ -197,7 +205,9 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as folder, ProcessPoolExecutor(WORKERS) as pool:
         drawn = [pool.submit(draw, car, tool, folder, first, min(total, first + share))
                  for first in range(0, total, share)]
-        parts = [d.result() for d in drawn][0]
+        parts, *others = [d.result() for d in drawn]
+        if any(other != parts for other in others):
+            raise RuntimeError("the car's parts came in another order from one drawing to the next")
         found = hidden(parts, list(pool.map(count, (f"{folder}/{n}.ppm" for n in range(total)), chunksize=16)))
     text = re.sub(r"    readonly property var hiddenParts: .*\n", "", car.read_text())
     line = f"    readonly property var hiddenParts: {json.dumps(found, separators=(',', ':'))}\n"
