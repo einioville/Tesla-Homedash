@@ -1283,24 +1283,35 @@ function hanging(cable, tilt) {
     return p;
 }
 
-// The cable was plugged into the real car, or came out of it: she goes to do the same on the screen, `errand` "in" or
-// "out", where the plug waits for her. False if she is at something she does not leave for it, and it goes by itself.
-function fetch(s, cable, errand) {
+// Whether she is coming out of the car, which she finishes before she goes to the charger.
+function leavingCar(s) {
     const k = s.queue[s.next];
-    // Coming out of the car she finishes that first.
-    const leaving = k && inDoorway(k) && s.after === hello;
+    return !!k && inDoorway(k) && s.after === hello;
+}
+
+// Whether she would go to the charger now: if she is at something she does not leave for it, its plug goes by itself.
+function fetches(s) {
+    const k = s.queue[s.next];
     const busy = s.current.y || (k && (inDoorway(k) || k.charger || k.inside || k.top || inFrunk(k)));
-    if (s.aboard || s.wanted || s.errand || astray(s) || (busy && !leaving))
-        return false;
+    return !(s.aboard || s.wanted || s.errand || astray(s) || (busy && !leavingCar(s)));
+}
+
+// The cable was plugged into the real car, or came out of it: she goes to do the same on the screen, `errand` "in" or
+// "out", where the plug waits for her. Only while she `fetches()`.
+function fetch(s, cable, errand) {
     s.cable = cable;
     s.errand = errand;
     s.waits = true;
     s.fetchBy = s.age + 25;
     s.reaction = "";
-    if (!leaving)
+    if (!leavingCar(s))
         leaveOff(s);
     s.after = goFetch;
-    return true;
+}
+
+// Whether she is done with the charger's cable: no errand, and no paw still on its way from it.
+function emptyHanded(s) {
+    return !s.errand && !s.held[0] && !s.held[1] && !s.effort && !s.queue[s.next].hold;
 }
 
 // The moves `act` plans are round the charger, where the rear is closed to her otherwise.
@@ -1853,6 +1864,8 @@ function crouching(k, t, flown) {
 
 // How far each paw has hold, eased, and the rest of her.
 function hold(s, k, t, dt) {
+    if (!k.hold && !s.held[0] && !s.held[1] && !s.effort)
+        return;
     const wants = {cable: [1, 1], catch: [t < .15 ? 1 : 0, 1], carry: [0, 1], raise: [t > .45 ? 1 : 0, 1], seat: [1, 1],
                    heave: [0, 1]}[k.hold] || [0, 0];
     const toward = (v, to) => clamp(v + clamp(to - v, -dt / .35, dt / .3), 0, 1);

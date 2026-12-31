@@ -44,8 +44,14 @@ function create(rest, end, begin) {
         begin: begin,
         // Where each joint is among the links.
         at: along.map(d => d / whole * links),
-        points: [],
-        before: [],
+        // The links' places, each axis a list of its own, and where they were a step ago: moved in place, as
+        // Qt's engine took five times as long with a new place for a link at every pull (reach()).
+        x: [],
+        y: [],
+        z: [],
+        beforeX: [],
+        beforeY: [],
+        beforeZ: [],
         lengths: [],
         // The cable's end and the way it leaves there, from the plug's mouth.
         tail: Body.turned(Body.inverse(rest.plug.turn), plus(last, rest.plug.place, -1)),
@@ -73,7 +79,7 @@ function create(rest, end, begin) {
     };
     link(cable);
     for (let i = 1; i <= links; ++i)
-        cable.lengths.push(gap(cable.points[i - 1], cable.points[i]));
+        cable.lengths.push(Math.hypot(cable.x[i] - cable.x[i - 1], cable.y[i] - cable.y[i - 1], cable.z[i] - cable.z[i - 1]));
     const up = Wander.hanging(cable, 0), back = Body.yrot(-up.yaw);
     cable.above = {
         place: Body.turned(back, plus(end.plug.place, [up.x, up.y, up.z], -1)),
@@ -87,30 +93,31 @@ function create(rest, end, begin) {
 // Puts the links where the cable is shown, at a standstill.
 function link(cable) {
     let j = 1;
-    cable.points = [];
     for (let i = 0; i <= links; ++i) {
         while (j < cable.at.length - 1 && cable.at[j] < i)
             ++j;
         const t = (i - cable.at[j - 1]) / (cable.at[j] - cable.at[j - 1]);
-        cable.points.push(between(cable.joints[j - 1], cable.joints[j], t));
+        const p = between(cable.joints[j - 1], cable.joints[j], t);
+        cable.x[i] = cable.beforeX[i] = p[0];
+        cable.y[i] = cable.beforeY[i] = p[1];
+        cable.z[i] = cable.beforeZ[i] = p[2];
     }
-    cable.before = cable.points.slice();
 }
 
 // A frame carried along a line of places without twisting about it.
 function frames(places) {
     const n = places.length - 1, found = [];
-    let from = [0, -1, 0], q = [0, 0, 0, 1];
+    let x = 0, y = -1, z = 0, q = [0, 0, 0, 1];
     for (let i = 0; i <= n; ++i) {
         const a = places[Math.max(0, i - 1)], b = places[Math.min(n, i + 1)], long = gap(a, b) || 1;
-        const to = plus(b, a, -1).map(v => v / long);
-        const w = 1 + from[0] * to[0] + from[1] * to[1] + from[2] * to[2];
-        const arc = [from[1] * to[2] - from[2] * to[1], from[2] * to[0] - from[0] * to[2],
-                     from[0] * to[1] - from[1] * to[0], w];
-        const length = Math.hypot(arc[0], arc[1], arc[2], w);
+        const u = (b[0] - a[0]) / long, v = (b[1] - a[1]) / long, w = (b[2] - a[2]) / long;
+        const cx = y * w - z * v, cy = z * u - x * w, cz = x * v - y * u, cw = 1 + x * u + y * v + z * w;
+        const length = Math.hypot(cx, cy, cz, cw);
         if (length > 1e-6)
-            q = Body.product(arc.map(v => v / length), q);
-        from = to;
+            q = Body.product([cx / length, cy / length, cz / length, cw / length], q);
+        x = u;
+        y = v;
+        z = w;
         found.push(q);
     }
     return found;
@@ -269,55 +276,66 @@ function draw(cable, f) {
 
 // One step of the cable's fall, its two ends held.
 function swing(cable) {
-    const points = cable.points, before = cable.before, n = links;
-    const tail = plus(cable.plug.place, Body.turned(cable.plug.turn, cable.tail), 1);
-    const off = Body.turned(cable.plug.turn, cable.leaves), long = Math.hypot(off[0], off[1], off[2]) || 1;
+    const {x, y, z, beforeX, beforeY, beforeZ, lengths} = cable, n = links;
+    // On the floor it drags; and thrown up after the plug it would whip about, as it weighs nothing here.
+    const air = cable.tossed ? .88 : .985, fall = 9.8 * step * step;
     for (let i = 2; i < n - 1; ++i) {
-        const p = points[i], q = before[i], lies = p[1] <= floor + .004;
-        // On the floor it drags; and thrown up after the plug it would whip about, as it weighs nothing here.
-        const air = cable.tossed ? .88 : .985, keep = lies ? .55 : air;
-        const x = p[0] + (p[0] - q[0]) * keep, z = p[2] + (p[2] - q[2]) * keep;
-        const y = p[1] + (p[1] - q[1]) * air - 9.8 * step * step;
-        before[i] = p;
-        points[i] = [x, Math.max(floor, y), z];
+        const px = x[i], py = y[i], pz = z[i], keep = py <= floor + .004 ? .55 : air;
+        x[i] = px + (px - beforeX[i]) * keep;
+        y[i] = Math.max(floor, py + (py - beforeY[i]) * air - fall);
+        z[i] = pz + (pz - beforeZ[i]) * keep;
+        beforeX[i] = px;
+        beforeY[i] = py;
+        beforeZ[i] = pz;
     }
-    points[n] = tail;
-    points[n - 1] = plus(tail, off, cable.lengths[n - 1] / long);
+    const tail = plus(cable.plug.place, Body.turned(cable.plug.turn, cable.tail), 1);
+    const off = Body.turned(cable.plug.turn, cable.leaves);
+    const before = plus(tail, off, lengths[n - 1] / (Math.hypot(off[0], off[1], off[2]) || 1));
+    [x[n], y[n], z[n]] = tail;
+    [x[n - 1], y[n - 1], z[n - 1]] = before;
     for (let round = 0; round < 12; ++round) {
-        for (let i = 1; i < n - 1; ++i)
-            reach(points, i, i + 1, cable.lengths[i], 1, false);
+        reach(cable, 1, 1, 1);
         // It is stiff, and does not fold.
-        for (let i = 1; i < n - 2; ++i)
-            reach(points, i, i + 2, .86 * (cable.lengths[i] + cable.lengths[i + 1]), .3, true);
+        reach(cable, 2, .86, .3);
     }
 }
 
-// Brings two links to a length from each other, or only apart, the two at either end staying put.
-function reach(points, i, j, length, share, apart) {
-    const a = points[i], b = points[j], far = gap(a, b) || 1e-6;
-    if (apart && far >= length)
-        return;
-    const free = i > 1, loose = j < links - 1;
-    if (!free && !loose)
-        return;
-    const by = share * (far - length) / far / (free && loose ? 2 : 1);
-    const x = (b[0] - a[0]) * by, y = (b[1] - a[1]) * by, z = (b[2] - a[2]) * by;
-    if (free)
-        points[i] = [a[0] + x, Math.max(floor, a[1] + y), a[2] + z];
-    if (loose)
-        points[j] = [b[0] - x, Math.max(floor, b[1] - y), b[2] - z];
+// Brings each two links `span` apart to the length of the cable between them, or for a `span` of 2 only as far from
+// each other as `part` of it: by `share` of the way, the two links at either end staying put.
+function reach(cable, span, part, share) {
+    // Names of its own for what every link asks for: Qt's engine looks up those outside anew each time.
+    const x = cable.x, y = cable.y, z = cable.z, lengths = cable.lengths, last = links - 1, low = floor;
+    for (let i = 1; i <= last - span; ++i) {
+        const j = i + span, length = span === 1 ? lengths[i] : part * (lengths[i] + lengths[i + 1]);
+        const dx = x[j] - x[i], dy = y[j] - y[i], dz = z[j] - z[i], far = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+        if (span === 2 && far >= length)
+            continue;
+        const free = i > 1, loose = j < last, by = share * (far - length) / far / (free && loose ? 2 : 1);
+        if (free) {
+            const up = y[i] + dy * by;
+            x[i] += dx * by;
+            y[i] = up > low ? up : low;
+            z[i] += dz * by;
+        }
+        if (loose) {
+            const up = y[j] - dy * by;
+            x[j] -= dx * by;
+            y[j] = up > low ? up : low;
+            z[j] -= dz * by;
+        }
+    }
 }
 
 // The model's joints along the links, and into one of its own poses as it comes to rest.
 function shape(cable) {
-    const points = cable.points, rests = Wander.smooth(cable.gone);
+    const {x, y, z} = cable, rests = Wander.smooth(cable.gone);
     cable.joints = cable.at.map((at, i) => {
-        const j = Math.min(links - 1, Math.floor(at)), t = at - j;
-        const a = points[Math.max(0, j - 1)], b = points[j], c = points[j + 1], d = points[Math.min(links, j + 2)];
-        // A smooth line through the links (Catmull-Rom).
-        const p = [0, 1, 2].map(k => .5 * (2 * b[k] + (c[k] - a[k]) * t
-                                           + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t
-                                           + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t * t * t));
+        const j = Math.min(links - 1, Math.floor(at)), h = Math.max(0, j - 1), k = j + 1, l = Math.min(links, j + 2);
+        // A smooth line through the links (Catmull-Rom): how much of each of the four round the joint.
+        const t = at - j, t2 = t * t, t3 = t2 * t;
+        const a = t2 - .5 * (t + t3), b = 1 - 2.5 * t2 + 1.5 * t3, c = .5 * t + 2 * t2 - 1.5 * t3, d = .5 * (t3 - t2);
+        const p = [a * x[h] + b * x[j] + c * x[k] + d * x[l], a * y[h] + b * y[j] + c * y[k] + d * y[l],
+                   a * z[h] + b * z[j] + c * z[k] + d * z[l]];
         return cable.goal ? between(p, cable.goal.joints[i], rests) : p;
     });
     turn(cable);

@@ -41,13 +41,17 @@ void main()
 {
     float row = mix(1.0 - qt_TexCoord0.y, qt_TexCoord0.y, fromBottom);
     vec4 car = texture(source, vec2(qt_TexCoord0.x, row));
-    car += texture(pulse, vec2(qt_TexCoord0.x, row)) * (pulsing * (1.0 - car.a));
+    // Neither of the others is read where it shows nothing, which is nearly everywhere and always.
+    if (pulsing > 0.0)
+        car += texture(pulse, vec2(qt_TexCoord0.x, row)) * (pulsing * (1.0 - car.a));
     // The picture is upside down here: its top is at the bottom.
     vec2 part = (vec2(qt_TexCoord0.x, 1.0 - qt_TexCoord0.y) - vec2(visitorX, visitorY))
                 / vec2(visitorWidth, visitorHeight);
-    float inside = step(0.0, min(part.x, part.y)) * step(max(part.x, part.y), 1.0);
-    vec4 her = texture(visitor, vec2(part.x, mix(part.y, 1.0 - part.y, fromBottom))) * (visitorShown * inside);
-    vec4 mirrored = mix(car + her * (1.0 - car.a), her + car * (1.0 - her.a), visitorInFront);
+    vec4 mirrored = car;
+    if (visitorShown > 0.0 && min(part.x, part.y) >= 0.0 && max(part.x, part.y) <= 1.0) {
+        vec4 her = texture(visitor, vec2(part.x, mix(part.y, 1.0 - part.y, fromBottom))) * visitorShown;
+        mirrored = mix(car + her * (1.0 - car.a), her + car * (1.0 - her.a), visitorInFront);
+    }
     float fade = 1.0 - smoothstep(floorLine, floorLine + reach, qt_TexCoord0.y);
     fragColor = mirrored * (fade * strength * qt_Opacity);
 }

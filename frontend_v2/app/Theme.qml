@@ -136,7 +136,7 @@ QtObject {
     // a charge starts, and close as it ends.
     readonly property int carChargeStatsDuration: 350
     // The weather round the car (items/car/CarView.qml) steps every carWeatherStepMs while it
-    // rains, snows or blows, for hours: 30 redraws a second, where an Animation would be 60.
+    // rains, snows or blows, for hours: 20 redraws a second, where an Animation would be 60.
     // Fog, snow lying, a wet floor and what falls come and go over carWeatherFadeDuration.
     readonly property int carWeatherStepMs: 50
     readonly property int carWeatherFadeDuration: 3000

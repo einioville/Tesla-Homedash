@@ -85,11 +85,15 @@ Node {
     function stay() {
         Wander.relent(outing)
     }
+    // Whether she would leave what she is at for the charger's plug.
+    function fetches(): bool {
+        return !cableLoose && Wander.fetches(outing)
+    }
     // The real cable went into the car, or came out of it: she goes to do the same with the charger's plug,
-    // between the two poses of the model given (Cable.create()). `plugWaits` stays "" if she is busy.
+    // between the two poses of the model given (Cable.create()).
     function fetch(rest: var, end: var, goesIn: bool) {
-        if (!cableLoose && Wander.fetch(outing, Cable.create(rest, end, goesIn ? rest : end), goesIn ? "in" : "out"))
-            plugWaits = goesIn ? "out" : "in"
+        Wander.fetch(outing, Cable.create(rest, end, goesIn ? rest : end), goesIn ? "in" : "out")
+        plugWaits = goesIn ? "out" : "in"
     }
     // Where a scene in a doorway leads, at once: nobody watches it.
     function settle() {
@@ -128,6 +132,8 @@ Node {
         const lead = outing.cable
         const loose = lead !== null && Cable.advance(lead, Math.min(0.15, seconds), f, realCable === "in")
         plugOut = lead !== null && lead.out
+        if (lead !== null && !loose && Wander.emptyHanded(outing))
+            outing.cable = null
         walker.position = Qt.vector3d(f.x, f.y, f.z)
         walker.eulerRotation = Qt.vector3d(0, f.yaw * 180 / Math.PI, 0)
         toy.pose(f)

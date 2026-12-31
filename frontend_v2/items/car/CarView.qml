@@ -515,8 +515,9 @@ Item {
         // Whether a change is played; set at once if not.
         property bool animated: true
         readonly property Timeline timeline: framing.timelines[animation] ?? null
-        // The mask's, which may come later than the car.
-        readonly property Timeline maskTimeline: maskFrame.timelines[animation] ?? null
+        // The mask's, which may come later than the car, and follows only while it shows: each step of it
+        // draws Nasu's views again.
+        readonly property Timeline maskTimeline: root.visitorMasked ? maskFrame.timelines[animation] ?? null : null
         property real swing: timeline && opened ? amount : 0
 
         Behavior on swing {
@@ -571,7 +572,7 @@ Item {
         opened: root.windowRR > 0 || root.visitorWindow === 3
         amount: Math.max(root.windowRR, root.visitorWindow === 3 ? 1 : 0)
     }
-    // Open while a cable is in and until the charger's plug is back in its holder.
+    // Open while a cable is in and until the charger's plug is back in its holder, or out of it in Nasu's paws.
     Door {
         id: chargePort
         animation: "ChargePort_Open"
@@ -689,6 +690,7 @@ Item {
                     property Model glowing: null
 
                     active: root.charging && root.home > 0 && tetherMaterial.fitted
+                    asynchronous: true
                     source: root.chargerSource
                     onLoaded: {
                         const lead = root.tetherOf(item)
@@ -822,7 +824,8 @@ Item {
             const from = origin.minus(framing.center).times(framing.scale)
             const own = { charger, joints, plug: named.Zappi_Plug, unit: unit * framing.scale,
                           from: [from.x, from.y - root.floorY, from.z] }
-            leads = leads.filter(one => one.charger).concat([own])
+            // Only those on show: the copy that hides her is loaded anew for each errand.
+            leads = leads.filter(one => one.charger === item || one.charger === chargerMask.item).concat([own])
             return own
         }
         // Where they are with the plug in its holder and in the car, for Nasu (piglet/Cable.js): in the car's
@@ -854,12 +857,14 @@ Item {
                 const own = lead(charger)
                 if (!own)
                     continue
+                const from = own.from, unit = own.unit
                 const set = (node, place, turn) => {
-                    const [x, y, z] = place.map((v, i) => (v - own.from[i]) / own.unit)
-                    node.position = Qt.vector3d(x, y, z)
+                    node.position = Qt.vector3d((place[0] - from[0]) / unit, (place[1] - from[1]) / unit,
+                                                (place[2] - from[2]) / unit)
                     node.rotation = Qt.quaternion(turn[3], turn[0], turn[1], turn[2])
                 }
-                own.joints.forEach((joint, i) => set(joint, cable.joints[i], cable.turns[i]))
+                for (let i = 0; i < own.joints.length; ++i)
+                    set(own.joints[i], cable.joints[i], cable.turns[i])
                 set(own.plug, cable.plug.place, cable.plug.turn)
             }
         }
@@ -1002,8 +1007,8 @@ Item {
         }
     }
 
-    // Nasu, on the floor while the car is parked (CLAUDE.md, *Nasu on the floor*). She fades out
-    // while a side door is open, and to be put elsewhere where the rear closes round her.
+    // Nasu, on the floor while the car is parked (CLAUDE.md, *Nasu on the floor*). She fades out to be put
+    // elsewhere where the rear closes round her, and without the mask while a side door is open.
     readonly property bool visitorStays: parked && ready && drive === 0
     readonly property bool visitorWelcome: visitorStays && visitor.item !== null && !visitor.item.astray
                                            && !visitor.item.aboard
@@ -1043,8 +1048,8 @@ Item {
         property real owed
 
         running: root.live && root.visitorShown > 0
-        // With the plug in her paws as smoothly as the pulses run, since the cable goes with her.
-        interval: visitor.item?.calm ? 100 : root.visitorCable ? Theme.carPulseStepMs : 50
+        // With the plug in her paws too, where each step draws the car again, as its cable moves.
+        interval: visitor.item?.calm ? 100 : 50
         onStep: (ms) => {
             owed += ms
             if (visitor.item?.calm && owed < 90)
@@ -1092,7 +1097,7 @@ Item {
     }
     onCableConnectedChanged: {
         if (!live || !cable.settled || home < 1 || !chargerShown || !visitorWelcome || !maskFrame.ready
-                || visitorCable || plug.progress !== (cableConnected ? 0 : 1))
+                || !visitor.item.fetches() || plug.progress !== (cableConnected ? 0 : 1))
             return
         const poses = homeFrame.cablePoses()
         if (poses)
@@ -1519,6 +1524,9 @@ Item {
                 clipNear: view.camera.clipNear
                 clipFar: view.camera.clipFar
                 z: view.camera.z
+                // The mask's parts beside her are left out. Not with the charger's: its cable's bounds are
+                // those of its bind pose, laid out straight, and it would go with them.
+                frustumCullingEnabled: !chargerMask.active
                 left: halfWidth * (2 * visitorView.part.x / visitorView.wholeWidth - 1)
                 right: halfWidth * (2 * (visitorView.part.x + visitorView.part.side) / visitorView.wholeWidth - 1)
                 top: halfHeight * (1 - 2 * visitorView.part.y / visitorView.wholeHeight)

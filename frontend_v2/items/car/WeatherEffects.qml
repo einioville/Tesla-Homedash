@@ -11,7 +11,7 @@ import frontend_v2
 // faint streaks of air.
 //
 // Each is one instanced quad whose instances `resources/car/weather.vert` places and moves from
-// their index and `clock` alone: a step of the weather is one uniform, one frame and no work per
+// their index, `clock` and the wind: a step of the weather is a few uniforms, one frame and no work per
 // particle for the CPU; not QtQuick3D.Particles3D, which simulates every particle on the GUI
 // thread and draws a second frame after each step for its own update. Only the share shown is
 // drawn (`instanceCountOverride`): light rain draws a few hundred, not the storm's 6 000. CarView

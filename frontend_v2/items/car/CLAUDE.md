@@ -37,11 +37,14 @@ bundled; the car and the charger stay outside git.
   - **It is a model of its own, `mask/CarMask.qml` in the car's folder**, one mesh for each part that
     moves, made by the import (`scripts/make-car-mask.py`). The car's own meshes would take some ninety
     draw calls a view, as its body has a subset for every material. Drawn only while something can stand
-    before her.
+    before her, which is a fifth of the time the car is parked: she climbs it or sits in it that often.
+    Its parts beside her small picture are left out (`frustumCullingEnabled`), but for the charger errand,
+    as a skinned cable's bounds are those of its bind pose. Hidden, it does not follow the doors and lids
+    either, as each step of one would draw her views again.
   - **It is drawn whole, its levels of detail off** (`levelOfDetailBias: 0`): a `FrustumCamera`, as her
     views have, takes every model at its coarsest level, whatever the bias. The lid was then a few large
-    polygons, and she showed past its real edge. That makes some 97 000 triangles a view while it shows,
-    not measured on the Pi.
+    polygons, and she showed past its real edge. That makes up to 97 000 triangles a view while it shows,
+    which on the software renderer doubles what a step of hers costs; not measured on the Pi.
   - Without it, or if it does not load, she keeps to the floor and fades out while a side door is open.
 - **The floor's pool and snow are a view of their own under both**, or they would be drawn over her behind
   the car. It has no studio (`Scenery`), as nothing in it is lit: the studio turns with the car, and would
@@ -134,7 +137,9 @@ frunk and the start a tap gives her.
   - **While she has it the cable is `piglet/Cable.js`'s, not the clip's** (`cableLoose`, `visitorCable`),
     whose plug never comes near the floor: 30 links that fall, lie on the floor and drag, held at the charger
     and at the plug, from which the model's 64 joints are placed and turned (`homeFrame.showCable()`).
-    0.1 ms a step in node on the dev box; the Pi's cost is not measured. It ends in the clip's own pose, and
+    0.6 ms a step in Qt's engine on the dev box (node is several times quicker, and no guide); the Pi's cost
+    is not measured. Each step draws the car again, 550 draw calls with its copies, so she takes her usual 20
+    a second there too. It ends in the clip's own pose, and
     is the clip's again (`showClip()`).
   - **It keeps the model's shape while she only tugs at it**: the real one is stiff and stands in curves, which
     the links would sink out of. Thrown up after the plug it is slowed more, or it whips about over the car.
@@ -163,7 +168,7 @@ frunk and the start a tap gives her.
 
 She stands 40 to 80 px tall, so her mesh carries two levels of detail, 16 000 and 8 000 triangles of
 its 29 000, and her maps are 512 × 768. At 2 000 triangles an eye and the eyebrows went. Her own
-views always take the lesser (`FrustumCamera`, above). The levels
+views nearly always take the lesser (`FrustumCamera`, above). The levels
 join vertices only where position and UV agree, or the shirt's pink would run into the skin.
 
 ## The stats round the car
@@ -445,7 +450,7 @@ else the symbol's.
   a glow from the top of the card and the studio's exposure up for a moment.
 - **Every particle is placed and moved in the vertex shader** (`resources/car/weather.vert`) from
   its instance's index and the clock alone: one instanced quad per kind (`RandomInstancing`, only
-  for its count), so a step changes one uniform and the CPU does nothing per particle. Only the
+  for its count), so a step changes a few uniforms and the CPU does nothing per particle. Only the
   share shown is drawn (`instanceCountOverride`, which Qt applies without making or uploading the
   table again): light rain parked draws a few hundred of the 6 000 rather than all of them with
   most dropped in the shader, and both views draw each. Each pass
