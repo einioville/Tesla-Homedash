@@ -105,6 +105,10 @@ if [[ "${EXT,,}" == glb ]]; then
        ! mv "$STAGE/mask" "$STAGE/out/mask"; then
         echo "Warning: could not make the depth mask for $MODEL. Importing the car without it." >&2
     fi
+
+    # The car's parts nobody sees with its lids shut, for the dashboard to leave out.
+    python3 "$(dirname "$0")/find-hidden-parts.py" "$STAGE/out/Car.qml" "$QT_PREFIX/bin/qml" ||
+        echo "Warning: could not tell the car's hidden parts. All of it will be drawn at every step of a turn." >&2
 fi
 
 mkdir -p "$(dirname "$OUTPUT")"

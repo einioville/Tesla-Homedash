@@ -683,6 +683,18 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
   66, with nothing that opens, in one mesh, 21. The wheels add a mesh each, and every lamp a subset.
   **The car has no brakes**: a model with discs and calipers took 35 more draw calls a view and 53 k
   more triangles, for parts mostly hidden behind the spokes.
+- **Turning the car is held back by its draw calls**, not by pixels or triangles: on the Pi the render thread
+  is at 100 % of a core with the GPU no more than two thirds busy, so a smaller picture would gain nothing and
+  every part left out does. Turned by a finger there, the whole dashboard with it: 28 pictures a second at home,
+  26 in rain and 33 without the charger, against 16, 16 and 18 with all of it drawn in both views.
+  - **The parts nobody can see with the lids shut are left out** (`insides`), a third of the car's: the insides
+    of the frunk, the trunk and the charge port. The import finds them by drawing the car from all round
+    (`scripts/find-hidden-parts.py`) and writes them into `Car.qml` (`hiddenParts`), each with the lids that show
+    it, and they are drawn from the moment one of those stirs. Not by their names, as some of what is made for a
+    lid shows round its edges. An edited `Car.qml` keeps its line; run the script on it by hand after a change of
+    its models or materials, as it goes by their order. Without the line all of the car is drawn.
+  - **The floor's reflection is gone while the view turns** (`mirrored`), the user's choice, as it is all of the
+    car once more; it fades over 180 ms at either end.
 - **The import adds levels of detail** (`--generateMeshLevelsOfDetail`), which Qt picks
   by the car's size on screen, each camera with its `levelOfDetailBias`. Counted on the dashboard's
   card (indices drawn, three to a triangle): the full car 862 110; driving 29 061; the reflection,

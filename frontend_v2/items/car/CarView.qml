@@ -497,6 +497,46 @@ Item {
             corners = findCorners()
             timelines = found
             measured = true
+            insides.find()
+        }
+    }
+
+    // The parts nobody can see while the lids are shut (`hiddenParts`, which the import writes into Car.qml:
+    // scripts/find-hidden-parts.py), left out until a lid that shows them stirs. Qt makes no draw call for a
+    // material of opacity 0, and on the Pi those calls alone hold back a turn (CLAUDE.md, *What it costs the Pi*).
+    PrincipledMaterial {
+        id: nothing
+        opacity: 0
+    }
+    QtObject {
+        id: insides
+
+        // Each model with such parts, its materials as they are with all of it shown, and those parts.
+        property var models: []
+        readonly property bool frunk: bonnet.swing > 0
+        readonly property bool trunk: boot.swing > 0
+        readonly property bool port: chargePort.swing > 0
+        onFrunkChanged: show()
+        onTrunkChanged: show()
+        onPortChanged: show()
+
+        function find() {
+            const hidden = loader.item.hiddenParts ?? []
+            models = framing.models().map(model => ({
+                model, materials: Array.from(model.materials), parts: hidden.filter(part => part[0] === model.objectName)
+            })).filter(one => one.parts.length > 0)
+            show()
+        }
+        function show() {
+            const open = { Frunk: frunk, Trunk: trunk, Port: port }
+            for (const { model, materials, parts } of models) {
+                const shown = materials.slice()
+                for (const [, index, lids] of parts) {
+                    if (!lids.some(lid => open[lid]))
+                        shown[index] = nothing
+                }
+                model.materials = shown
+            }
         }
     }
 
@@ -556,7 +596,7 @@ Item {
         amount: root.frunkOpen ? 1 : root.visitorLid
         onSwingChanged: if (swing === 0) root.frunkLent = root.visitorLid > 0
     }
-    Door { animation: "Trunk_Open"; opened: root.trunkOpen }
+    Door { id: boot; animation: "Trunk_Open"; opened: root.trunkOpen }
     Door { animation: "Window_FL_Down"; opened: root.windowFL > 0; amount: root.windowFL }
     Door { animation: "Window_FR_Down"; opened: root.windowFR > 0; amount: root.windowFR }
     // The back ones also for Nasu, as the doors.
@@ -1685,17 +1725,23 @@ Item {
     // meshes and materials, so it costs a second draw of the car — at half the view's size and
     // without MSAA, for the Pi: at full size with MSAA it spun at 24.5 fps there, against 30.5,
     // with the reflected wheels and sills the sharper. Like the car, it draws only while the car
-    // moves. Gone once driving: a road is no mirror.
+    // moves. Gone once driving: a road is no mirror. Gone too while the view turns (`mirrored`), the user's
+    // choice: each step of a turn draws all of the car again, and without its second picture half as much.
     //
     // The effect below shows the view's own texture, and the view itself is clipped to nothing:
     // hidden or at opacity 0 it would render nothing. Not through a layer, which takes the
     // view's picture a frame late: every change of the car then redrew the whole window twice.
+    property real mirrored: turning ? 0 : 1
+    Behavior on mirrored {
+        enabled: root.live
+        NumberAnimation { duration: 180 }
+    }
     Item {
         clip: true
 
         View3D {
             id: mirror
-            visible: root.drive < 1
+            visible: root.drive < 1 && root.mirrored > 0
             width: root.width
             height: root.height
             importScene: stage
@@ -1751,7 +1797,7 @@ Item {
         property real floorLine: root.screenFraction(root.floorY, root.pitch, camera.z, -root.pivotZ)
         // Wet, the floor mirrors more and farther, as wet asphalt; under snow, hardly.
         property real reach: 0.3 + 0.3 * root.wet
-        property real strength: (0.55 + 0.3 * root.wet) * (1 - 0.85 * root.snowCover) * (1 - root.drive)
+        property real strength: (0.55 + 0.3 * root.wet) * (1 - 0.85 * root.snowCover) * (1 - root.drive) * root.mirrored
         fragmentShader: "qrc:/resources/shaders/carreflection.frag.qsb"
     }
 

@@ -44,6 +44,10 @@
   At 4.7 m car length the grid is 1 cm. Parts under 4 cm on every axis go, and the body alone
   loses short edges if it still exceeds 60 000 triangles. Keep the hinges separate and the
   timelines manual. Generating normals, even just for levels of detail, splits shared vertices.
+- `find-hidden-parts.py <Car.qml> <qml tool>`, run by the import for a `.glb`, finds the car's parts nobody can see
+  with its lids shut and writes them into `Car.qml` for the dashboard to leave out (`frontend_v2/items/car/CLAUDE.md`,
+  *What it costs the Pi*). It draws the car 960 times in flat colours, offscreen, in some 20 s, and needs a graphics
+  driver with OpenGL 3.3. A failure warns and leaves the car drawn whole.
 - `gen-car-studio.py` writes `frontend_v2/resources/car/studio.hdr`, the studio the dashboard's 3D
   car is lit by and reflects (`frontend_v2/items/car/CLAUDE.md`, *What it costs the Pi*). Pure
   Python; run it after changing a light and commit both.
