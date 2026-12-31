@@ -17,9 +17,14 @@ bundled; the car and the charger stay outside git.
 - **She has a scene of her own (`visitorStage`), in two views of her own**: herself, and her
   reflection, which `carreflection.frag` lays with the car's, the nearer over the farther. Every view
   that imports a scene is redrawn whenever anything in it changes, so in the car's `stage` each of
-  her 20 steps a second drew the car and its reflection again: 400 draw calls and 880 000 vertices
-  a step, against 4 and 48 000. On the software renderer (`llvmpipe`, 4 threads) a step took 79 ms
-  and she got 12.7 a second, against 15 ms and all 20. The Pi's cost is not measured.
+  her steps drew the car and its reflection again: 400 draw calls and 880 000 vertices
+  a step, against 4 and 48 000. On the software renderer (`llvmpipe`, 4 threads) a step took 79 ms,
+  against 15.
+- **She steps 30 times a second**, the user's choice over the 20 of the dashboard's other stepped motion, and
+  what runs with her on the shared clock goes at her pace (`MotionTimer`). Measured on the Pi, the whole
+  dashboard with fed telemetry: walking she takes 27 % of the GPU and 45 % of a core in the render thread (17 %
+  and 28 % at 20), in rain with the mask up 32 % and 61 %, with no step missed in either. What draws the car at
+  each step gets fewer: the charger errand 22 to 24 a second in rain.
 - **Her views are only as large as she needs** (`VisitorView`, `visitorPart()`): a square of whole
   pixels cut out of the whole view's picture, moved with her, by a `FrustumCamera` that sees that part of
   what the car's camera does, so every pixel is the one a view of the whole card would have. As such a
@@ -42,7 +47,7 @@ bundled; the car and the charger stay outside git.
   - **It is drawn whole, its levels of detail off** (`levelOfDetailBias: 0`): a `FrustumCamera`, as her
     views have, takes every model at its coarsest level, whatever the bias. The lid was then a few large
     polygons, and she showed past its real edge. That makes up to 97 000 triangles a view while it shows,
-    which on the software renderer doubles what a step of hers costs; not measured on the Pi.
+    which adds about half to the GPU's binning, and the Pi still holds her 30 steps.
   - Without it, or if it does not load, she keeps to the floor and fades out while a side door is open.
 - **The floor's pool and snow are a view of their own under both**, or they would be drawn over her behind
   the car. It has no studio (`Scenery`), as nothing in it is lit: the studio turns with the car, and would
@@ -135,10 +140,9 @@ frunk and the start a tap gives her.
   - **While she has it the cable is `piglet/Cable.js`'s, not the clip's** (`cableLoose`, `visitorCable`),
     whose plug never comes near the floor: 30 links that fall, lie on the floor and drag, held at the charger
     and at the plug, from which the model's 64 joints are placed and turned (`homeFrame.showCable()`).
-    0.6 ms a step in Qt's engine on the dev box (node is several times quicker, and no guide); the Pi's cost
-    is not measured. Each step draws the car again, 550 draw calls with its copies, so she takes her usual 20
-    a second there too. It ends in the clip's own pose, and
-    is the clip's again (`showClip()`).
+    0.6 ms a step in Qt's engine on the dev box (node is several times quicker, and no guide). Each step draws
+    the car again, 550 draw calls with its copies. It ends in the clip's own pose, and is the clip's again
+    (`showClip()`).
   - **It keeps the model's shape while she only tugs at it**: the real one is stiff and stands in curves, which
     the links would sink out of. Thrown up after the plug it is slowed more, or it whips about over the car.
   - **The two poses it starts from and ends in are read off the loaded charger** (`homeFrame.cablePoses()`) once
@@ -147,7 +151,9 @@ frunk and the start a tap gives her.
     has come from there, carried along it without a twist (`frames()`), or it pinches.
   - **The rear is closed to her at home** (`freeRear`) but for these moves (`byCharger`, `atCharger()`).
   - **The charger, its plug and its cable hide her there as the car does** (`chargerMask`): its own meshes in her
-    scene, loaded only for the errand.
+    scene, loaded only for the errand. As they first showed on the Pi the whole dashboard stood still for 6 s, the
+    graphics driver at its shaders; it keeps them on disk (`~/.cache/mesa_shader_cache`), and the next start had
+    no such pause. So it is once for a new build or a new Mesa.
   - **Her paws are put where they hold** (`Body.grasp()`), a two-bone reach that slows toward a straight arm
     (an elbow that straightens snaps). They reach 13 cm.
   - The cable's control is out of sight until the plug is in, or back in its holder, as the frunk's is while its
@@ -161,7 +167,7 @@ frunk and the start a tap gives her.
   drive brings her down at once. The bonnet opening under her stops her as she is (`strand()`), and she
   fades out and in beside the car.
 - **Now and then she sits down against a door or a wheel and sleeps.** Only the straight steps to and
-  from the car go inside the margin she keeps elsewhere. Asleep she steps 10 times a second, not 20,
+  from the car go inside the margin she keeps elsewhere. Asleep she steps 10 times a second, not 30,
   counted out by `CarView`, as the shared clock runs at the pace of the quickest on it.
 
 She stands 40 to 80 px tall, so her mesh carries two levels of detail, 16 000 and 8 000 triangles of
@@ -474,8 +480,8 @@ else the symbol's.
   would draw 60, and what stops falling fades out still moving; while the card is not live, each
   is set at once. The clock wraps every two hours, so the shader's
   sines keep their precision.
-  - **20 steps a second, as Nasu's and the backdrop's**, since each redraws the whole window: at 30
-    rain alone made half as many redraws again. A streak is about as long as it falls in a step
+  - **20 steps a second, as the backdrop's**, since each redraws the whole window: at 30
+    rain alone made half as many redraws again. While Nasu walks it goes at her 30. A streak is about as long as it falls in a step
     (0.35–0.65 m against 0.4), so it still reads as unbroken.
   - What is the same for every particle at a step, the wind and its gusts' integral, is worked out
     once in `WeatherEffects.qml` rather than at each vertex.

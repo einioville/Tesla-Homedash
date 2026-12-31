@@ -1052,8 +1052,9 @@ Item {
         property real owed
 
         running: root.live && root.visitorShown > 0
-        // With the plug in her paws too, where each step draws the car again, as its cable moves.
-        interval: visitor.item?.calm ? 100 : 50
+        // 30 a second, the user's choice over the 20 of the dashboard's other stepped motion, measured on the Pi
+        // (CLAUDE.md, *Nasu on the floor*); asleep 10.
+        interval: visitor.item?.calm ? 100 : 33
         onStep: (ms) => {
             owed += ms
             if (visitor.item?.calm && owed < 90)
