@@ -142,6 +142,21 @@ Item {
     // backend's snapshot.
     readonly property bool pluggedIn: Tesla.detailedChargeState !== ""
                                       && Tesla.detailedChargeState !== "DetailedChargeStateDisconnected"
+    // Whether that is known from this connection to the backend: what is kept from the last one may be old,
+    // and a cable that went in meanwhile is not news to be played (CarView.cableKnown).
+    property bool chargeStateHeard: Tesla.detailedChargeState !== ""
+    Connections {
+        target: Tesla
+        // Told for every report, also one that changes nothing.
+        function onDetailedChargeStateChanged() { card.chargeStateHeard = Tesla.detailedChargeState !== "" }
+    }
+    Connections {
+        target: Server
+        function onConnectedChanged() {
+            if (!Server.connected)
+                card.chargeStateHeard = false
+        }
+    }
     // Within Theme.carHomeRadiusM of the home set in the Options view.
     readonly property bool atHome: {
         const home = Settings.valuesRevision >= 0 ? Settings.valueOf("home") : null
@@ -330,7 +345,7 @@ Item {
         chargerSource: CarModel.chargerSource
         chargerShown: card.atHome && card.parked
         cableConnected: card.pluggedIn
-        cableKnown: Tesla.detailedChargeState !== ""
+        cableKnown: card.chargeStateHeard
         charging: card.charging
         chargerLampOn: card.night
         chargerLight: Theme.carChargerLights[Charging.light]

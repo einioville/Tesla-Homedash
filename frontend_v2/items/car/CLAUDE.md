@@ -283,10 +283,10 @@ model's, so moving the charger takes a new export, not a change here.
 - **Plugging in plays as the car does it**: the port opens (`ChargePort_Open`, 1.1 s), then the plug
   moves over (`connectionProgress` 0 to 1, linearly over the clip's own 3 s, which bends the cable
   with it), or Nasu comes and puts it in or takes it out (*Nasu on the floor*). Unplugging is the reverse, the port
-  shutting only once the plug is back in its holder; a door the car reports open stays so. Away from the charger the plug is where it would be, at
+  shutting only once the plug is back in its holder, or out in Nasu's paws; a door the car reports open stays so. Away from the charger the plug is where it would be, at
   once. **The first cable state heard is set, not played** (`cable.settled`, half a second after the
-  car is measured and the charge state known), so a car already plugged in at startup, or a
-  reconnect's snapshot, comes up seated. Each move renders only while it plays.
+  car is measured and the charge state heard from this connection to the backend, `CarCard.chargeStateHeard`), so a
+  car already plugged in at startup, or a cable that went in while the backend was away, comes up seated. Each move renders only while it plays.
 - **While the car charges, a green pulse runs along the cable into the car** every
   `Theme.carPulseIntervalMs` (3 s): a tenth of the cable long, in the battery bar's charging green,
   starting slow at the zappi and speeding up (t²) over `carPulseTravelMs` (1.2 s), the user's pick

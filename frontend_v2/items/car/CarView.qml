@@ -1071,7 +1071,11 @@ Item {
     readonly property int visitorWindow: visitor.item?.window ?? -1
     // Whether the frunk's lid is up for her alone, until it is shut again: its control says otherwise.
     property bool frunkLent: false
-    onVisitorLidChanged: if (visitorLid > 0) frunkLent = !frunkOpen
+    onVisitorLidChanged: {
+        // Taken back before the lid has stirred, as off screen, nothing of its swing will tell.
+        if (visitorLid > 0 || bonnet.swing === 0)
+            frunkLent = visitorLid > 0 && !frunkOpen
+    }
     onFrunkOpenChanged: if (frunkOpen) frunkLent = false
     // A cable went into the real car with the home charger beside it, or came out of it: she runs to do the
     // same with the charger's plug, which waits for her where it is (`visitorAwaited`, "in" the car or "out" of
