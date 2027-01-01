@@ -960,13 +960,14 @@ function getIn(s, door, seat) {
     s.seat = door;
 }
 
-// The back door on the side the card shows, or -1 where she would be hard to see at its window: from ahead or
-// behind, or with the window off the card.
-function loungeDoor(eye) {
+// The back door on the side the card shows, or -1 where it stands open or she would be hard to see at its window:
+// from ahead or behind, or with the window off the card.
+function loungeDoor(s, eye) {
     if (Math.abs(eye.x) < .4 * Math.hypot(eye.x, eye.z)
             || !inView(Math.sign(eye.x) * cabin.edge[0], cabin.edge[1], -.78, .2, eye))
         return -1;
-    return eye.x > 0 ? 2 : 3;
+    const door = eye.x > 0 ? 2 : 3;
+    return s.doors[door] ? -1 : door;
 }
 
 // Now and then she spends a while in the back of the car: a look out of the window and a wave.
@@ -985,22 +986,26 @@ function hopIn(s, eye) {
 }
 
 function visit(s, eye, kind) {
-    const door = loungeDoor(eye), path = door < 0 ? null : route(s, doorPlace(door, "clear"));
+    const door = loungeDoor(s, eye), path = door < 0 ? null : route(s, doorPlace(door, "clear"));
     if (!path)
         return false;
     s.loungeAfter = s.age + 240;
     // An answer to a tap is given at the open window: through the glass her wave is hard to see.
     s.airing = Math.random() < .5 ? 1 : s.reaction ? .5 : 0;
-    // With her waving paw clear of the pillar too, which leaning out as she hangs brings past it.
-    s.row = s.airing === .5 && eye.z >= 0 ? -.93 : rowFor(eye);
     travel(s, path, kind);
     s.after = (s, eye) => {
         // The car was turned on her way: her answer would be at a window nobody sees.
-        if (s.reaction && loungeDoor(eye) !== door) {
+        if (s.reaction && loungeDoor(s, eye) !== door) {
+            s.lastReaction = "wave";
             answer(s, eye);
             return;
         }
-        s.seat = door;
+        if (s.doors[door]) {
+            trip(s, eye);
+            return;
+        }
+        // With her waving paw clear of the pillar too, which leaning out as she hangs brings past it.
+        s.row = s.airing === .5 && eye.z >= 0 ? -.93 : rowFor(eye);
         getIn(s, door, windowPlace(s, door));
         s.after = lookOut;
     };
@@ -1027,6 +1032,12 @@ function inside(s, act) {
 }
 
 function lookOut(s) {
+    // Opened from outside before she was at it.
+    if (s.doors[s.seat]) {
+        s.reaction = "";
+        getOut(s, s.seat);
+        return;
+    }
     inside(s, () => {
         if (s.airing) {
             still(s, 1, "window");
@@ -1060,26 +1071,40 @@ function pullUp(s, over, seconds) {
     return k;
 }
 
-// Someone sat down to drive while she is in there: in from the window first, which comes up then, and along.
-function buckleUp(s) {
+// In from the window's edge at once, whatever she is at there. Never without a move planned: with none, a tap or the
+// bonnet would find her up there and take her to be on the car.
+function comeIn(s) {
+    const k = s.queue[s.next], waved = k && k.kind === "greet" ? s.elapsed / k.duration : 0;
+    clearPlan(s, s.current);
+    s.elapsed = 0;
     inside(s, () => {
+        if (waved)
+            Object.assign(still(s, .25, "lower"), {waved: waved, window: k.window});
         if (s.here.over)
             pullUp(s, 0, 1.2).window = true;
+        else
+            still(s, .1, "window");
     });
-    s.after = ride;
+}
+// And back from it on her feet.
+function standBack(s) {
+    inside(s, () => {
+        if (s.here.ledge)
+            still(s, .6, "window", 0, {});
+    });
 }
 
 // In the car until it has been driven, for alight(), or until hopOut(): at the window on the side the card shows.
 function ride(s, eye) {
     s.aboard = true;
     s.wanted = false;
-    const door = loungeDoor(eye);
+    const door = loungeDoor(s, eye);
     if (door >= 0 && door !== s.seat) {
         s.row = rowFor(eye);
         changeSides(s, door);
     }
     inside(s, () => {
-        if (!s.here.ledge)
+        if (s.here.ledge !== .3)
             still(s, .8, "window", 0, {ledge: .3});
         still(s, 3 + 3 * Math.random(), "window");
     });
@@ -1088,41 +1113,44 @@ function ride(s, eye) {
 // Put in the car at once, for the caller while she is out of sight.
 function putIn(s, eye) {
     s.row = rowFor(eye);
-    s.seat = Math.max(2, loungeDoor(eye));
+    s.seat = Math.max(2, loungeDoor(s, eye));
     restart(s, windowPlace(s, s.seat));
     s.aboard = true;
 }
 
-// Over the back seat to its other window.
+// Over the back seat to its other window, which is hers from her first step on.
 function changeSides(s, door) {
-    s.seat = door;
+    standBack(s);
     inside(s, () => {
-        if (s.here.ledge)
-            still(s, .6, "window", 0, {});
+        const from = s.queue.length;
         const to = windowPlace(s, door), path = line(place(s.here.x, s.here.z), to);
         path.forEach(p => p.y = to.y);
         // Quicker than on the floor: the car may leave before she is there.
         turnTo(s, path[0].yaw, undefined, true);
         travel(s, path, "walk", .24);
         turnTo(s, to.yaw, undefined, true);
+        for (let i = from; i < s.queue.length; ++i)
+            s.queue[i].seat = door;
     });
 }
 
-// The car stays where it is: out again, by the door whose window she is at.
+// The car stays where it is, or her door was opened from outside: out again, by the door whose window she is at, or is
+// on her way to over the seat.
 function hopOut(s) {
     s.aboard = false;
+    s.reaction = "";
     const k = s.queue[s.next];
-    if (k && k.kind === "window") {
-        clearPlan(s, s.current);
-        s.elapsed = 0;
+    if (k && k.side) {
+        let end = s.next + 1;
+        while (s.queue[end] && s.queue[end].side)
+            ++end;
+        s.queue.length = end;
+        s.here = s.queue[end - 1].b;
+    } else {
+        comeIn(s);
     }
-    s.after = s => {
-        inside(s, () => {
-            if (s.here.ledge)
-                still(s, .6, "window", 0, {});
-        });
-        s.after = s => getOut(s, s.seat);
-    };
+    standBack(s);
+    s.after = s => getOut(s, s.seat);
 }
 
 // Whether a move is one through a doorway, where the rules of the floor do not hold.
@@ -1658,7 +1686,7 @@ function call(s, eye) {
         return;
     }
     const choices = reactions.filter(r => r !== s.lastReaction && (r !== "stow" || (!s.barred && frunkInSight(eye)))
-                                          && (r !== "lounge" || (!s.barred && loungeDoor(eye) >= 0)));
+                                          && (r !== "lounge" || (!s.barred && loungeDoor(s, eye) >= 0)));
     s.reaction = choices[Math.floor(Math.random() * choices.length)];
     s.lastReaction = s.reaction;
     s.joltAt = s.age;
@@ -1737,7 +1765,13 @@ function leaveOff(s) {
 // The driver left again: she need not come, unless she is in the doorway already.
 function relent(s) {
     const k = s.queue[s.next];
-    if (!s.wanted || s.after === buckleUp || (k && (inDoorway(k) || k.inside)))
+    // She was getting out as they sat down: then that is all she does.
+    if (s.after === board && k && inDoorway(k)) {
+        s.wanted = false;
+        s.after = hello;
+        return;
+    }
+    if (!s.wanted || (k && (inDoorway(k) || k.inside)))
         return;
     s.wanted = false;
     if (k && (k.top || inFrunk(k) || k.charger)) {
@@ -1768,18 +1802,10 @@ function want(s) {
         return;
     }
     if (k && k.inside) {
-        // On her way over the window's edge or back she goes on, and then comes in.
-        if (k.kind === "hoist") {
-            s.queue.length = s.next + 1;
-            s.here = k.b;
-        } else {
-            const waved = k.kind === "greet" ? s.elapsed / k.duration : 0;
-            clearPlan(s, s.current);
-            s.elapsed = 0;
-            if (waved)
-                inside(s, () => Object.assign(still(s, .25, "lower"), {waved: waved, window: k.window}));
-        }
-        s.after = buckleUp;
+        // Over the seat she goes on.
+        if (!k.side)
+            comeIn(s);
+        s.after = ride;
         return;
     }
     // On her way in she stays in.
@@ -1866,7 +1892,10 @@ function advance(s, dt, eye, freeRear, doors, barred, lidOpen, paneDown, real) {
         s.freeRear = freeRear;
         s.doors = doors.slice();
         const k = s.queue[s.next];
-        if (k && !s.aboard && !inDoorway(k) && !k.charger) {
+        if (k && k.inside && !s.aboard && !s.wanted && doors[s.seat]) {
+            // The window she is at went with it.
+            hopOut(s);
+        } else if (k && !s.aboard && !inDoorway(k) && !k.charger) {
             if (taken(s, s.current.x, s.current.z))
                 restart(s, s.current);
             else if (s.queue.slice(s.next).some(k => !inDoorway(k) && !k.charger && taken(s, k.b.x, k.b.z)))
@@ -1908,6 +1937,8 @@ function advance(s, dt, eye, freeRear, doors, barred, lidOpen, paneDown, real) {
     if (item.kind === "hide" || item.kind === "peek")
         watch(s, item, eye, dt);
     s.byCharger = !!item.charger;
+    if (item.seat)
+        s.seat = item.seat;
     // The plug sits, in the car or in its holder; and once it is out of the car it waits there no more.
     if (item.hold === "seat" || (s.errand === "out" && item.kind === "inspect"))
         s.errand = "";

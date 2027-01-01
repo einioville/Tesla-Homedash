@@ -34,6 +34,8 @@ Node {
     // right, rear left, rear right, -1 for none.
     property bool aboard: false
     property int door: -1
+    // The back door she got in by, or whose window she has gone to since.
+    property int seat: 2
     // Whether she is on the back seat with the doors shut, and the back door whose window she wants down, -1
     // for none.
     property bool inside: false
@@ -83,6 +85,7 @@ Node {
     // Out again from the window she waits at, as the car did not leave.
     function hopOut() {
         Wander.hopOut(outing)
+        advance(0)
     }
     // The driver left again before she was in.
     function stay() {
@@ -148,6 +151,7 @@ Node {
         shadow.opacity = Wander.clamp(1.3 - (f.y - f.ground) / 0.35, 0, 1)
         shadow.eulerRotation = Qt.vector3d(-90 - f.slope * 180 / Math.PI, 0, 0)
         aboard = outing.aboard
+        seat = outing.seat
         door = f.door
         lid = f.lid
         inside = f.inside

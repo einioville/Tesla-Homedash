@@ -1119,8 +1119,8 @@ Item {
     // into it as someone sits down to drive, where she shows at a window until it leaves. Out as the first door
     // opens after a drive or 20 s after the car parked with every door shut (`visitorArrived`, unseen until then), by
     // the back door she was last at, which opens for her on this screen alone, or by the other if that is the one that
-    // opened. Without a drive, 3 s after the driver left again, or once her patience is at an end. Only with the
-    // mask, as the car has to hide her in its doorway.
+    // opened. Without a drive, 3 s after the driver left again or she got in, whichever is the later, or once her
+    // patience is at an end. Only with the mask, as the car has to hide her in its doorway.
     property bool visitorRides: false
     property bool visitorArrived: false
     property int visitorSeat: 2
@@ -1172,16 +1172,13 @@ Item {
     onDriveChanged: {
         if (drive > 0 && visitorMayRide) {
             // Left behind, she has come along on the side the card shows as it rests.
-            if (visitor.item?.inside)
-                visitorSeat = visitor.item.outing.seat
-            else if (!visitorRides)
-                visitorSeat = 2
+            if (!visitorRides)
+                visitorSeat = visitor.item?.inside ? visitor.item.outing.seat : 2
             visitorArrived = true
             visitorRides = true
-            if (!parked)
-                visitorExit = -1
         }
     }
+    onParkedChanged: if (!parked) visitorExit = -1
     onVisitorMayRideChanged: {
         if (!visitorMayRide && visitorRides) {
             visitorRides = false
@@ -1215,17 +1212,21 @@ Item {
     function doorOpened(door: int) {
         if (parked && visitorExit < 0)
             visitorExit = door
-        if (visitorArrived || !driverSeated)
-            letVisitorOut(door)
+        if (visitorArrived)
+            letVisitorOut(visitorExit)
     }
     function letVisitorOut(door: int) {
         if (!visitorWaits)
             return
         visitorRides = false
-        // Off screen a moment later, once she has heard which doors stand open.
-        if (!live)
-            Qt.callLater(() => visitor.item?.reappear())
-        else if (visitorArrived)
+        if (!live) {
+            visitor.item.reappear()
+            // And again once she has heard which doors stand open, unless something has come of her by then.
+            Qt.callLater(() => {
+                if (!live && visitor.item && !visitor.item.aboard)
+                    visitor.item.reappear()
+            })
+        } else if (visitorArrived)
             visitor.item.alight(door < 2 ? visitorSeat : door)
         else
             visitor.item.hopOut()
@@ -1300,12 +1301,18 @@ Item {
                         return pane.timeline ? pane.swing : 1
                     }
                     Component.onCompleted: if (root.visitorRides) ride()
+                    // Not once she is unseen in there: she gets out where she was last seen.
+                    onSeatChanged: if (root.visitorRides && !root.visitorArrived) root.visitorSeat = seat
                     onAboardChanged: {
-                        if (aboard && !root.visitorRides) {
+                        if (!aboard)
+                            return
+                        if (!root.visitorRides) {
                             root.visitorArrived = false
-                            root.visitorSeat = outing.seat
                             root.visitorRides = true
                         }
+                        // Also put in there anew, at the same seat as an item starts with.
+                        if (!root.visitorArrived)
+                            root.visitorSeat = outing.seat
                     }
                     eyeX: root.eyeX
                     eyeY: root.eyeY
