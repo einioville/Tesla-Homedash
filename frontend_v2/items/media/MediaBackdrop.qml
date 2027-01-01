@@ -27,6 +27,9 @@ Item {
     property var glows: []
     // A glow's alpha at its centre, before a pause dims it.
     property real strength: Theme.backdropStrength
+    // The flat colour it lies over, if nothing else does and nothing reads its transparency: the
+    // light is then drawn opaque, for a window's worth of pixels less a redraw (SoftLight).
+    property color base: "transparent"
     // What draws it, for what shows part of it elsewhere (TeslaMap's corners).
     readonly property alias light: softLight
 
@@ -103,5 +106,6 @@ Item {
         tones: [backdrop.tones[0].shown, backdrop.tones[1].shown, backdrop.tones[2].shown]
         clock: backdrop.clock
         strength: backdrop.strength * backdrop.glow
+        base: backdrop.base
     }
 }

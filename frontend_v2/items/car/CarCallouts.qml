@@ -43,6 +43,8 @@ Item {
     // Under the battery bar's and the corners' stats.
     readonly property real ceiling: 76
     readonly property list<PartCallout> controls: [lock, frunk, trunk, chargePort]
+    // Whether any is, or is about to be, in sight: their points are followed only then.
+    readonly property bool inSight: shown || lock.visible || frunk.visible || trunk.visible || chargePort.visible
     readonly property var kept: keepClear.filter(item => item.visible)
                                          .map(item => Qt.rect(item.x - 8, item.y, item.width + 16, item.height + 4))
     readonly property var keptOfCharger: chargerBox.width > 0
@@ -157,6 +159,8 @@ Item {
         // How far above its point the label may begin, the height wanted first. None is far.
         property list<real> rises: [64, 56, 48, 40, 32, 24, 72, 80, 88, 96, 104, 112]
         property bool placed: false
+        // Out of sight for a while, its place kept.
+        property bool withheld: false
         // What a tap asks for.
         property bool wanted: !on
 
@@ -166,7 +170,7 @@ Item {
 
         at: point.at
         ceiling: callouts.ceiling
-        shown: callouts.shown && callouts.arranged && placed
+        shown: callouts.shown && callouts.arranged && placed && !withheld
         onRestAtChanged: Qt.callLater(callouts.arrange)
         onLabelWidthChanged: Qt.callLater(callouts.arrange)
         onActivated: {
@@ -200,6 +204,7 @@ Item {
         part: "frunk"
         point: callouts.carView.frunkPoint
         on: callouts.frunkOpen
+        withheld: callouts.carView.frunkLent
         name: qsTr("Etutavaratila")
     }
     LidCallout {
@@ -214,6 +219,8 @@ Item {
         part: "chargePort"
         point: callouts.carView.chargePortPoint
         on: callouts.chargePortOpen
+        // On the screen the plug is not yet where it is, and Nasu is about where the label stands.
+        withheld: callouts.carView.visitorAwaited !== "" || (callouts.carView.visitorCable && !cable)
         // With a cable in, the port is open and the same command releases the cable; once the car
         // reports it released, the control says so and takes no taps until it is locked again.
         readonly property bool cable: callouts.chargeCable

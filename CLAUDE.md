@@ -27,7 +27,7 @@ sources into one glanceable surface:
 Architecture in one line: a **Python asyncio backend** streams data over a **custom binary
 protocol on TLS 1.3** (port 6969, password login first) to a **Qt 6 frontend**. The backend can fan
 out to several frontends at once. Beyond the live dashboard there are History, Trips, Charging
-(myenergi Zappi + Nord Pool spot price) and Options (*Asetukset*) views.
+(myenergi Zappi + Nord Pool spot price), monthly recap (*Kooste*) and Options (*Asetukset*) views.
 
 The frontend is **`frontend_v2/`**: Qt Quick/QML over a C++20 core.
 
@@ -42,7 +42,7 @@ backend/                 # ★ uv project — uv.lock is authoritative, requirem
   src/start_services.py  # composition root — builds EVERY service (not just Tesla's), registers handlers
   src/server/            # ★ the TLS server on :6969 — login gate, fan-out, handler routing
   src/*_service/         # one directory per service, each ★ except trip_service/: auth, tesla, media,
-                         #   weather, trip, range, charging, myenergi, audio, display, system, config,
+                         #   weather, trip, range, charging, recap, myenergi, audio, display, system, config,
                          #   update, usb_import, influxdb
   src/utils/             # ★ protocol.py (wire constants + frame()), process, atomic_write, timeline, config
 frontend_v2/             # ★ the Qt Quick/QML frontend (Main.qml, main.cpp)
@@ -356,8 +356,9 @@ Four kinds of debris do not belong in this codebase; review your own diff for th
     `BaseMediaPlayer._send*` for media packets.
   - Frontend: `core/map/webmercator.hh` for the Web Mercator projection and slippy-map tile math,
     `core/map/vectortile.hh` for reading a vector tile, `items/history/HistoryGraph.qml` for any graph (its data work is
-    `core/graphseries.hh`), `items/tesla/SpeedRoute.qml` for a route coloured by speed on a map
-    (its geometry is `core/trip/routebands.hh`), `core/seriesbounds.hh` for graph bounds, `TeslaData::qmlName` for a
+    `core/graphseries.hh`) but a sum a day, which is `items/recap/DayGraph.qml`'s bars,
+    `items/tesla/SpeedRoute.qml` for a route coloured by speed on a map (its geometry is
+    `core/trip/routebands.hh`), `core/seriesbounds.hh` for graph bounds, `TeslaData::qmlName` for a
     registry id's property name, `app/Format.js` for displayed values ("—" for a missing one),
     `items/tesla/Stat.qml` for a value with its unit and a caption, `items/util/Card.qml` for a card (the dashboard's and the Weather view's look; its colours
     are `Theme`'s *card* tokens), `items/util/PagedCard.qml` for a card swiped between pages and

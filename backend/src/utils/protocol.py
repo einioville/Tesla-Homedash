@@ -233,6 +233,13 @@ CHARGER_HISTORY = 0x87      # B->F: id(len(2B)+UTF-8) + status(1B) + count(4B) +
 SPOT_PRICE_STREAM = 0x88    # B->F: status(1B) + hour_start_ms(8B) + spot_eur_per_kwh(8B double)
                             #       + all_in_eur_per_kwh(8B double) (both NaN when status 0)
 
+# The monthly recap (the Kooste view), replied to the requesting client only. The month is
+# the backend's to settle: its clock and zone say which one is going on.
+RECAP_GET_MONTH = 0x8A  # F->B: year(2B) + month(1B); year 0 = the month going on
+RECAP_MONTH = 0x8B      # B->F: status(1B) + len(4B) + UTF-8 JSON — recap_service/recap.py
+                        #       month_recap(), with the `first` and `current` month there are and
+                        #       the request it answers (`asked`), which is all an error has
+
 # --- Runtime configuration (the Options view) --------------------------------
 # A request/response pair plus one command, mirroring the History/Trip idiom: the
 # backend replies to the REQUESTING client only (send_to), except that a successful

@@ -128,6 +128,8 @@ qt_add_executable(appfrontend_v2
     core/map/basemapstatus.cpp
     core/charging/chargingdata.hh
     core/charging/chargingdata.cpp
+    core/recap/recapdata.hh
+    core/recap/recapdata.cpp
     core/media/mediaimagecache.hh
     core/media/mediaimageprovider.hh
     core/media/mediadata.hh
@@ -164,6 +166,7 @@ qt_add_qml_module(appfrontend_v2
         views/MapView.qml
         views/TripsView.qml
         views/ChargingView.qml
+        views/RecapView.qml
         views/SettingsView.qml
         views/WeatherView.qml
         items/settings/SettingRow.qml
@@ -223,6 +226,10 @@ qt_add_qml_module(appfrontend_v2
         items/charging/GridPhaseGraph.qml
         items/charging/ChargerFault.js
         items/charging/ChargerFaultPopup.qml
+        items/recap/MonthStrip.qml
+        items/recap/DayGraph.qml
+        items/recap/RecapValue.qml
+        items/recap/EnergySplit.qml
         items/history/PropertySelector.qml
         items/history/RangeSelector.qml
         items/history/DateTimePicker.qml
@@ -255,6 +262,12 @@ qt_add_qml_module(appfrontend_v2
         items/car/CarCallouts.qml
         items/car/CarCard.qml
         items/car/CarView.qml
+        items/car/piglet/WanderingPiglet.qml
+        items/car/piglet/Plush.qml
+        items/car/piglet/Motion.js
+        items/car/piglet/Wander.js
+        items/car/piglet/Body.js
+        items/car/piglet/Cable.js
         items/car/CarWeather.qml
         items/car/WeatherEffects.qml
         items/tesla/Stat.qml
@@ -303,6 +316,11 @@ qt_add_qml_module(appfrontend_v2
         items/weather/WeatherHourlyCard.qml
         items/weather/WeatherDashboard.qml
         items/weather/WeatherWarningsPopup.qml
+    RESOURCES
+        items/car/piglet/maps/Footprint.png
+        items/car/piglet/maps/Velour.jpg
+        items/car/piglet/maps/Nap.jpg
+        items/car/piglet/meshes/cotton_velour_mesh.mesh
 )
 
 set_target_properties(appfrontend_v2 PROPERTIES WIN32_EXECUTABLE TRUE)
@@ -401,6 +419,7 @@ qt_add_resources(appfrontend_v2 "app_resources"
         resources/icons/arrow_right.svg
         resources/icons/camera.svg
         resources/icons/check.svg
+        resources/icons/calendar_bars.svg
         resources/icons/charger.svg
         resources/icons/dots.svg
         resources/icons/chart_line.svg
@@ -458,6 +477,9 @@ qt_add_resources(appfrontend_v2 "app_resources"
         resources/car/glass.frag
         resources/car/tether.vert
         resources/car/tether.frag
+        resources/car/pulse.frag
+        resources/car/mask.frag
+        resources/car/maskglass.frag
         resources/car/weather.vert
         resources/car/weather.frag
         config/map-providers/satellite

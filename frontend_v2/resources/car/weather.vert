@@ -7,45 +7,48 @@
 // kind: 0 rain, 1 snow, 2 air, 3 ripples on the wet floor. Only the share shown is drawn
 // (WeatherEffects.qml), so every instance here is one to place.
 //
-// `carToWorld` takes the car's frame into the view's world, from WeatherEffects' own node: for an
-// instanced model Qt hands MODEL_MATRIX only the model's local turn, its parents' transform —
-// the car's turn on the turntable, its place and turn on the road — going to the instances.
+// `turned` and `toWorld` take the car's frame into the view's world, by its turn (`turnSin`,
+// `turnCos`) and place (`carX`, `carZ`), handed in: for an instanced model Qt gives MODEL_MATRIX only
+// the model's local turn, its parents' transform going to the instances.
 //
 // The weather is drawn by two views of its own, one under the car's and one over it (CarView.qml),
 // so that a step redraws neither the car nor its reflection. `side` says which this is: 0 draws
 // what the car may hide, 1 the rest. The car is taken as its box (`carBox`: half its width, the
 // height it stands, half its length): what the line from the camera to it passes through the box
 // goes under the car, where the car hides what it really covers and the view, clear round the
-// car, shows the rest. What enters the box is gone, as if it struck the car. The wind, in m/s in the car's frame, swings between `windMean` and
-// windMean + windGust over tens of seconds (`gust`), and what it carries moves by its integral.
+// car, shows the rest. What enters the box is gone, as if it struck the car. The wind, in m/s in
+// the car's frame, swings between `windMean` and windMean + windGust over tens of seconds, and what
+// it carries moves by its integral. What is the same for every particle at a step is handed in
+// (WeatherEffects.qml): the wind now (`windX`, `windZ`) and its gusts' integral (`gusted`).
 VARYING vec2 coord;  // across the quad −1…1, along it 0…1 (a streak's tail to its head)
 VARYING float fade;
+
+// A direction and a point of the car's frame in the view's world.
+vec3 turned(vec3 v)
+{
+    return vec3(turnCos * v.x + turnSin * v.z, v.y, turnCos * v.z - turnSin * v.x);
+}
+vec3 toWorld(vec3 p)
+{
+    return turned(p) + vec3(carX, 0.0, carZ);
+}
 
 vec4 hash4(float n)
 {
     return fract(sin(vec4(n, n + 1.31, n + 2.77, n + 4.13) * 0.731) * 43758.5453);
 }
 
-// 0–1, how far the wind is from its mean toward its gusts at time t; and its integral.
-float gust(float t)
-{
-    return 0.5 + 0.25 * sin(0.31 * t) + 0.25 * sin(0.83 * t + 1.7);
-}
-
+// The integral of how far the wind is from its mean toward its gusts, 0–1 (WeatherEffects'
+// `gust`), up to time t.
 float gustIntegral(float t)
 {
     return 0.5 * t - 0.25 * cos(0.31 * t) / 0.31 - 0.25 * cos(0.83 * t + 1.7) / 0.83;
 }
 
-vec2 windAt(float t)
+// Metres the wind has carried something in the last `age` seconds.
+vec2 drift(float age)
 {
-    return windMean + windGust * gust(t);
-}
-
-// Metres the wind carries something between t0 and t.
-vec2 drift(float t0, float t)
-{
-    return windMean * (t - t0) + windGust * (gustIntegral(t) - gustIntegral(t0));
+    return windMean * age + windGust * (gusted - gustIntegral(clock - age));
 }
 
 vec2 wrap(vec2 p)
@@ -96,9 +99,8 @@ bool shown(vec3 local, float radius)
 {
     if (abs(local.x) < carBox.x && abs(local.z) < carBox.z && local.y < floorY + carBox.y)
         return false;
-    // The car's frame is turned and moved, never scaled: its inverse is the turn transposed,
-    // where inverse() would be a 4×4 inversion for every vertex.
-    vec3 camera = transpose(mat3(carToWorld)) * (CAMERA_POSITION - carToWorld[3].xyz);
+    vec3 d = CAMERA_POSITION - vec3(carX, 0.0, carZ);
+    vec3 camera = vec3(turnCos * d.x - turnSin * d.z, d.y, turnSin * d.x + turnCos * d.z);
     return behindCar(camera, local, radius + 0.1) == (side == 0);
 }
 
@@ -118,18 +120,17 @@ void MAIN()
         float cycles = clock / period + h.x;
         float age = fract(cycles) * period;
         vec4 p = hash4(floor(cycles) * 3.1 + i * 0.73);
-        vec2 at = (p.xy * 2.0 - 1.0) * extent + drift(clock - age, clock);
+        vec2 at = (p.xy * 2.0 - 1.0) * extent + drift(age);
         if (kind == 1)
             at += 0.25 * (0.5 + 0.5 * p.z) * vec2(sin(clock * 1.3 + p.w * 6.28), cos(clock * 1.1 + p.z * 6.28));
         at = wrap(at);
         vec3 local = vec3(at.x, floorY + fallHeight - speed * age, at.y);
         if (!shown(local, 0.0))
             return;
-        vec3 world = (carToWorld * vec4(local, 1.0)).xyz;
+        vec3 world = toWorld(local);
         float through = age / period;
         fade = edges(at) * nearCamera(world) * smoothstep(0.0, 0.1, through);
-        vec2 w = windAt(clock);
-        vec3 dir = normalize(mat3(carToWorld) * vec3(w.x, -speed, w.y));
+        vec3 dir = normalize(turned(vec3(windX, -speed, windZ)));
         if (kind == 0) {
             world = streak(world, dir, size.y * (0.7 + 0.6 * p.z), size.x, UV0);
         } else {
@@ -137,7 +138,7 @@ void MAIN()
             // moves in 30 ms, as a camera would. It melts into the floor over the last of its fall.
             fade *= 1.0 - smoothstep(0.92, 1.0, through);
             float d = size.x * (0.6 + 0.8 * p.z);
-            world = streak(world, dir, d + max(0.0, length(w) - 2.0) * 0.03, d, UV0);
+            world = streak(world, dir, d + max(0.0, length(vec2(windX, windZ)) - 2.0) * 0.03, d, UV0);
         }
         POSITION = VIEWPROJECTION_MATRIX * vec4(world, 1.0);
     } else if (kind == 2) {
@@ -145,7 +146,7 @@ void MAIN()
         // pass at a new place across it, swaying a little.
         vec2 along = windMean / max(length(windMean), 0.001);
         vec2 across = vec2(-along.y, along.x);
-        float s = h.x * 2.0 * extent + dot(drift(0.0, clock), along);
+        float s = h.x * 2.0 * extent + dot(drift(clock), along);
         float u = fract(s / (2.0 * extent));
         vec4 p = hash4(floor(s / (2.0 * extent)) * 5.7 + i * 1.9);
         float off = (p.x * 2.0 - 1.0) * extent;
@@ -154,9 +155,8 @@ void MAIN()
         vec3 local = vec3(at.x, floorY + 0.15 + 2.3 * p.y + 0.15 * sin(clock * 1.2 + p.z * 6.28), at.y);
         if (!shown(local, 0.0))
             return;
-        vec3 world = (carToWorld * vec4(local, 1.0)).xyz;
-        vec2 w = windAt(clock);
-        vec3 dir = normalize(mat3(carToWorld) * vec3(w.x, 0.0, w.y));
+        vec3 world = toWorld(local);
+        vec3 dir = normalize(turned(vec3(windX, 0.0, windZ)));
         fade = sin(3.14159 * u) * (1.0 - smoothstep(0.7 * extent, extent, abs(off))) * nearCamera(world);
         POSITION = VIEWPROJECTION_MATRIX * vec4(streak(world, dir, size.y * (0.6 + 0.8 * p.z), size.x, UV0), 1.0);
     } else {
@@ -174,7 +174,7 @@ void MAIN()
             return;
         float s = grown * mix(0.15, 1.0, sqrt(age));
         vec3 local = centre + vec3((UV0.x * 2.0 - 1.0) * s, 0.0, (UV0.y * 2.0 - 1.0) * s);
-        vec3 world = (carToWorld * vec4(local, 1.0)).xyz;
+        vec3 world = toWorld(local);
         fade = (1.0 - age) * nearCamera(world);
         POSITION = VIEWPROJECTION_MATRIX * vec4(world, 1.0);
     }

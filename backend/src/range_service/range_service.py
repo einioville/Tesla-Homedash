@@ -5,11 +5,8 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 
-import numpy as np
-
-from ..influxdb_service.influxdb_handler import to_flux_time
 from ..tesla_service.vehicle_data_property import VehicleDataProperty
-from .model import MIN_DRIVES, SETTLE_MS, ConsumptionModel, Drive, Series, drives_from
+from .model import MIN_DRIVES, SETTLE_MS, ConsumptionModel, Drive, drives_from
 
 logger = logging.getLogger("range_service.range_service")
 
@@ -21,9 +18,6 @@ _STREAM_ID = 64
 _DAY_MS = 86_400_000
 # A year holds every season once; older drives add nothing (the curve is six numbers).
 _HISTORY_MS = 365 * _DAY_MS
-# One query's stretch: the client parses a reply on the event loop, about 0.1 s a week on
-# the Pi, and a year at once would hold up every other service.
-_STEP_MS = 7 * _DAY_MS
 # After parking, until the last drive is learned: its final readings are in by then, and
 # a shorter stop would have been part of it.
 _LEARN_DELAY_S = SETTLE_MS / 1000 + 60
@@ -118,22 +112,10 @@ class RangeService:
             start_ms (int): Start, epoch-ms UTC.
             end_ms (int): End, epoch-ms UTC.
         '''
-        states = {"Gear": [], "DetailedChargeState": []}
-        numbers = {"EnergyRemaining": [], "BatteryLevel": [], "Odometer": [], "OutsideTemp": []}
-        for step_ms in range(start_ms, end_ms, _STEP_MS):
-            window = (to_flux_time(step_ms), to_flux_time(min(step_ms + _STEP_MS, end_ms)))
-            for field_id, history in states.items():
-                history += await self.__influx.read_value_string_history(field_id, *window) or []
-            for field_id, parts in numbers.items():
-                result = await self.__influx.read_tesla_data_property(field_id, *window)
-                if result is not None:
-                    parts.append(result[1:])
-        series = [
-            Series(*(np.concatenate(column) for column in zip(*parts))) if parts
-            else Series(np.array([], dtype=np.int64), np.array([]))
-            for parts in numbers.values()
-        ]
-        return drives_from(*states.values(), *series, end_ms)
+        states, series = await self.__influx.read_history(
+            ["Gear", "DetailedChargeState"],
+            ["EnergyRemaining", "BatteryLevel", "Odometer", "OutsideTemp"], start_ms, end_ms)
+        return drives_from(*states, *series, end_ms)
 
     async def __try_learn(self) -> None:
         '''

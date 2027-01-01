@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..influxdb_service.series import Series
 from ..trip_service.trip_loader import segment_trips
 from ..utils.timeline import collapse_transitions
 
@@ -59,40 +60,6 @@ class Drive:
     outside_c: float
     start_kwh: float
     start_percent: float
-
-
-class Series:
-    '''
-    One logged numeric field, read as the value held at a moment.
-    Arguments:
-        times (np.ndarray): Epoch-ms, ascending.
-        values (np.ndarray): The value at each.
-    '''
-
-    def __init__(self, times: np.ndarray, values: np.ndarray):
-        self.__times = times
-        self.__values = values
-
-    def held(self, at_ms: int) -> float:
-        '''
-        The last value at or before a moment, NaN when there is none.
-        Arguments:
-            at_ms (int): The moment, epoch-ms.
-        '''
-        index = np.searchsorted(self.__times, at_ms, side="right") - 1
-        return float(self.__values[index]) if index >= 0 else math.nan
-
-    def first_time(self, start_ms: int, end_ms: int) -> int:
-        '''
-        The time of the first reading inside a window, or its start when it has none.
-        Arguments:
-            start_ms (int): Window start, epoch-ms.
-            end_ms (int): Window end, epoch-ms.
-        '''
-        index = np.searchsorted(self.__times, start_ms)
-        if index < len(self.__times) and self.__times[index] <= end_ms:
-            return int(self.__times[index])
-        return start_ms
 
 
 def drives_from(gear: list, charge_states: list, energy: Series, percent: Series,

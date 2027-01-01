@@ -11,7 +11,7 @@ import frontend_v2
 // faint streaks of air.
 //
 // Each is one instanced quad whose instances `resources/car/weather.vert` places and moves from
-// their index and `clock` alone: a step of the weather is one uniform, one frame and no work per
+// their index, `clock` and the wind: a step of the weather is a few uniforms, one frame and no work per
 // particle for the CPU; not QtQuick3D.Particles3D, which simulates every particle on the GUI
 // thread and draws a second frame after each step for its own update. Only the share shown is
 // drawn (`instanceCountOverride`): light rain draws a few hundred, not the storm's 6 000. CarView
@@ -21,6 +21,11 @@ Node {
 
     required property CarWeather weather
     property real floorY: 0
+    // The car's frame in the view's world: its turn about the vertical, radians counterclockwise from
+    // above, and where it stands.
+    property real carTurn: 0
+    property real carX: 0
+    property real carZ: 0
     // How many times farther the camera stands than parked: the weather covers what it sees
     // and stays as large on screen.
     property real reach: 1
@@ -39,11 +44,20 @@ Node {
     property real clock: 0
 
     // m/s the air moves past the car, in its frame: its mean, and what the gusts add at their
-    // strongest (weather.vert swings between the two).
+    // strongest. The wind swings between the two over tens of seconds.
     readonly property real towardRad: weather.windToward * Math.PI / 180
     readonly property vector2d toward: Qt.vector2d(-Math.sin(towardRad), Math.cos(towardRad))
     readonly property vector2d windMean: toward.times(weather.wind).minus(Qt.vector2d(0, carSpeed))
     readonly property vector2d windGust: toward.times(weather.gust - weather.wind)
+    readonly property real gust: 0.5 + 0.25 * Math.sin(0.31 * clock) + 0.25 * Math.sin(0.83 * clock + 1.7)
+    // Numbers, not a vector, as the turn is: they change at every step, and each layer's reading of a
+    // vector would leave a listener on it until the garbage collector runs, 160 a second that every
+    // step then tells (../../CLAUDE.md, *QML ↔ C++ traps*).
+    readonly property real windX: windMean.x + windGust.x * gust
+    readonly property real windZ: windMean.y + windGust.y * gust
+    // The gust's integral up to `clock`, as weather.vert's gustIntegral().
+    readonly property real gusted: 0.5 * clock - 0.25 * Math.cos(0.31 * clock) / 0.31
+                                   - 0.25 * Math.cos(0.83 * clock + 1.7) / 0.83
 
     readonly property real fallHeight: 6
 
@@ -85,13 +99,19 @@ Node {
             property vector3d carBox: root.carBox
             property real clock: root.clock
             // The car's frame in the view's world (weather.vert says why not MODEL_MATRIX).
-            property matrix4x4 carToWorld: root.sceneTransform
+            property real turnSin: Math.sin(root.carTurn)
+            property real turnCos: Math.cos(root.carTurn)
+            property real carX: root.carX
+            property real carZ: root.carZ
             property real extent: layer.extent
             property real floorY: root.floorY
             property real fallHeight: root.fallHeight
             property real speed: layer.speed
             property vector2d windMean: root.windMean
             property vector2d windGust: root.windGust
+            property real windX: root.windX
+            property real windZ: root.windZ
+            property real gusted: root.gusted
             property vector2d size: layer.size
             property color tint: layer.tint
         }

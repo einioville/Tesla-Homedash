@@ -19,6 +19,7 @@ CHARGING_SERVICE = "charging_service"
 MYENERGI_SERVICE = "myenergi_service"
 TRIP_SERVICE = "trip_service"
 RANGE_SERVICE = "range_service"
+RECAP_SERVICE = "recap_service"
 CONFIG_SERVICE = "config_service"
 AUDIO_SERVICE = "audio_service"
 DISPLAY_SERVICE = "display_service"
@@ -44,6 +45,7 @@ _SERVICE_LOGGERS = (
     MYENERGI_SERVICE,
     TRIP_SERVICE,
     RANGE_SERVICE,
+    RECAP_SERVICE,
     CONFIG_SERVICE,
     AUDIO_SERVICE,
     DISPLAY_SERVICE,

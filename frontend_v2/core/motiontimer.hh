@@ -10,9 +10,9 @@
  *
  * Load-bearing:
  *  - **All that run step together**, on one timer at the pace of the shortest `interval` among
- *    them. Each step redraws the whole window, so on timers of their own rain (30 a second),
- *    a charge's chevrons (20) and the backdrop's drift (20) redrew it 70 times a second between
- *    them; stepped together, 30.
+ *    them. Each step redraws the whole window, so on timers of their own rain, a
+ *    charge's chevrons and the backdrop's drift, 20 a second each, would redraw it 60 times a
+ *    second between them; stepped together, 20.
  *  - **So a step comes at least every `interval`, not exactly**: what moves goes by the
  *    milliseconds `step` gives, never by a fixed amount a step.
  */

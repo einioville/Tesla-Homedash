@@ -142,6 +142,21 @@ Item {
     // backend's snapshot.
     readonly property bool pluggedIn: Tesla.detailedChargeState !== ""
                                       && Tesla.detailedChargeState !== "DetailedChargeStateDisconnected"
+    // Whether that is known from this connection to the backend: what is kept from the last one may be old,
+    // and a cable that went in meanwhile is not news to be played (CarView.cableKnown).
+    property bool chargeStateHeard: Tesla.detailedChargeState !== ""
+    Connections {
+        target: Tesla
+        // Told for every report, also one that changes nothing.
+        function onDetailedChargeStateChanged() { card.chargeStateHeard = Tesla.detailedChargeState !== "" }
+    }
+    Connections {
+        target: Server
+        function onConnectedChanged() {
+            if (!Server.connected)
+                card.chargeStateHeard = false
+        }
+    }
     // Within Theme.carHomeRadiusM of the home set in the Options view.
     readonly property bool atHome: {
         const home = Settings.valuesRevision >= 0 ? Settings.valueOf("home") : null
@@ -306,12 +321,14 @@ Item {
         anchors.margins: 1
         source: CarModel.source
         motion: carMotion
+        parked: card.parked
         reversing: Tesla.gear === "ShiftStateR"
         // None once the car's telemetry stops coming: the last speed heard would run the road on
         // for good.
         roadSpeed: carMotion.fresh ? (car.reversing ? -1 : 1) * Tesla.vehicleSpeed / 3.6 : 0
         live: card.isCurrent
         turning: card.turning
+        pointsFollowed: callouts.inSight
         driverDoorOpen: Tesla.doorDriverFront
         passengerDoorOpen: Tesla.doorPassengerFront
         rearLeftDoorOpen: Tesla.doorDriverRear
@@ -323,10 +340,12 @@ Item {
         windowFR: card.windowDown(Tesla.fpWindow)
         windowRL: card.windowDown(Tesla.rdWindow)
         windowRR: card.windowDown(Tesla.rpWindow)
+        maskSource: CarModel.maskSource
+        driverSeated: Tesla.driverSeatOccupied
         chargerSource: CarModel.chargerSource
         chargerShown: card.atHome && card.parked
         cableConnected: card.pluggedIn
-        cableKnown: Tesla.detailedChargeState !== ""
+        cableKnown: card.chargeStateHeard
         charging: card.charging
         chargerLampOn: card.night
         chargerLight: Theme.carChargerLights[Charging.light]
@@ -520,9 +539,33 @@ Item {
             }
         }
 
+        // A tap on Nasu calls her, at once, not after the wait that would tell a double one, and a second
+        // one there does not turn the car home, though the first may have made her duck.
         TapHandler {
             enabled: card.handled
-            onDoubleTapped: card.goHome()
+
+            // Whether the finger came down on something over the car, which hears of it first. Looked up
+            // then: a label shrinks under the finger, and may have let go of it by the end of the tap.
+            property bool onControl
+            property bool afterNasu
+
+            function onNasu(point) {
+                const at = car.mapFromItem(parent, point.position)
+                return !onControl && car.visitorAt(at.x, at.y)
+            }
+            onPressedChanged: {
+                if (pressed)
+                    onControl = faultTap.pressed || callouts.controls.some(control => control.pressed)
+            }
+            onSingleTapped: (point) => {
+                afterNasu = onNasu(point)
+                if (afterNasu)
+                    car.callVisitor()
+            }
+            onDoubleTapped: (point) => {
+                if (!afterNasu && !onNasu(point))
+                    card.goHome()
+            }
         }
     }
 

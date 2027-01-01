@@ -16,6 +16,7 @@
 #include "core/appupdate.hh"
 #include "core/carmodel.hh"
 #include "core/charging/chargingdata.hh"
+#include "core/recap/recapdata.hh"
 #include "core/idlewatcher.hh"
 #include "core/connectionprobe.hh"
 #include "core/graphseries.hh"
@@ -251,6 +252,8 @@ int main(int argc, char* argv[]) {
     // Charging view: live CHARGER_STREAM (myenergi) + charger-history / month
     // request-response over the same socket.
     ChargingData chargingData(&serverClient);
+    // Kooste view: a month's driving and charging, worked out by the backend on request.
+    RecapData recapData(&serverClient);
     auto mediaCache = std::make_shared<MediaImageCache>();
     MediaData mediaData(&serverClient, mediaCache);
     WeatherData weatherData(&serverClient);
@@ -352,6 +355,7 @@ int main(int argc, char* argv[]) {
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Geocoder", &geocoder);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Basemap", &basemapStatus);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Charging", &chargingData);
+    qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Recap", &recapData);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Media", &mediaData);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Weather", &weatherData);
     qmlRegisterSingletonInstance("frontend_v2", 1, 0, "Notifications", &notificationHandler);

@@ -3,6 +3,7 @@ import QtQuick.Shapes
 import QtQuick.Timeline
 import QtQuick3D
 import frontend_v2
+import "piglet"
 
 // The car on a turntable over a glossy floor: `yaw` turns it, the camera looks down on it
 // from `pitch`. Driving (`drive`), the floor gives way to a road running past the car. The
@@ -15,6 +16,7 @@ Item {
     id: root
 
     property url source
+    property bool parked: false
     // Degrees about the car's vertical axis; 0 is the front three-quarter view.
     property real yaw: 0
     // Degrees the camera looks down from the horizon, within minPitch–maxPitch.
@@ -60,6 +62,10 @@ Item {
     // coordinates, so it is loaded beside the car under the same scale and centring, never fitted
     // on its own. Shown while `chargerShown`, the camera taking it in as `home` comes to 1.
     property url chargerSource
+    // The car's surface alone (CarModel.maskSource), for the car to hide parts of Nasu.
+    property url maskSource
+    // Whether someone sits in the driver's seat.
+    property bool driverSeated: false
     property bool chargerShown: false
     // A cable in the car: the port opens, and with the charger shown its plug then goes in.
     property bool cableConnected: false
@@ -67,7 +73,7 @@ Item {
     property bool charging: false
     // Whether cableConnected is the car's report: the first one heard is shown as it is, not played.
     property bool cableKnown: true
-    // The charger's lamp, a warm spot on the car's roof (`SpotLight` below), and what the light on
+    // The charger's lamp, a warm glow on the glass of the car's roof (`lampGlow`), and what the light on
     // its front shows, transparent while dark: the bolt itself, a pixel or two at rest, and a pool of
     // it on the floor round the pole's foot.
     property bool chargerLampOn: false
@@ -107,7 +113,10 @@ Item {
 
     // Where the car is and how it is turned in the camera's frame, which trails it on the map's
     // roads; nothing while parked or on the plain road, which is drawn in the car's own frame.
-    readonly property vector2d carOffset: mapRoads.carOffset.times(drive * mapRoad.shown)
+    // Numbers, as everything read at each step here is: a vector or matrix read from an object leaves
+    // a listener on it until the garbage collector runs (../../CLAUDE.md, *QML ↔ C++ traps*).
+    readonly property real carX: mapRoads.carX * drive * mapRoad.shown
+    readonly property real carZ: mapRoads.carZ * drive * mapRoad.shown
     readonly property real carTurn: mapRoads.carTurn * drive * mapRoad.shown
 
     // Seen driving as in Tesla's own view: from straight behind and above, the nose away
@@ -137,7 +146,13 @@ Item {
     // driveAhead in front of it driving; and the camera's distance from it, in the turntable's
     // fitted distances. Both scaled by the zoom.
     readonly property real pivotZ: -driveAhead * drive / zoom
-    readonly property real distanceScale: (1 + (driveZoom - 1) * drive) / zoom
+    // Leave floor space for the toy at rest. The driving camera keeps its own fit.
+    property real floorMargin: parked ? 0.13 : 0
+    Behavior on floorMargin {
+        enabled: root.live && root.ready
+        NumberAnimation { duration: Theme.carDriveDuration; easing.type: Easing.InOutCubic }
+    }
+    readonly property real distanceScale: (1 + floorMargin + (driveZoom - 1) * drive) / zoom
 
     // Where a point at height `y` under the car's centre is on screen, as a fraction of the
     // height down from the top, for the camera `distance` from its pivot looking down
@@ -152,13 +167,17 @@ Item {
         return 0.5 - 0.5 * up / Math.max(1e-6, halfHeight)
     }
 
+    // Whether the named points are followed: only while a control on one is in sight.
+    property bool pointsFollowed: true
+
     // One of the model's named points, followed as the car and the camera move. Nothing is
-    // worked out while both stand still, nor once driving, when no control shows: following the
-    // car then would take some twenty projections at each of its steps.
+    // worked out while both stand still, nor while no control shows, driving or being turned: it
+    // takes some twenty projections at each step, and every one leaves listeners behind on the
+    // transforms it read (../../CLAUDE.md, *QML ↔ C++ traps*).
     component CarPoint: QtObject {
         // As in the model, without its POI_.
         required property string name
-        readonly property Node node: root.drive < 1 ? framing.points[name]?.node ?? null : null
+        readonly property Node node: root.pointsFollowed && root.drive < 1 ? framing.points[name]?.node ?? null : null
         // In this view's pixels, z its distance past the camera's near plane, negative behind it:
         // where it is, and where it stands with its lid shut and open.
         readonly property vector3d at: project(node?.scenePosition)
@@ -312,9 +331,6 @@ Item {
             property real coatRoughness: 0.05
             property real edgeFlop: 0.6
             property real lightHeadroom: 3
-            // The charger's lamp on the paint: how strongly, and how much paler than the paint.
-            property real lampSheen: 1.2
-            property real lampPale: 0.35
 
             shadingMode: CustomMaterial.Shaded
             fragmentShader: "qrc:/resources/car/paint.frag"
@@ -343,8 +359,13 @@ Item {
             property real lampOpacity: 0.8
             property real lampReflection: 0.5
             property real lampTint: 0
-            // The charger's lamp on the glass, a faint sheen.
-            property real lampGlass: 0.06
+            // The charger's lamp by night, a warm glow on the glass under it: where it hangs and how strong it is.
+            property real lampX: root.lampX
+            property real lampY: homeFrame.lamp.y
+            property real lampZ: root.lampZ
+            property real lampAimY: framing.size.y * framing.scale / 2
+            property color lampLight: "#ffd9ab"
+            property real lampGlow: root.chargerLampOn ? 2 * root.home : 0
 
             shadingMode: CustomMaterial.Shaded
             sourceBlend: CustomMaterial.SrcAlpha
@@ -478,6 +499,46 @@ Item {
             corners = findCorners()
             timelines = found
             measured = true
+            insides.find()
+        }
+    }
+
+    // The parts nobody can see while the lids are shut (`hiddenParts`, which the import writes into Car.qml:
+    // scripts/find-hidden-parts.py), left out until a lid that shows them stirs. Qt makes no draw call for a
+    // material of opacity 0, and on the Pi those calls alone hold back a turn (CLAUDE.md, *What it costs the Pi*).
+    PrincipledMaterial {
+        id: nothing
+        opacity: 0
+    }
+    QtObject {
+        id: insides
+
+        // Each model with such parts, its materials as they are with all of it shown, and those parts.
+        property var models: []
+        readonly property bool frunk: bonnet.swing > 0
+        readonly property bool trunk: boot.swing > 0
+        readonly property bool port: chargePort.swing > 0
+        onFrunkChanged: show()
+        onTrunkChanged: show()
+        onPortChanged: show()
+
+        function find() {
+            const hidden = loader.item.hiddenParts ?? []
+            models = framing.models().map(model => ({
+                model, materials: Array.from(model.materials), parts: hidden.filter(part => part[0] === model.objectName)
+            })).filter(one => one.parts.length > 0)
+            show()
+        }
+        function show() {
+            const open = { Frunk: frunk, Trunk: trunk, Port: port }
+            for (const { model, materials, parts } of models) {
+                const shown = materials.slice()
+                for (const [, index, lids] of parts) {
+                    if (!lids.some(lid => open[lid]))
+                        shown[index] = nothing
+                }
+                model.materials = shown
+            }
         }
     }
 
@@ -496,6 +557,9 @@ Item {
         // Whether a change is played; set at once if not.
         property bool animated: true
         readonly property Timeline timeline: framing.timelines[animation] ?? null
+        // The mask's, which may come later than the car, and follows only while it shows: each step of it
+        // draws Nasu's views again.
+        readonly property Timeline maskTimeline: root.visitorMasked ? maskFrame.timelines[animation] ?? null : null
         property real swing: timeline && opened ? amount : 0
 
         Behavior on swing {
@@ -505,25 +569,52 @@ Item {
                 duration: Math.abs(swinging.targetValue - door.swing) * (door.timeline?.endFrame ?? 0)
             }
         }
-        onSwingChanged: {
+        onSwingChanged: place()
+        onMaskTimelineChanged: place()
+
+        function place() {
             if (!timeline)
                 return
-            timeline.enabled = true
-            timeline.currentFrame = swing * timeline.endFrame
+            for (const moved of [timeline, maskTimeline]) {
+                if (moved) {
+                    moved.enabled = true
+                    moved.currentFrame = swing * moved.endFrame
+                }
+            }
         }
     }
 
-    Door { animation: "DriverDoor_Open"; opened: root.driverDoorOpen }
-    Door { animation: "PassengerDoor_Open"; opened: root.passengerDoorOpen }
-    Door { animation: "RearLeftDoor_Open"; opened: root.rearLeftDoorOpen }
-    Door { animation: "RearRightDoor_Open"; opened: root.rearRightDoorOpen }
-    Door { animation: "Frunk_Open"; opened: root.frunkOpen }
-    Door { animation: "Trunk_Open"; opened: root.trunkOpen }
+    // A side door also opens for Nasu, only on this screen: one the car reports open stays so, and one
+    // it reports shut waits the few seconds until she is through.
+    Door { id: doorFL; animation: "DriverDoor_Open"; opened: root.driverDoorOpen || root.visitorDoor === 0 }
+    Door { id: doorFR; animation: "PassengerDoor_Open"; opened: root.passengerDoorOpen || root.visitorDoor === 1 }
+    Door { id: doorRL; animation: "RearLeftDoor_Open"; opened: root.rearLeftDoorOpen || root.visitorDoor === 2 }
+    Door { id: doorRR; animation: "RearRightDoor_Open"; opened: root.rearRightDoorOpen || root.visitorDoor === 3 }
+    // So does the frunk's lid, as far as she needs it.
+    Door {
+        id: bonnet
+        animation: "Frunk_Open"
+        opened: root.frunkOpen || root.visitorLid > 0
+        amount: root.frunkOpen ? 1 : root.visitorLid
+        onSwingChanged: if (swing === 0) root.frunkLent = root.visitorLid > 0
+    }
+    Door { id: boot; animation: "Trunk_Open"; opened: root.trunkOpen }
     Door { animation: "Window_FL_Down"; opened: root.windowFL > 0; amount: root.windowFL }
     Door { animation: "Window_FR_Down"; opened: root.windowFR > 0; amount: root.windowFR }
-    Door { animation: "Window_RL_Down"; opened: root.windowRL > 0; amount: root.windowRL }
-    Door { animation: "Window_RR_Down"; opened: root.windowRR > 0; amount: root.windowRR }
-    // Open while a cable is in and until the charger's plug is back in its holder.
+    // The back ones also for Nasu, as the doors.
+    Door {
+        id: paneRL
+        animation: "Window_RL_Down"
+        opened: root.windowRL > 0 || root.visitorWindow === 2
+        amount: Math.max(root.windowRL, root.visitorWindow === 2 ? 1 : 0)
+    }
+    Door {
+        id: paneRR
+        animation: "Window_RR_Down"
+        opened: root.windowRR > 0 || root.visitorWindow === 3
+        amount: Math.max(root.windowRR, root.visitorWindow === 3 ? 1 : 0)
+    }
+    // Open while a cable is in and until the charger's plug is back in its holder, or out of it in Nasu's paws.
     Door {
         id: chargePort
         animation: "ChargePort_Open"
@@ -533,64 +624,144 @@ Item {
 
     // The charger's plug, 0 in its holder and 1 in the car (its Zappi_Connect, which bends the cable
     // with it): in once the port is fully open, out before it shuts, linearly over the clip's 3 s,
-    // which eases the plug itself. Away from the charger it is where it would be, at once.
+    // which eases the plug itself. Away from the charger it is where it would be, at once. Where Nasu
+    // comes to put it in or take it out, it waits for her, and is not the clip's until it sits.
     QtObject {
         id: plug
 
         readonly property real seconds: 3
-        property real progress: root.cableConnected && (chargePort.swing >= 1 || !chargePort.timeline) ? 1 : 0
+        property real progress: 0
+        readonly property real wanted: {
+            if (root.visitorAwaited !== "")
+                return root.visitorAwaited === "in" ? 1 : 0
+            return root.cableConnected && (chargePort.swing >= 1 || !chargePort.timeline) ? 1 : 0
+        }
+        readonly property NumberAnimation moving: NumberAnimation { target: plug; property: "progress" }
 
-        Behavior on progress {
-            id: plugging
-            enabled: root.live && cable.settled && root.home > 0
-            NumberAnimation { duration: Math.abs(plugging.targetValue - plug.progress) * plug.seconds * 1000 }
+        onWantedChanged: move()
+        Component.onCompleted: move()
+
+        function move() {
+            moving.stop()
+            // Her cable comes to rest where the clip has it then; still in its holder, the plug sets off after.
+            if (root.visitorCable && !visitor.item.plugOut)
+                return
+            if (root.live && cable.settled && root.home > 0 && !root.visitorCable) {
+                moving.to = wanted
+                moving.duration = Math.abs(wanted - progress) * seconds * 1000
+                moving.start()
+            } else {
+                progress = wanted
+            }
         }
     }
 
     // The charger's cable while the car charges: a green pulse in the battery bar's charging green
     // runs from the zappi into the car, starting slow and speeding up (t², the user's choice in a
     // protoboard round), every carPulseIntervalMs. Stepped on a timer only while it runs, as the
-    // cable glows for hours. Only an export whose moving lead has a material of its own,
-    // Zappi_Tether, with its u along the cable (tether.vert), takes it; the rest keep their cable.
+    // cable glows for hours, and drawn in a view of its own (`pulseStage`): in the car's scene each
+    // step drew the car again. The car's view leaves its cable open for the glow under it to show
+    // through (tether.frag), so whatever hides the cable hides the glow. Only an export whose moving
+    // lead has a material of its own, Zappi_Tether, with its u along the cable (tether.vert), takes
+    // it; the rest keep their cable.
+    readonly property bool pulsing: live && charging && home >= 1 && plug.progress >= 1 && !visitorCable
+                                    && pulseLoader.glowing !== null
     CustomMaterial {
         id: tetherMaterial
 
         property bool fitted: false
         property color cableColor
         property real cableRoughness
+        property real open: root.pulsing ? 1 : 0
+
+        shadingMode: CustomMaterial.Shaded
+        cullMode: Material.NoCulling
+        fragmentShader: "qrc:/resources/car/tether.frag"
+    }
+    CustomMaterial {
+        id: pulseMaterial
+
         property color pulseColor: Theme.carBatteryCharging
-        property real pulseStrength: 4
         property real pulseLength: 0.1
         property real head: -1
 
         shadingMode: CustomMaterial.Shaded
         cullMode: Material.NoCulling
         vertexShader: "qrc:/resources/car/tether.vert"
-        fragmentShader: "qrc:/resources/car/tether.frag"
+        fragmentShader: "qrc:/resources/car/pulse.frag"
     }
-    function fitTether() {
-        const found = [chargerLoader.item]
+    // The cable of the charger loaded as `charger`, null where it cannot take the pulse.
+    function tetherOf(charger) {
+        const found = charger ? [charger] : []
         for (let i = 0; i < found.length; ++i) {
             const node = found[i]
+            if (node instanceof Model && node.objectName === "Zappi_Tether") {
+                const own = node.materials[0]
+                return own instanceof PrincipledMaterial && own.objectName === "Zappi_Tether" ? node : null
+            }
             for (const child of node.children)
                 found.push(child)
-            if (!(node instanceof Model) || node.objectName !== "Zappi_Tether")
-                continue
-            const own = node.materials[0]
-            if (!(own instanceof PrincipledMaterial) || own.objectName !== "Zappi_Tether")
-                return
-            tetherMaterial.cableColor = own.baseColor
-            tetherMaterial.cableRoughness = own.roughness
-            node.materials = [tetherMaterial]
-            tetherMaterial.fitted = true
-            return
         }
+        return null
+    }
+    function fitTether() {
+        const cable = tetherOf(chargerLoader.item)
+        if (!cable)
+            return
+        tetherMaterial.cableColor = cable.materials[0].baseColor
+        tetherMaterial.cableRoughness = cable.materials[0].roughness
+        cable.materials = [tetherMaterial]
+        tetherMaterial.fitted = true
+    }
+
+    // The glow alone: the charger once more, only its cable shown, as a scene of its own is what
+    // keeps the car's from being redrawn, and the model's skin bends the cable only within its scene.
+    Node {
+        id: pulseStage
+
+        Node {
+            eulerRotation.y: root.yaw + root.frontQuarter
+
+            Node {
+                scale: Qt.vector3d(framing.scale, framing.scale, framing.scale)
+                position: framing.center.times(-framing.scale)
+
+                Loader3D {
+                    id: pulseLoader
+
+                    property Model glowing: null
+
+                    active: root.charging && root.home > 0 && tetherMaterial.fitted
+                    asynchronous: true
+                    source: root.chargerSource
+                    onLoaded: {
+                        const lead = root.tetherOf(item)
+                        const found = [item]
+                        for (let i = 0; i < found.length; ++i) {
+                            if (found[i] instanceof Model)
+                                found[i].visible = found[i] === lead
+                            for (const child of found[i].children)
+                                found.push(child)
+                        }
+                        lead.materials = [pulseMaterial]
+                        glowing = lead
+                    }
+                    onActiveChanged: if (!active) glowing = null
+                }
+            }
+        }
+    }
+    Binding {
+        target: pulseLoader.item
+        when: pulseLoader.item !== null
+        property: "connectionProgress"
+        value: plug.progress
     }
     Timer {
         interval: Theme.carPulseIntervalMs
         repeat: true
         triggeredOnStart: true
-        running: root.live && root.charging && root.home >= 1 && plug.progress >= 1 && tetherMaterial.fitted
+        running: root.pulsing
         onTriggered: {
             pulse.age = 0
             pulse.running = true
@@ -598,7 +769,7 @@ Item {
         onRunningChanged: {
             if (!running) {
                 pulse.running = false
-                tetherMaterial.head = -1
+                pulseMaterial.head = -1
             }
         }
     }
@@ -613,15 +784,16 @@ Item {
             age += ms
             const t = age / Theme.carPulseTravelMs
             // Run on past the plug by the pulse's length, so it leaves the cable whole.
-            tetherMaterial.head = t < 1 ? t * t * (1 + tetherMaterial.pulseLength) : -1
+            pulseMaterial.head = t < 1 ? t * t * (1 + pulseMaterial.pulseLength) : -1
             if (t >= 1)
                 running = false
         }
     }
-    // The charger's light brightens as each pulse leaves it, over a tenth of a second, and fades
-    // back, as the real one's beats with the charge: in the pulse's own steps, so it draws no more.
-    readonly property real chargerBeat: tetherMaterial.head < 0 ? 0
-        : Math.min(1, tetherMaterial.head / 0.01) * Math.max(0, 1 - tetherMaterial.head / 0.45)
+    // The charger's light on the floor brightens as each pulse leaves it, over a tenth of a second,
+    // and fades back, as the real one's beats with the charge: in the pulse's own steps, so it draws
+    // no more. The bolt keeps still: it is in the car's scene, which each step would draw again.
+    readonly property real chargerBeat: pulseMaterial.head < 0 ? 0
+        : Math.min(1, pulseMaterial.head / 0.01) * Math.max(0, 1 - pulseMaterial.head / 0.45)
 
     // The first cable state heard, at the start or once the car is measured, is shown as it is: a
     // car already plugged in comes up with its port open and the plug in.
@@ -647,7 +819,7 @@ Item {
         NumberAnimation { duration: Theme.carDriveDuration; easing.type: Easing.InOutCubic }
     }
     // How many times farther off the camera rests than it does with the car alone.
-    readonly property real backedOff: camera.restDistance / camera.fitted
+    readonly property real backedOff: (1 + floorMargin) * camera.restDistance / camera.fitted
 
     // The charger's box in the model's space is the one the import wrote into its QML
     // (scripts/annotate-car-model.py), since its meshes load only once shown.
@@ -672,11 +844,96 @@ Item {
             }
             return Qt.vector3d(0, 0, 0)
         }
+        // The joints of the cable and the plug of a charger loaded as `charger`, and what takes a place in the
+        // car's frame to theirs; null where it lacks them. Looked up once for each.
+        property var leads: []
+        function lead(charger) {
+            const known = leads.find(one => one.charger === charger)
+            if (known)
+                return known
+            const named = {}
+            const found = charger ? [charger] : []
+            for (let i = 0; i < found.length; ++i) {
+                named[found[i].objectName] = found[i]
+                for (const child of found[i].children)
+                    found.push(child)
+            }
+            const joints = Array.from({ length: 64 }, (_, i) => named["Lead_" + String(i).padStart(2, "0")])
+            if (!named.Zappi_Plug || joints.includes(undefined))
+                return null
+            const origin = named.Home_Zappi.mapPositionToNode(charger, Qt.vector3d(0, 0, 0))
+            const unit = named.Home_Zappi.mapPositionToNode(charger, Qt.vector3d(1, 0, 0)).x - origin.x
+            const from = origin.minus(framing.center).times(framing.scale)
+            const own = { charger, joints, plug: named.Zappi_Plug, unit: unit * framing.scale,
+                          from: [from.x, from.y - root.floorY, from.z] }
+            // Only those on show: the copy that hides her is loaded anew for each errand.
+            leads = leads.filter(one => one.charger === item || one.charger === chargerMask.item).concat([own])
+            return own
+        }
+        // Where they are with the plug in its holder and in the car, for Nasu (piglet/Cable.js): in the car's
+        // frame, up from the floor. The model's clip is run to its end and back for it, unseen.
+        function cablePoses() {
+            const own = lead(item)
+            if (!own)
+                return null
+            const at = node => {
+                const p = node.mapPositionToNode(loader, Qt.vector3d(0, 0, 0)).minus(framing.center).times(framing.scale)
+                return [p.x, p.y - root.floorY, p.z]
+            }
+            const turn = node => {
+                const q = node.rotation
+                return [q.x, q.y, q.z, q.scalar]
+            }
+            const pose = progress => {
+                item.connectionProgress = progress
+                return { joints: own.joints.map(at), turns: own.joints.map(turn),
+                         plug: { place: at(own.plug), turn: turn(own.plug) } }
+            }
+            const end = pose(1), rest = pose(0)
+            item.connectionProgress = plug.progress
+            return { rest, end }
+        }
+        // Shows the cable as Nasu has it, on the charger and on its copy that hides her.
+        function showCable(cable) {
+            for (const charger of [item, chargerMask.item]) {
+                const own = lead(charger)
+                if (!own)
+                    continue
+                const from = own.from, unit = own.unit
+                const set = (node, place, turn) => {
+                    node.position = Qt.vector3d((place[0] - from[0]) / unit, (place[1] - from[1]) / unit,
+                                                (place[2] - from[2]) / unit)
+                    node.rotation = Qt.quaternion(turn[3], turn[0], turn[1], turn[2])
+                }
+                for (let i = 0; i < own.joints.length; ++i)
+                    set(own.joints[i], cable.joints[i], cable.turns[i])
+                set(own.plug, cable.plug.place, cable.plug.turn)
+            }
+        }
+        // The model's again: its clip sets every joint anew only as it moves.
+        function showClip() {
+            for (const charger of [item, chargerMask.item]) {
+                if (charger) {
+                    charger.connectionProgress = plug.progress > 0.5 ? 0.9 : 0.1
+                    charger.connectionProgress = plug.progress
+                }
+            }
+        }
     }
 
+    // The clip leaves the cable alone while it is Nasu's (showClip() takes it back): written to in between two of her
+    // steps, as when the backend comes back with the cable the other way, it had the plug out of her paws for a frame.
     Binding {
         target: chargerLoader.item
-        when: chargerLoader.item !== null
+        when: chargerLoader.item !== null && !root.visitorCable
+        restoreMode: Binding.RestoreNone
+        property: "connectionProgress"
+        value: plug.progress
+    }
+    Binding {
+        target: chargerMask.item
+        when: chargerMask.item !== null && !root.visitorCable
+        restoreMode: Binding.RestoreNone
         property: "connectionProgress"
         value: plug.progress
     }
@@ -693,8 +950,7 @@ Item {
         value: {
             // The colour in linear light, as an emission is given, five times over.
             const light = root.chargerLight
-            const strength = 5 * light.a * (1 + 0.8 * root.chargerBeat)
-            return Qt.vector3d(Math.pow(light.r, 2.2), Math.pow(light.g, 2.2), Math.pow(light.b, 2.2)).times(strength)
+            return Qt.vector3d(Math.pow(light.r, 2.2), Math.pow(light.g, 2.2), Math.pow(light.b, 2.2)).times(5 * light.a)
         }
     }
 
@@ -797,8 +1053,348 @@ Item {
         }
     }
 
-    // The scene both views draw: the car, its shadow, the floor's pool of light and the studio
-    // it is all lit by. A node of its own that each view imports, as Qt shares one scene
+    // Nasu, on the floor while the car is parked (CLAUDE.md, *Nasu on the floor*). She fades out to be put
+    // elsewhere where the rear closes round her, and without the mask while a side door is open.
+    readonly property bool visitorStays: parked && ready && drive === 0
+    readonly property bool visitorWelcome: visitorStays && visitor.item !== null && !visitor.item.astray
+                                           && !(visitor.item.aboard && visitorArrived)
+                                           && (maskFrame.ready || !(driverDoorOpen || passengerDoorOpen
+                                                                    || rearLeftDoorOpen || rearRightDoorOpen))
+    property real visitorShown: visitorWelcome ? 1 : 0
+    Behavior on visitorShown {
+        enabled: root.live
+        NumberAnimation { duration: 350; easing.type: Easing.InOutQuad }
+    }
+    // Out of sight, she is put where there is room, tried again while there is none.
+    Timer {
+        interval: 100
+        repeat: true
+        running: root.live && root.visitorStays && root.visitorShown === 0 && (visitor.item?.astray ?? false)
+        onTriggered: visitor.item.reappear()
+    }
+    // Whether she is drawn over the car or under it: over it where she is beyond one of its sides
+    // and the camera is beyond the same one, so that nothing of the car can stand before her.
+    readonly property bool visitorInFront: {
+        if (visitorMasked)
+            return true
+        const x = visitor.item?.x ?? 0, z = visitor.item?.z ?? 0
+        const beyond = (she, eye, side) => she * eye > 0 && Math.abs(she) > side && Math.abs(eye) > side
+        return beyond(x, eyeX, framing.size.x * framing.scale / 2)
+            || beyond(z, eyeZ, framing.size.z * framing.scale / 2)
+    }
+    // Where the charger's lamp hangs in the scene, the car on its turntable: for the glass, which works out its glow by
+    // itself (glass.frag). No light of Qt's: with one in a scene it hands every draw call a table of sixteen, value by
+    // value on OpenGL ES, and turning the car by night fell from 28 pictures a second to 10 on the Pi.
+    readonly property real lampX: homeFrame.lamp.x * Math.cos((yaw + frontQuarter) * Math.PI / 180)
+                                  + homeFrame.lamp.z * Math.sin((yaw + frontQuarter) * Math.PI / 180)
+    readonly property real lampZ: homeFrame.lamp.z * Math.cos((yaw + frontQuarter) * Math.PI / 180)
+                                  - homeFrame.lamp.x * Math.sin((yaw + frontQuarter) * Math.PI / 180)
+    // Where the camera stands round the parked car, in the car's own directions, up from the floor.
+    readonly property real eyeAway: camera.z * Math.cos(pitch * Math.PI / 180)
+    readonly property real eyeX: -eyeAway * Math.sin((yaw + frontQuarter) * Math.PI / 180)
+    readonly property real eyeY: camera.z * Math.sin(pitch * Math.PI / 180) - floorY
+    readonly property real eyeZ: eyeAway * Math.cos((yaw + frontQuarter) * Math.PI / 180)
+
+    MotionTimer {
+        // Milliseconds she has not taken yet: asleep she takes every other step, also when something
+        // else has the shared clock run faster than she asks for.
+        property real owed
+
+        running: root.live && root.visitorShown > 0
+        // 30 a second, the user's choice over the 20 of the dashboard's other stepped motion, measured on the Pi
+        // (CLAUDE.md, *Nasu on the floor*); asleep 10.
+        interval: visitor.item?.calm ? 100 : 33
+        onStep: (ms) => {
+            owed += ms
+            if (visitor.item?.calm && owed < 90)
+                return
+            visitor.item?.advance(owed / 1000)
+            owed = 0
+            if (root.visitorCable)
+                homeFrame.showCable(visitor.item.outing.cable)
+        }
+    }
+
+    // She rides along, always in the back: in the car when it is driven, out of it once it has parked and
+    // into it as someone sits down to drive, where she shows at a window until it leaves. Out as the first door
+    // opens after a drive or 20 s after the car parked with every door shut (`visitorArrived`, unseen until then), by
+    // the back door she was last at, which opens for her on this screen alone, or by the other if that is the one that
+    // opened. Without a drive, 3 s after the driver left again or she got in, whichever is the later, or once her
+    // patience is at an end. Only with the mask, as the car has to hide her in its doorway.
+    property bool visitorRides: false
+    property bool visitorArrived: false
+    property int visitorSeat: 2
+    // The first side door to open since the car parked, though the camera is still on its way back.
+    property int visitorExit: -1
+    // How long she waits in the car for it to leave, in ms. Of 748 drives in the car's log, 93 % set off within 90 s
+    // of the driver sitting down.
+    readonly property int visitorPatience: 90000
+    readonly property bool visitorMayRide: maskSource.toString() !== "" && mask.status !== Loader3D.Error
+    readonly property int visitorDoor: visitor.item?.door ?? -1
+    readonly property real visitorLid: visitor.item?.lid ?? 0
+    readonly property int visitorWindow: visitor.item?.window ?? -1
+    // Whether the frunk's lid is up for her alone, until it is shut again: its control says otherwise.
+    property bool frunkLent: false
+    onVisitorLidChanged: {
+        // Taken back before the lid has stirred, as off screen, nothing of its swing will tell.
+        if (visitorLid > 0 || bonnet.swing === 0)
+            frunkLent = visitorLid > 0 && !frunkOpen
+    }
+    onFrunkOpenChanged: if (frunkOpen) frunkLent = false
+    // A cable went into the real car with the home charger beside it, or came out of it: she runs to do the
+    // same with the charger's plug, which waits for her where it is (`visitorAwaited`, "in" the car or "out" of
+    // it), and from her taking hold until it has come to rest its cable is hers (`visitorCable`). Only on the
+    // card, and only with the mask, as the charger and the car both have to hide her there. If she is busy or in
+    // the car it goes by itself, and from wherever it is if she has to let go.
+    readonly property string visitorAwaited: visitor.item?.plugWaits ?? ""
+    readonly property bool visitorCable: visitor.item?.cableLoose ?? false
+    onVisitorCableChanged: {
+        if (!visitorCable) {
+            homeFrame.showClip()
+            plug.move()
+        }
+    }
+    onCableConnectedChanged: {
+        if (!live || !cable.settled || home < 1 || !chargerShown || !visitorWelcome || !maskFrame.ready
+                || !visitor.item.fetches() || plug.progress !== (cableConnected ? 0 : 1))
+            return
+        const poses = homeFrame.cablePoses()
+        if (poses)
+            visitor.item.fetch(poses.rest, poses.end, cableConnected)
+    }
+    // Whether the car may stand before part of her: in a doorway, round the charger, or with a door open or
+    // on its way.
+    readonly property bool visitorMasked: maskFrame.ready
+                                          && (visitorDoor >= 0 || (visitor.item?.byCharger ?? false) || (visitor.item?.y ?? 0) > 0 || doorFL.swing > 0
+                                              || doorFR.swing > 0 || doorRL.swing > 0 || doorRR.swing > 0)
+    // Whether she is in the car with the glass and the doors by her shut. The floor mirrors next to nothing of her
+    // then (21 pixels, by 11 of 255 at the most), and without that view the mask is drawn once a step, not twice.
+    readonly property bool visitorBehindGlass: (visitor.item?.inside ?? false) && paneRL.swing === 0
+                                               && paneRR.swing === 0 && doorRL.swing === 0 && doorRR.swing === 0
+    readonly property bool visitorWaits: visitorStays && visitorRides && maskFrame.ready && visitor.item !== null
+
+    onDriveChanged: {
+        if (drive > 0 && visitorMayRide) {
+            // Left behind, she has come along on the side the card shows as it rests.
+            if (!visitorRides)
+                visitorSeat = visitor.item?.inside ? visitor.item.outing.seat : 2
+            visitorArrived = true
+            visitorRides = true
+        }
+    }
+    onParkedChanged: if (!parked) visitorExit = -1
+    onVisitorMayRideChanged: {
+        if (!visitorMayRide && visitorRides) {
+            visitorRides = false
+            visitorArrived = false
+            visitor.item?.reappear()
+        }
+    }
+    onDriverSeatedChanged: {
+        if (!visitorStays || visitorRides || !maskFrame.ready || !visitor.item)
+            return
+        if (!driverSeated)
+            visitor.item.stay()
+        else if (live)
+            visitor.item.board()
+        else
+            visitor.item.ride()
+    }
+    // A drive too short for her to have been unloaded leaves her where she stood.
+    onVisitorStaysChanged: if (visitorStays && visitorRides && visitor.item && !visitor.item.aboard) visitor.item.ride()
+    onVisitorWaitsChanged: {
+        const open = [driverDoorOpen, passengerDoorOpen, rearLeftDoorOpen, rearRightDoorOpen].indexOf(true)
+        // Later, as letting her out ends the wait this tells of.
+        if (visitorWaits && visitorArrived && (visitorExit >= 0 || open >= 0))
+            Qt.callLater(letVisitorOut, visitorExit >= 0 ? visitorExit : open)
+    }
+    onDriverDoorOpenChanged: if (driverDoorOpen) doorOpened(0)
+    onPassengerDoorOpenChanged: if (passengerDoorOpen) doorOpened(1)
+    onRearLeftDoorOpenChanged: if (rearLeftDoorOpen) doorOpened(2)
+    onRearRightDoorOpenChanged: if (rearRightDoorOpen) doorOpened(3)
+
+    function doorOpened(door: int) {
+        if (parked && visitorExit < 0)
+            visitorExit = door
+        if (visitorArrived)
+            letVisitorOut(visitorExit)
+    }
+    function letVisitorOut(door: int) {
+        if (!visitorWaits)
+            return
+        visitorRides = false
+        if (!live) {
+            visitor.item.reappear()
+            // And again once she has heard which doors stand open, unless something has come of her by then.
+            Qt.callLater(() => {
+                if (!live && visitor.item && !visitor.item.aboard)
+                    visitor.item.reappear()
+            })
+        } else if (visitorArrived)
+            visitor.item.alight(door < 2 ? visitorSeat : door)
+        else
+            visitor.item.hopOut()
+        visitorArrived = false
+    }
+    Timer {
+        interval: root.visitorArrived ? 20000 : root.driverSeated ? root.visitorPatience : 3000
+        running: root.visitorWaits
+        onTriggered: root.letVisitorOut(root.visitorSeat)
+    }
+
+    // Whether Nasu is there to be tapped at a place on this view, a finger's 48 px at the least: all of
+    // her, or her head alone where the car covers the rest.
+    function visitorAt(x: real, y: real): bool {
+        const her = visitor.item
+        if (!visitorWelcome || (her.bodyCovered() && her.headCovered()))
+            return false
+        const whole = !her.bodyCovered()
+        // Of the whole of her, a little under her head.
+        const up = whole ? 0.72 : 1
+        const at = visitorPlace(false, width, height, her.x + up * (her.headX - her.x),
+                                her.y + up * (her.headY - her.y), her.z + up * (her.headZ - her.z))
+        return Math.abs(x - at.x) <= Math.max(24, 0.22 * at.perMetre)
+            && Math.abs(y - at.y) <= Math.max(24, (whole ? 0.42 : 0.22) * at.perMetre)
+    }
+    function callVisitor() {
+        visitor.item?.call()
+    }
+
+    CustomMaterial {
+        id: maskMaterial
+        shadingMode: CustomMaterial.Unshaded
+        cullMode: Material.NoCulling
+        fragmentShader: "qrc:/resources/car/mask.frag"
+    }
+    CustomMaterial {
+        id: maskGlassMaterial
+
+        // As dim as the seats look through the smoked windows (glass.frag), but for her pale cloth.
+        property real clear: 0.42
+
+        shadingMode: CustomMaterial.Unshaded
+        cullMode: Material.NoCulling
+        sourceBlend: CustomMaterial.Zero
+        destinationBlend: CustomMaterial.SrcAlpha
+        sourceAlphaBlend: CustomMaterial.Zero
+        destinationAlphaBlend: CustomMaterial.SrcAlpha
+        fragmentShader: "qrc:/resources/car/maskglass.frag"
+    }
+
+    // Her scene, apart from the car's: every view that imports a scene is redrawn whenever anything
+    // in it changes, so in the car's each of her steps drew the car and its reflection again.
+    Node {
+        id: visitorStage
+
+        Node {
+            eulerRotation.y: root.yaw + root.frontQuarter
+
+            Loader3D {
+                id: visitor
+                active: root.visitorStays || root.visitorShown > 0
+                y: root.floorY
+                sourceComponent: WanderingPiglet {
+                    openFL: root.driverDoorOpen
+                    openFR: root.passengerDoorOpen
+                    openRL: root.rearLeftDoorOpen
+                    openRR: root.rearRightDoorOpen
+                    barred: root.frunkOpen || !maskFrame.ready || !bonnet.timeline
+                    lidOpen: bonnet.swing
+                    paneDown: {
+                        const pane = window === 3 ? paneRR : paneRL
+                        return pane.timeline ? pane.swing : 1
+                    }
+                    Component.onCompleted: if (root.visitorRides) ride()
+                    // Not once she is unseen in there: she gets out where she was last seen.
+                    onSeatChanged: if (root.visitorRides && !root.visitorArrived) root.visitorSeat = seat
+                    onAboardChanged: {
+                        if (!aboard)
+                            return
+                        if (!root.visitorRides) {
+                            root.visitorArrived = false
+                            root.visitorRides = true
+                        }
+                        // Also put in there anew, at the same seat as an item starts with.
+                        if (!root.visitorArrived)
+                            root.visitorSeat = outing.seat
+                    }
+                    eyeX: root.eyeX
+                    eyeY: root.eyeY
+                    eyeZ: root.eyeZ
+                    eyeWide: eyeTall * root.width / Math.max(1, root.height)
+                    eyeTall: Math.tan(camera.fieldOfView / 2 * Math.PI / 180)
+                    freeRear: !root.chargerShown && !root.cableConnected
+                              && !root.chargePortOpen && !root.trunkOpen
+                    realCable: !root.chargerShown ? "" : root.cableConnected ? "in" : "out"
+                }
+            }
+
+            // The car again, unseen, where the car's view has it: it writes only depth, so in her view it
+            // hides of her what the car would, a door she stands behind or the sill she climbs. The car's
+            // own meshes would do it in some ninety draw calls a view; this is one a part. Only while
+            // something can stand before her: otherwise she goes over the car or under it, whole.
+            Node {
+                id: maskFrame
+
+                property var timelines: ({})
+                readonly property bool ready: mask.status === Loader3D.Ready && framing.measured
+
+                visible: root.visitorMasked
+                scale: Qt.vector3d(framing.scale, framing.scale, framing.scale)
+                position: framing.center.times(-framing.scale)
+
+                Loader3D {
+                    id: mask
+                    source: root.maskSource
+                    onLoaded: {
+                        const found = {}
+                        for (const object of item.resources) {
+                            if (object instanceof Timeline)
+                                found[object.objectName] = object
+                        }
+                        // A window that is down dims nothing.
+                        const down = { Door_FL_Glass: () => root.windowFL, Door_FR_Glass: () => root.windowFR,
+                                       Door_RL_Glass: () => Math.floor(2 * paneRL.swing), Door_RR_Glass: () => Math.floor(2 * paneRR.swing) }
+                        const walk = node => {
+                            if (node instanceof Model) {
+                                node.materials = [node.objectName.endsWith("_Glass") ? maskGlassMaterial : maskMaterial]
+                                // Whole, or she shows past the edges of the car: a FrustumCamera draws every
+                                // model at its coarsest level of detail, whatever the bias but for 0.
+                                node.levelOfDetailBias = 0
+                            }
+                            if (down[node.objectName])
+                                node.visible = Qt.binding(() => down[node.objectName]() === 0)
+                            for (const child of node.children)
+                                walk(child)
+                        }
+                        walk(item)
+                        maskFrame.timelines = found
+                    }
+                }
+
+                // The charger likewise while she is round it, its plug and cable where they are.
+                Loader3D {
+                    id: chargerMask
+                    active: root.visitorAwaited !== "" || root.visitorCable || (visitor.item?.byCharger ?? false)
+                    asynchronous: true
+                    source: root.chargerSource
+                    onLoaded: {
+                        const found = [item]
+                        for (let i = 0; i < found.length; ++i) {
+                            if (found[i] instanceof Model) {
+                                found[i].materials = [maskMaterial]
+                                found[i].levelOfDetailBias = 0
+                            }
+                            for (const child of found[i].children)
+                                found.push(child)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The scene both views draw: the car, its shadow and the studio it is all lit by. A node of its own that each view imports, as Qt shares one scene
     // between views; owned by one view and imported by the other, it drew in neither.
     Node {
         id: stage
@@ -806,38 +1402,6 @@ Item {
         Texture {
             id: studio
             source: "qrc:/resources/car/studio.ktx"
-        }
-
-        // A faint pool of the studio's light on the floor round the car, as under Tesla's.
-        // Round, so it need not turn with the car. It and the snow are drawn first, under the shadow
-        // and the charger's light (depthBias), which are sorted by how far off their middles are.
-        FloorDisc {
-            visible: framing.measured && root.drive < 1
-            y: root.floorY + 0.001
-            across: framing.carLength * 1.9
-            depthBias: 10
-            opacity: 0.14 * (1 - root.drive)
-            stops: [
-                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
-                GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0.6) },
-                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
-            ]
-        }
-
-        // Snow lying round the car while the station reports some: a soft white disc over the
-        // pool. Gone while driving, as the pool is.
-        FloorDisc {
-            visible: framing.measured && root.drive < 1 && opacity > 0
-            y: root.floorY + 0.0015
-            across: framing.carLength * 2.6
-            depthBias: 10
-            tint: "#e8edf2"
-            opacity: 0.8 * root.snowCover * (1 - root.drive)
-            stops: [
-                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
-                GradientStop { position: 0.6; color: Qt.rgba(1, 1, 1, 0.85) },
-                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
-            ]
         }
 
         Node {
@@ -848,7 +1412,8 @@ Item {
             // at speed, and turned into a bend before the camera follows. Its shadow goes with it.
             Node {
                 id: carPlace
-                position: Qt.vector3d(root.carOffset.x, 0, root.carOffset.y)
+                x: root.carX
+                z: root.carZ
                 eulerRotation.y: -root.carTurn
 
                 Node {
@@ -885,39 +1450,6 @@ Item {
                             onLoaded: root.fitTether()
                         }
                     }
-                }
-
-                // The charger's lamp by night, warm on the car's roof and the charger: a spot from
-                // the lamp aimed at the middle of the roof, lighting nothing but these two. The
-                // scene's only light, the studio staying as it is; the paint and the glass take it
-                // in their SPOT_LIGHT (paint.frag, glass.frag).
-                SpotLight {
-                    visible: root.chargerLampOn && root.home > 0
-                    scope: carPlace
-                    position: homeFrame.lamp
-                    rotation: Quaternion.lookAt(homeFrame.lamp, Qt.vector3d(0, framing.size.y * framing.scale / 2, 0),
-                                                Qt.vector3d(0, 0, -1), Qt.vector3d(0, 1, 0))
-                    color: "#ffd9ab"
-                    brightness: 5 * root.home
-                    coneAngle: 70
-                    innerConeAngle: 25
-                    castsShadow: false
-                }
-
-                // The charger's light on the floor round its pole.
-                FloorDisc {
-                    visible: root.home > 0 && opacity > 0
-                    position: Qt.vector3d(homeFrame.foot.x, root.floorY + 0.003, homeFrame.foot.z)
-                    across: 2.6
-                    tint: Qt.rgba(root.chargerLight.r, root.chargerLight.g, root.chargerLight.b, 1)
-                    opacity: (0.73 + 0.2 * root.chargerBeat) * root.chargerLight.a * root.home
-                    stops: [
-                        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
-                        GradientStop { position: 0.3; color: Qt.rgba(1, 1, 1, 0.72) },
-                        GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.32) },
-                        GradientStop { position: 0.8; color: Qt.rgba(1, 1, 1, 0.08) },
-                        GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
-                    ]
                 }
 
                 // A soft shadow under the car in place of shadow mapping: a lit ground would cover
@@ -971,12 +1503,14 @@ Item {
         }
     }
 
-    // The car's camera again, for a view with a scene of its own.
+    // The car's camera again, for a view with a scene of its own, or mirrored below the floor.
     component Eye: Node {
+        property bool mirrored: false
         readonly property alias camera: eye
 
+        y: mirrored ? 2 * root.floorY : 0
         z: root.pivotZ
-        eulerRotation.x: -root.pitch
+        eulerRotation.x: mirrored ? root.pitch : -root.pitch
 
         // `view.camera`, not the `camera` id, which here is the property above.
         PerspectiveCamera {
@@ -986,6 +1520,87 @@ Item {
             clipFar: view.camera.clipFar
             z: view.camera.z
         }
+    }
+
+    // Where a place by the car, `high` metres over the floor, is in a picture `wide` by `tall` pixels of
+    // this whole view, or of its mirrored one, from its top left, and how many pixels a metre takes there
+    // and at a metre's distance.
+    function visitorPlace(mirrored, wide, tall, x, high, z) {
+        const turn = (yaw + frontQuarter) * Math.PI / 180
+        const tilt = (mirrored ? -pitch : pitch) * Math.PI / 180
+        const across = x * Math.cos(turn) + z * Math.sin(turn)
+        const out = z * Math.cos(turn) - x * Math.sin(turn) - pivotZ
+        const over = (mirrored ? -floorY : floorY) + high
+        const up = over * Math.cos(tilt) - out * Math.sin(tilt)
+        const toward = over * Math.sin(tilt) + out * Math.cos(tilt)
+        const focal = tall / 2 / Math.tan(camera.fieldOfView / 2 * Math.PI / 180)
+        const perMetre = focal / Math.max(0.1, camera.z - toward)
+        return { x: wide / 2 + across * perMetre, y: tall / 2 - up * perMetre, perMetre, focal }
+    }
+    // Which part of that picture holds her: a square, in whole pixels, from its top left. Its side is
+    // for her nearest to the camera anywhere on her walks, in steps, as a view given another size makes
+    // its textures anew.
+    function visitorPart(mirrored, wide, tall) {
+        const reach = 0.5, farthest = 3.4
+        const at = visitorPlace(mirrored, wide, tall, visitor.item?.x ?? 0, (visitor.item?.y ?? 0) + 0.36,
+                                visitor.item?.z ?? 0)
+        const side = Math.min(wide, tall, 32 * Math.ceil(2 * reach * at.focal / Math.max(0.1, camera.z - farthest) / 32))
+        const within = (middle, whole) => Math.max(0, Math.min(whole - side, Math.round(middle - side / 2)))
+        return { x: within(at.x, wide), y: within(at.y, tall), side }
+    }
+
+    // Nasu as the car's camera sees her, or mirrored below the floor, drawn no larger than she needs:
+    // the pixels are those of a view of the whole card, whose antialiased buffers, as large as the
+    // car's, would be cleared and copied at each of her steps and of the car's turn.
+    component VisitorView: View3D {
+        id: visitorView
+
+        property bool mirrored: false
+        // The whole view's picture, in pixels.
+        property int wholeWidth
+        property int wholeHeight
+        readonly property var part: root.visitorPart(mirrored, wholeWidth, wholeHeight)
+
+        width: part.side * root.width / wholeWidth
+        height: part.side * root.height / wholeHeight
+        explicitTextureWidth: part.side
+        explicitTextureHeight: part.side
+        importScene: visitorStage
+        camera: partCamera
+
+        // As `Eye`, the camera's view cut down to the part.
+        Node {
+            y: visitorView.mirrored ? 2 * root.floorY : 0
+            z: root.pivotZ
+            eulerRotation.x: visitorView.mirrored ? root.pitch : -root.pitch
+
+            FrustumCamera {
+                id: partCamera
+
+                readonly property real halfHeight: clipNear * Math.tan(view.camera.fieldOfView / 2 * Math.PI / 180)
+                readonly property real halfWidth: halfHeight * visitorView.wholeWidth / visitorView.wholeHeight
+
+                clipNear: view.camera.clipNear
+                clipFar: view.camera.clipFar
+                z: view.camera.z
+                // No frustumCullingEnabled for the mask's parts beside her: Qt goes by the bounds of a skin's bind
+                // pose, and near the card's edge took her away with part of her still to be seen.
+                left: halfWidth * (2 * visitorView.part.x / visitorView.wholeWidth - 1)
+                right: halfWidth * (2 * (visitorView.part.x + visitorView.part.side) / visitorView.wholeWidth - 1)
+                top: halfHeight * (1 - 2 * visitorView.part.y / visitorView.wholeHeight)
+                bottom: halfHeight * (1 - 2 * (visitorView.part.y + visitorView.part.side) / visitorView.wholeHeight)
+            }
+        }
+    }
+
+    // The car's studio, exposure and fog, for the other views of what stands on its floor.
+    component Scenery: SceneEnvironment {
+        backgroundMode: SceneEnvironment.Transparent
+        tonemapMode: SceneEnvironment.TonemapModeFilmic
+        lightProbe: studio
+        probeExposure: view.environment.probeExposure
+        probeOrientation: Qt.vector3d(0, root.yaw + root.frontQuarter, 0)
+        fog: view.environment.fog
     }
 
     // The weather round the car (WeatherEffects.qml) in two views of its own, seen by the car's
@@ -1005,29 +1620,26 @@ Item {
 
         Eye { id: weatherEye }
 
-        Node {
-            eulerRotation.y: root.yaw + root.frontQuarter
+        WeatherEffects {
+            // The car's place and turn on the turntable, itself turned.
+            readonly property real turntable: (root.yaw + root.frontQuarter) * Math.PI / 180
 
-            Node {
-                position: Qt.vector3d(root.carOffset.x, 0, root.carOffset.y)
-                eulerRotation.y: -root.carTurn
-
-                WeatherEffects {
-                    side: weatherView.side
-                    weather: root.weather
-                    clock: root.weatherClock
-                    floorY: root.floorY
-                    carBox: Qt.vector3d(framing.size.x * framing.scale / 2, framing.size.y * framing.scale * 0.8,
-                                        framing.size.z * framing.scale / 2)
-                    // Never under the parked box, which has to hold the car.
-                    reach: Math.max(1, root.distanceScale)
-                    carSpeed: root.drive > 0 ? root.roadSpeed : 0
-                    rain: rainFade.shown
-                    ripples: ripplesFade.shown
-                    snow: snowFade.shown
-                    air: airFade.shown
-                }
-            }
+            side: weatherView.side
+            weather: root.weather
+            clock: root.weatherClock
+            carTurn: turntable - root.carTurn * Math.PI / 180
+            carX: root.carX * Math.cos(turntable) + root.carZ * Math.sin(turntable)
+            carZ: root.carZ * Math.cos(turntable) - root.carX * Math.sin(turntable)
+            floorY: root.floorY
+            carBox: Qt.vector3d(framing.size.x * framing.scale / 2, framing.size.y * framing.scale * 0.8,
+                                framing.size.z * framing.scale / 2)
+            // Never under the parked box, which has to hold the car.
+            reach: Math.max(1, root.distanceScale)
+            carSpeed: root.drive > 0 ? root.roadSpeed : 0
+            rain: rainFade.shown
+            ripples: ripplesFade.shown
+            snow: snowFade.shown
+            air: airFade.shown
         }
     }
 
@@ -1090,12 +1702,14 @@ Item {
     readonly property bool weatherShown: rainFade.shown > 0 || ripplesFade.shown > 0 || snowFade.shown > 0
                                          || airFade.shown > 0
 
-    // Off screen nothing moves: a flash under way ends (the fades are set by `easing`).
+    // Off screen nothing moves: a flash under way ends (the fades are set by `easing`), and Nasu is at
+    // once where her way through a door leads.
     onLiveChanged: {
         if (live)
             return
         flashing.stop()
         flash = 0
+        visitor.item?.settle()
     }
 
     // Seconds, stepped every Theme.carWeatherStepMs while the weather shows or fades and the car
@@ -1125,45 +1739,57 @@ Item {
     // meshes and materials, so it costs a second draw of the car — at half the view's size and
     // without MSAA, for the Pi: at full size with MSAA it spun at 24.5 fps there, against 30.5,
     // with the reflected wheels and sills the sharper. Like the car, it draws only while the car
-    // moves. Gone once driving: a road is no mirror.
+    // moves. Gone once driving: a road is no mirror. Gone too while the view turns (`mirrored`), the user's
+    // choice: each step of a turn draws all of the car again, and without its second picture half as much.
     //
     // The effect below shows the view's own texture, and the view itself is clipped to nothing:
     // hidden or at opacity 0 it would render nothing. Not through a layer, which takes the
     // view's picture a frame late: every change of the car then redrew the whole window twice.
+    property real mirrored: turning ? 0 : 1
+    Behavior on mirrored {
+        enabled: root.live
+        NumberAnimation { duration: 180 }
+    }
     Item {
         clip: true
 
         View3D {
             id: mirror
-            visible: root.drive < 1
+            visible: root.drive < 1 && root.mirrored > 0
             width: root.width
             height: root.height
             importScene: stage
-            camera: mirrorCamera
+            camera: mirrorEye.camera
             explicitTextureWidth: Math.ceil(width / 2)
             explicitTextureHeight: Math.ceil(height / 2)
-            environment: SceneEnvironment {
-                backgroundMode: SceneEnvironment.Transparent
-                tonemapMode: SceneEnvironment.TonemapModeFilmic
-                lightProbe: studio
-                probeExposure: view.environment.probeExposure
-                probeOrientation: view.environment.probeOrientation
-                fog: view.environment.fog
-            }
+            environment: Scenery {}
 
-            Node {
-                y: 2 * root.floorY
-                z: root.pivotZ
-                eulerRotation.x: root.pitch
+            Eye { id: mirrorEye; mirrored: true }
+        }
 
-                PerspectiveCamera {
-                    id: mirrorCamera
-                    fieldOfView: camera.fieldOfView
-                    clipNear: camera.clipNear
-                    clipFar: camera.clipFar
-                    z: camera.z
-                }
-            }
+        // Nasu's, drawn into the same effect.
+        VisitorView {
+            id: visitorMirror
+            mirrored: true
+            wholeWidth: mirror.explicitTextureWidth
+            wholeHeight: mirror.explicitTextureHeight
+            visible: mirror.visible && root.visitorShown > 0 && !root.visitorBehindGlass
+            environment: Scenery {}
+        }
+
+        // The glow in the charger's cable.
+        View3D {
+            id: pulseMirror
+            visible: mirror.visible && root.pulsing
+            width: root.width
+            height: root.height
+            importScene: pulseStage
+            camera: pulseMirrorEye.camera
+            explicitTextureWidth: mirror.explicitTextureWidth
+            explicitTextureHeight: mirror.explicitTextureHeight
+            environment: Scenery { fog: null }
+
+            Eye { id: pulseMirrorEye; mirrored: true }
         }
     }
     ShaderEffect {
@@ -1171,12 +1797,21 @@ Item {
         visible: mirror.visible
 
         property var source: mirror
+        property var visitor: visitorMirror
+        property real visitorShown: visitorMirror.visible ? root.visitorShown : 0
+        property real visitorInFront: root.visitorInFront ? 1 : 0
+        property real visitorX: visitorMirror.part.x / visitorMirror.wholeWidth
+        property real visitorY: visitorMirror.part.y / visitorMirror.wholeHeight
+        property real visitorWidth: visitorMirror.part.side / visitorMirror.wholeWidth
+        property real visitorHeight: visitorMirror.part.side / visitorMirror.wholeHeight
+        property var pulse: pulseMirror
+        property real pulsing: root.pulsing ? 1 : 0
         // OpenGL's textures begin at the bottom row, the other APIs' at the top.
         property real fromBottom: GraphicsInfo.api === GraphicsInfo.OpenGL ? 1 : 0
         property real floorLine: root.screenFraction(root.floorY, root.pitch, camera.z, -root.pivotZ)
         // Wet, the floor mirrors more and farther, as wet asphalt; under snow, hardly.
         property real reach: 0.3 + 0.3 * root.wet
-        property real strength: (0.55 + 0.3 * root.wet) * (1 - 0.85 * root.snowCover) * (1 - root.drive)
+        property real strength: (0.55 + 0.3 * root.wet) * (1 - 0.85 * root.snowCover) * (1 - root.drive) * root.mirrored
         fragmentShader: "qrc:/resources/shaders/carreflection.frag.qsb"
     }
 
@@ -1260,7 +1895,8 @@ Item {
                     onCarPoseChanged: rollWheels()
                 }
                 materials: CustomMaterial {
-                    property vector2d viewAt: mapRoads.viewAt
+                    property real viewX: mapRoads.viewX
+                    property real viewZ: mapRoads.viewZ
                     property real viewHeading: mapRoads.viewHeading
                     property real inTunnel: mapRoads.inTunnel ? 1 : 0
                     property real fade: root.drive * mapRoad.shown
@@ -1276,6 +1912,106 @@ Item {
         }
     }
 
+    // The floor round the car, in a view of its own under Nasu's and the car's: in the car's, it
+    // would be drawn over her where she is behind the car, and each step of the charger's light
+    // would draw the car again.
+    View3D {
+        anchors.fill: parent
+        visible: framing.measured && root.drive < 1
+        camera: floorEye.camera
+        // Not `Scenery`: nothing here is lit, and the studio's turn would draw it again at every step
+        // of the car's.
+        environment: SceneEnvironment {
+            backgroundMode: SceneEnvironment.Transparent
+            tonemapMode: SceneEnvironment.TonemapModeFilmic
+            fog: view.environment.fog
+        }
+
+        Eye { id: floorEye }
+
+        // A faint pool of the studio's light on the floor round the car, as under Tesla's.
+        // Round, so it need not turn with the car. It and the snow are drawn first, under the
+        // charger's light (depthBias), as they are sorted by how far off their middles are.
+        FloorDisc {
+            y: root.floorY + 0.001
+            across: framing.carLength * 1.9
+            depthBias: 10
+            opacity: 0.14 * (1 - root.drive)
+            stops: [
+                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
+                GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0.6) },
+                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
+            ]
+        }
+
+        // Snow lying round the car while the station reports some: a soft white disc over the
+        // pool. Gone while driving, as the pool is.
+        FloorDisc {
+            visible: opacity > 0
+            y: root.floorY + 0.0015
+            across: framing.carLength * 2.6
+            depthBias: 10
+            tint: "#e8edf2"
+            opacity: 0.8 * root.snowCover * (1 - root.drive)
+            stops: [
+                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
+                GradientStop { position: 0.6; color: Qt.rgba(1, 1, 1, 0.85) },
+                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
+            ]
+        }
+
+        Node {
+            eulerRotation.y: root.yaw + root.frontQuarter
+
+            // The charger's light on the floor round its pole.
+            FloorDisc {
+                visible: root.home > 0 && opacity > 0
+                position: Qt.vector3d(homeFrame.foot.x, root.floorY + 0.003, homeFrame.foot.z)
+                across: 2.6
+                tint: Qt.rgba(root.chargerLight.r, root.chargerLight.g, root.chargerLight.b, 1)
+                opacity: (0.73 + 0.2 * root.chargerBeat) * root.chargerLight.a * root.home
+                stops: [
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1) },
+                    GradientStop { position: 0.3; color: Qt.rgba(1, 1, 1, 0.72) },
+                    GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.32) },
+                    GradientStop { position: 0.8; color: Qt.rgba(1, 1, 1, 0.08) },
+                    GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
+                ]
+            }
+        }
+    }
+
+    // Nasu, over the car's view or under it (`visitorInFront`).
+    VisitorView {
+        wholeWidth: Math.round(root.width * Screen.devicePixelRatio)
+        wholeHeight: Math.round(root.height * Screen.devicePixelRatio)
+        x: part.x * root.width / wholeWidth
+        y: part.y * root.height / wholeHeight
+        z: root.visitorInFront ? 1 : 0
+        visible: root.visitorShown > 0
+        opacity: root.visitorShown
+        environment: Scenery {
+            antialiasingMode: SceneEnvironment.MSAA
+            antialiasingQuality: SceneEnvironment.Medium
+        }
+    }
+
+    // The glow in the charger's cable, seen through the car's view, which adds the cable's own light
+    // and fog.
+    View3D {
+        anchors.fill: parent
+        visible: root.pulsing
+        importScene: pulseStage
+        camera: pulseEye.camera
+        environment: Scenery {
+            fog: null
+            antialiasingMode: SceneEnvironment.MSAA
+            antialiasingQuality: SceneEnvironment.Medium
+        }
+
+        Eye { id: pulseEye }
+    }
+
     View3D {
         id: view
         anchors.fill: parent
@@ -1284,8 +2020,8 @@ Item {
 
         // Lit by a dark studio that its paint and glass also mirror, with a broad light overhead
         // along the car, the sun (scripts/gen-car-studio.py draws it): the tops bright, the sides
-        // falling into shade, as in Tesla's own view. No lights of its own but the home charger's
-        // lamp by night: a light from the front lit the car evenly and flattened that. An HDR file, not
+        // falling into shade, as in Tesla's own view. No lights of its own (CLAUDE.md, *What it
+        // costs the Pi*): one from the front lit the car evenly and flattened that. An HDR file, not
         // ProceduralSkyTextureData, which regenerates its texture on the GUI thread at every
         // property set (220 ms on the dev box for a tinted sky).
         environment: SceneEnvironment {
@@ -1374,12 +2110,13 @@ Item {
         }
     }
 
-    WeatherView { side: 1 }
+    WeatherView { side: 1; z: 1 }
 
     // Fog round the car: a haze over the card's edges, clear where the car stands, which the
     // car's own fog (`view`'s Fog) carries into its far side.
     Shape {
         anchors.fill: parent
+        z: 1
         visible: root.fog > 0
         opacity: root.fog
         ShapePath {

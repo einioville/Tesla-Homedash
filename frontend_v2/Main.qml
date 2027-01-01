@@ -44,6 +44,7 @@ Window {
         { key: "history", name: qsTr("Historia"), icon: "qrc:/resources/icons/chart_line.svg", component: historyComponent },
         { key: "trips", name: qsTr("Matkat"), icon: "qrc:/resources/icons/trip.svg", component: tripsComponent },
         { key: "charging", name: qsTr("Lataus"), icon: "qrc:/resources/icons/charger.svg", component: chargingComponent },
+        { key: "recap", name: qsTr("Kooste"), icon: "qrc:/resources/icons/calendar_bars.svg", component: recapComponent },
         { key: "settings", name: qsTr("Asetukset"), icon: "qrc:/resources/icons/settings.svg", component: settingsComponent }
     ]
     property int currentView: 0
@@ -81,6 +82,7 @@ Window {
     Component { id: historyComponent; HistoryView {} }
     Component { id: tripsComponent; TripsView {} }
     Component { id: chargingComponent; ChargingView {} }
+    Component { id: recapComponent; RecapView {} }
     Component { id: settingsComponent; SettingsView {} }
 
     // Home return (Yleinen > Navigointi): an idle panel switches back to the

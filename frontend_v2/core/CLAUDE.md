@@ -48,9 +48,14 @@ window, 0.2 ms on the dev box in a release build) and stretched over the item.
   million pixels every redraw of the dashboard shaded, whatever it was for; through a layer, each step
   redraws the window twice (`../CLAUDE.md`, *Motion that keeps running*). The picture is within 4 levels
   of 255 of the gradients drawn in place, nearly everywhere within 1.
+- **Opaque where it can be** (`base`, the flat colour under it, laid into the picture): Qt Quick draws
+  opaque things front to back, so neither the rectangles under it nor, under the map, the light itself
+  are shaded, a fifth of the pixels of a redraw of the dashboard. The dashboard takes `base` away while
+  the climate switch's wave shows, which paints by the light's transparency (`climatewave.frag`).
 - **It is a texture provider**, and the map's rounded corners (`../items/tesla/TeslaMap.qml`) are filled
   from it. A `ShapePath.fillItem` is placed by the texture's own size, so a small one needs a
-  `fillTransform` that stretches it (`stretched()`), or the fill shows the wrong part of it.
+  `fillTransform` that stretches it (`stretched()`), or the fill shows the wrong part of it. An opaque
+  light is the corners' only coat: over the flat colour's, the edge is covered twice and hardens.
 
 ## `MotionTimer` — `motiontimer.{hh,cpp}`
 
@@ -270,6 +275,7 @@ the one extension list: `ScreenSaver.qml` plays with it and the backend copies t
 Where the dashboard's 3D car is: `source` is `Car.qml` in the fixed folder
 `<GenericConfigLocation>/Tesla-Homedash/car`, or empty, looked for once at startup. The model is
 bought and kept out of git and the binary; the import and the folder are `../items/car/CLAUDE.md`.
+`maskSource` is the import's `mask/CarMask.qml`, which hides Nasu behind the car's parts,
 `chargerSource` is the home charger's `ZappiStation.qml` in `…/Tesla-Homedash/charger` beside it,
 found the same way (`../items/car/CLAUDE.md`, *The home charger*).
 
@@ -419,7 +425,7 @@ the tiles.
 - **The mesh is never built per frame**: the roads within 300 m, on a `QtConcurrent` worker, again
   every 120 m or once a burst of tiles has settled (2 s). The vertices are metres west and north of
   the build's origin, and `maproad.vert` turns them into the camera's frame: between builds only
-  `viewAt` and `viewHeading` change.
+  `viewX`, `viewZ` and `viewHeading` change.
 - **The edges are cut line by line, never merged as shapes** (`roadmesh.cpp`, `EdgeLines`): each
   road's two sides, less what runs inside a road it opens into, joined up again at the corners.
   `QPainterPath::simplified` over the stroked roads lost whole sides of roads and left stray half
@@ -449,8 +455,8 @@ the tiles.
 - **The camera trails the car** (`chase()`): its heading follows the car's on a spring of 3/s with
   nothing fed forward — 2r/3 behind through a bend turning r degrees a second, 30° at most — and
   its place on a spring of 3/s fed 85 % of the car's speed, so the car runs 0.1 s of road ahead
-  of it, 5 m at most. `viewAt` and `viewHeading` are the frame the roads are drawn in;
-  `carOffset` and `carTurn` place the car in it, in steps too small to see with a signal of their own
+  of it, 5 m at most. `viewX`, `viewZ` and `viewHeading` are the frame the roads are drawn in;
+  `carX`, `carZ` and `carTurn` place the car in it, in steps too small to see with a signal of their own
   (`carPoseChanged`), as each draws the whole car (`../items/car/CLAUDE.md`, *Driving*). A jump of
   30 m starts the camera over on the car.
 - **`travelled` is what the 3D car's wheels roll**: the metres the car shown has gone the way it
@@ -487,6 +493,19 @@ and builds the Shapes' geometry, so no fix is ever a JavaScript value.
   `revision` too.
 - **`positionAt(t)`** answers the fix nearest a time, with the bearing toward the next, for the Trips
   map's inspect arrow — the reason a fix keeps its `ts`.
+
+## `Recap` — `recap/recapdata.{hh,cpp}`
+
+The Kooste view's month (`views/RecapView.qml`, `items/recap/`), a request and a reply of its own; what
+the figures mean is the backend's (`backend/src/recap_service/CLAUDE.md`).
+
+- **`year` and `month` change at the tap, `data` with the answer**, a few seconds later the first time on
+  the Pi. Until then, and after a failure, `ready` is false and the view dims what it still shows: it is
+  another month's than the title says.
+- **Only the reply to the latest request counts**, told by the request it repeats (`asked`). Quick taps
+  pass several months, and a failure of one on the way must not be taken for the one on show.
+- **The view asks as it is built**, in the background after startup, and each time it opens: the month is
+  there at the first opening, and refreshed behind it at the next.
 
 ## `TeslaFields` — `tesla/teslafieldeditor.{hh,cpp}`
 

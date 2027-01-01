@@ -136,9 +136,9 @@ QtObject {
     // a charge starts, and close as it ends.
     readonly property int carChargeStatsDuration: 350
     // The weather round the car (items/car/CarView.qml) steps every carWeatherStepMs while it
-    // rains, snows or blows, for hours: 30 redraws a second, where an Animation would be 60.
+    // rains, snows or blows, for hours: 20 redraws a second, where an Animation would be 60.
     // Fog, snow lying, a wet floor and what falls come and go over carWeatherFadeDuration.
-    readonly property int carWeatherStepMs: 33
+    readonly property int carWeatherStepMs: 50
     readonly property int carWeatherFadeDuration: 3000
     // The controls over the parked car (items/car/CarCallouts.qml) come and go over
     // carCalloutFadeDuration, and one given another place takes it over carCalloutMoveDuration. One
@@ -218,6 +218,18 @@ QtObject {
     readonly property var gridPhaseColors: ["#ff3b4e", "#2bea6a", "#2f8bff"]
     readonly property int carBatteryLowPercent: 20
     readonly property int carBatteryEmptyPercent: 10
+    // The Kooste view's days and shares. The battery's green and the loss's amber stand on each
+    // other in a bar: two that stay apart under colour-blindness (a brighter pair does not).
+    readonly property color recapDriving: "#3987e5"
+    readonly property color recapBattery: "#199e70"
+    readonly property color recapLoss: "#c98500"
+    readonly property color recapParked: "#7d8894"
+    readonly property color recapBackgroundTop: "#151b24"
+    readonly property color recapBackgroundBottom: "#0b0e12"
+    readonly property int recapBarDuration: 260         // a new month's bars growing into place
+    readonly property real recapLoadingOpacity: 0.35
+    // Finger travel, px, past which a press on a day is a slide over the days.
+    readonly property int recapSlideThreshold: 10
     // The media card's drop shadow; it alone keeps one, under its cover-coloured fill.
     readonly property color cardShadowColor: "#96000000"    // rgba(0, 0, 0, 150)
     // Album-art corners on the media card: a step under cardRadius, so the cover

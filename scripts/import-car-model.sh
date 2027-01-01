@@ -94,6 +94,21 @@ done
 # attach to and the car's true box. Only a binary glTF can have the points.
 if [[ "${EXT,,}" == glb ]]; then
     python3 "$(dirname "$0")/annotate-car-model.py" "$MODEL" "$STAGE/out/Car.qml"
+
+    # Normals split shared vertices even at lower levels of detail. Stage the
+    # optional mask apart so a failed balsam run leaves no partial QML to load.
+    if ! python3 "$(dirname "$0")/make-car-mask.py" "$MODEL" "$STAGE/carMask.glb" ||
+       ! "$BALSAM" --generateMeshLevelsOfDetail --manualAnimations --disable-optimizeGraph \
+           --disable-generateNormals --disable-generateSmoothNormals --disable-recalculateLodNormals \
+           -o "$STAGE/mask" "$STAGE/carMask.glb" 2>&1 | sed '/^generated file:/d' >&2 ||
+       [[ ! -f "$STAGE/mask/CarMask.qml" || ! -d "$STAGE/mask/meshes" ]] ||
+       ! mv "$STAGE/mask" "$STAGE/out/mask"; then
+        echo "Warning: could not make the depth mask for $MODEL. Importing the car without it." >&2
+    fi
+
+    # The car's parts nobody sees with its lids shut, for the dashboard to leave out.
+    python3 "$(dirname "$0")/find-hidden-parts.py" "$STAGE/out/Car.qml" "$QT_PREFIX/bin/qml" ||
+        echo "Warning: could not tell the car's hidden parts. All of it will be drawn at every step of a turn." >&2
 fi
 
 mkdir -p "$(dirname "$OUTPUT")"

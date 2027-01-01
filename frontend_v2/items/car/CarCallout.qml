@@ -34,6 +34,9 @@ Item {
     // Held the whole Theme.carCalloutHoldMs.
     signal activated
 
+    // Whether a finger is down on it.
+    readonly property alias pressed: tap.pressed
+
     // How far the hold has gone, 0–1, eased. Read only while pressed: TapHandler.timeHeld goes back
     // on release without telling, which left the fill standing until the next touch. timeHeld moves
     // with each frame, and the fill drawn from it brings the next, so frames come only while held.

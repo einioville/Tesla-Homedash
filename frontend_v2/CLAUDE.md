@@ -12,9 +12,9 @@ main.cpp        # construction order matters — Settings before AppConfig (core
 app/            # Theme.qml (design tokens + the settings façade), ViewController.qml, Navigation.qml, Format.js
 config/         # settings.json (bundled Options-view schema), notifications.json
 core/           # C++: ServerClient, protocol.hh, Logger, AppConfig, dotenv, the QML singletons
-  tesla/ media/ weather/ charging/ trip/ map/ notification/   # per-domain data models
-items/          # QML components by domain (car charging history luna media settings tesla trip util weather)
-views/          # one screen per view: Dashboard Map Weather Media History Trips Charging Settings
+  tesla/ media/ weather/ charging/ recap/ trip/ map/ notification/   # per-domain data models
+items/          # QML components by domain (car charging history luna media recap settings tesla trip util weather)
+views/          # one screen per view: Dashboard Map Weather Media History Trips Charging Recap Settings
 resources/      # fonts, icons, styles, Luna, car (the 3D car's studio light, paint, glass, road and weather materials), shaders (ShaderEffect .frag, LightningLayer's material; qt_add_shaders)
 ```
 
@@ -24,8 +24,8 @@ Every UI icon is from the **Dazzle Line** set (svgrepo.com, Dazzle UI, CC BY 4.0
 README): 24 px grid, 2 px round strokes, no fill, recoloured white in `resources/icons/` with the
 source name in a comment, and tinted where needed with `items/util/TintedIcon.qml`. A button or
 marker draws an icon, never a text glyph (▶, ✕, ⚠, ›). Where the set has nothing to fit, the icon is
-drawn in its style and says so in its comment (`seat.svg`, `steering.svg`). The exceptions are the
-weather symbols, FMI's SmartSymbols (`resources/icons/weather/smartsymbol/`), the car marker
+drawn in its style and says so in its comment (`seat.svg`, `steering.svg`, `calendar_bars.svg`). The
+exceptions are the weather symbols, FMI's SmartSymbols (`resources/icons/weather/smartsymbol/`), the car marker
 `arrow.svg`, and the media transport's filled round buttons (`media_*.svg`, Spotify's look, kept by
 choice). svgrepo refuses scripted downloads (a JavaScript checkpoint); the whole set is
 mirrored on freeicons.org.
@@ -44,7 +44,7 @@ character, so group them with `Format.grouped` (U+202F, a narrow no-break space)
 |---|---|
 | The connection and the login — `ServerClient` (`Server`), `PairedDisplays` | `core/CLAUDE.md`; the exchange in `backend/src/auth_service/CLAUDE.md` |
 | The dashboard's 3D car — `items/car/`, the `CarModel` singleton, `scripts/import-car-model.sh`; its model is bought and never in git | `items/car/CLAUDE.md` |
-| A `core/` singleton — `Media` (the cover fetch), `Settings`, `Geocoder`, `Roads`, `Probe`, `Photos`, `UsbImport`, `Display`, `System`, `SystemHistory`, `Logs`, `TeslaFields`, `SpotifyAuth`, `SpotifyDevice`, `Updater` | `core/CLAUDE.md` |
+| A `core/` singleton — `Media` (the cover fetch), `Recap` (the Kooste view's month), `Settings`, `Geocoder`, `Roads`, `Probe`, `Photos`, `UsbImport`, `Display`, `System`, `SystemHistory`, `Logs`, `TeslaFields`, `SpotifyAuth`, `SpotifyDevice`, `Updater` | `core/CLAUDE.md` |
 | The Options view's QML — layout, schema keys, delegates, status widgets, the USB photo import | `items/settings/CLAUDE.md` |
 | The map — `items/tesla/TeslaMap.qml` (full-screen in `views/MapView.qml` with its layers: the radar, the drive under way — `CurrentDrive` — and OSM place names — `PlaceNames`; `items/trip/TripMap.qml` shares its gesture handlers) | `items/tesla/CLAUDE.md` |
 | A graph — every one is `items/history/HistoryGraph.qml`; its multi-line additions (`extraSeries`, fixed range, `wheelZoom`), and for a card too small for axes of their own `axesInside`, `holdEnds` and `inputBottomInset` (the dashboard's phase graph, `items/util/CLAUDE.md`, *PagedCard*) | `items/settings/CLAUDE.md`, *Järjestelmän tila*. How it draws is in the file's own comments: the x-axis is written only by `showWindow()`, never bound (#81), and the line, its glow and the extra lines are Shapes traced per data rebuild and moved by transforms in between — Qt Graphs draws only the axes and grid. Its data work is C++, `GraphSeries` (`core/CLAUDE.md`) |
@@ -306,7 +306,7 @@ invisible) a switch is instant and an open menu closes.
   turns show real content from the first swipe. From 3 s after start, one view at a time is built
   asynchronously (the current view keeps its frames), then drawn for a second beneath the current
   one — every view root is opaque — so it renders once: the map fetches its tiles and the GPU
-  compiles the view's pipelines then, not on its first glimpse (all seven are done about 10 s
+  compiles the view's pipelines then, not on its first glimpse (all are done about 10 s
   after start on the dev box). A view needed meanwhile finishes at once (`Loader.asynchronous` turned
   off), and until a view is built it shows its icon. Building runs what a view does on
   construction: Trips requests this week's trips (as opening it does) and the radar fetches its
@@ -348,8 +348,8 @@ minutes steps on a timer, and animations are kept to moments.
 measured with music playing and each step of the backdrop drawn twice, 40 redraws a second for half
 of the GPU. Two rules keep them few:
 - **The timer is a `MotionTimer`** (`core/CLAUDE.md`), never a `Timer` of its own: all that run step
-  together. Rain, a charge at home and music redrew the window 84 times a second on timers of their
-  own, 30 on the one.
+  together. Rain at 30 steps a second, a charge at home and music redrew the window 84 times a
+  second on timers of their own, 30 on the one.
 - **Nothing that keeps moving is copied by a live `ShaderEffectSource` or a `layer`**: Qt redraws the
   window once more after every change of what one copies, so 20 steps a second are 40 redraws. Read
   the thing's own texture instead: a `View3D` is a texture provider (the 3D car's reflection), and so is
@@ -371,13 +371,14 @@ has reached its newest fix, so a parked car keeps no frames coming. The 3D car o
 (`items/car/`) renders while a finger turns or zooms it, a flick spins it or it turns back to the front, and
 every frame while it drives with the dashboard current (the road under it, the car itself only as it
 moves in the picture), and not while it stands — the home
-charger's plug only for the 3 s it moves, and the charger's coming and going for its fade, and while
+charger's plug only for the 3 s it moves (some 12 with Nasu, in her steps), and the charger's coming and going for its fade, and while
 the car charges at home 30 times a second for the 1.2 s of each 3 s that a pulse runs along its
-cable; its battery bar's chevrons step 20 times a second while the car charges and the
-dashboard is current, and the weather round it 30 times a second while rain, snow or a wind of
+cable. Nasu, the plush round the parked car, steps 30 times a second, 10 asleep; she and the pulse are drawn in
+views of their own, so the window is redrawn but not the car. Its battery bar's chevrons step 20 times a second while the car charges and the
+dashboard is current, and the weather round it 20 times a second while rain, snow or a wind of
 4 m/s or more is reported near the home and the dashboard is current. Under the screensaver and
 with the panel off, the card counts as not current (`items/car/CLAUDE.md`, *What it costs the
-Pi*): a hidden view's `View3D` asks for a frame at each step all the same — 30 a second in rain
+Pi*): a hidden view's `View3D` asks for a frame at each step all the same — 20 a second in rain
 with the view host hidden, measured.
 
 **A timer's step inside an item hidden as an effect's source** (`visible: false` with
@@ -390,6 +391,17 @@ masked, 20 a second in a visible item.
 - **A `Q_INVOKABLE` registers no property dependency**, so a binding built on one never
   re-evaluates. Read a `Q_PROPERTY` (or index into one) instead — `core/CLAUDE.md` records the
   `Updater` card that froze this way, and `Settings.valuesRevision` exists for the same reason.
+- **A vector, matrix, colour or point read from an object in QML leaves a listener on that property
+  until the garbage collector runs**, minutes later (Qt 6.12, `QV4::Heap::ReferenceObject`): the value
+  read is a reference that connects itself to the property's change signal. Read at every step from a
+  property that changes at every step, each step has to tell all that are left. The wind handed to the
+  weather's eight layers as a `vector2d` took the GUI thread from 0.9 to 6 ms a step in three minutes of
+  rain, and turning the 3D car, which read transforms so, from 0.8 to 4 ms in half a minute, on a machine
+  several times faster than the Pi; both are flat without. So what is read at every step is numbers:
+  `node.x`, not `node.position.x`; two `real` uniforms, not a vector; a C++ property of floats, not a
+  `QVector2D` (`RoadGeometry.viewX`). Writing one (`position: Qt.vector3d(…)`), or reading one that
+  changes now and then, is fine. Bindings compiled ahead of time copy the value and leave nothing, but
+  those in an inline component that read an id outside it are not compiled.
 - **A bare read is no dependency in a binding qmlcachegen compiles.** `frames.count;` as a
   statement, or `const revision = Settings.valuesRevision` left unused, is dropped from a binding
   compiled to C++, and the dependency with it: RadarLayer's shown frame stayed empty with *Vain

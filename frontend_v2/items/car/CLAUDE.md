@@ -9,6 +9,182 @@ drives on, the weather round it (`CarWeather.qml`, `WeatherEffects.qml`) and, at
 charger beside it (*The home charger*). `CarCallouts.qml` is
 the controls over it, each a `CarCallout.qml`. `BatteryBar.qml` is the bar at the top of the card.
 
+## Nasu on the floor
+
+The plush that wanders round the car while it is parked (`piglet/`). Only her mesh and maps are
+bundled; the car and the charger stay outside git.
+
+- **She has a scene of her own (`visitorStage`), in two views of her own**: herself, and her
+  reflection, which `carreflection.frag` lays with the car's, the nearer over the farther. Every view
+  that imports a scene is redrawn whenever anything in it changes, so in the car's `stage` each of
+  her steps drew the car and its reflection again: 400 draw calls and 880 000 vertices
+  a step, against 4 and 48 000. On the software renderer (`llvmpipe`, 4 threads) a step took 79 ms,
+  against 15.
+- **She steps 30 times a second**, the user's choice over the 20 of the dashboard's other stepped motion, and
+  what runs with her on the shared clock goes at her pace (`MotionTimer`). Measured on the Pi, the whole
+  dashboard with fed telemetry: walking she takes 27 % of the GPU and 45 % of a core in the render thread (17 %
+  and 28 % at 20), in rain with the mask up 32 % and 61 %, at 30 pictures a second in both, the longest wait 124 ms. What draws the car at
+  each step gets fewer: the charger errand 22 to 24 a second in rain.
+- **Her views are only as large as she needs** (`VisitorView`, `visitorPart()`): a square of whole
+  pixels cut out of the whole view's picture, moved with her, by a `FrustumCamera` that sees that part of
+  what the car's camera does, so every pixel is the one a view of the whole card would have. As such a
+  view, with its antialiasing, she filled and copied 4 samples for each of the card's 288 000 pixels at
+  each step, hers or the car's turn's: as many as the car, for a plush 40 to 80 px tall. The square's
+  side is for her nearest to the camera, in steps of 32 px, as a new size makes the textures anew.
+- **Her view goes over the car's or under it** (`visitorInFront`), as no depth is shared: over it where
+  she is beyond one of the car's sides and the camera is beyond the same one. That holds as
+  `Wander.js` keeps her clear of the car.
+- **In a doorway or the frunk, on top of the car, or with a side door open, a mask lets it hide part of
+  her** (`maskFrame`, `visitorMasked`): the car again in her own scene, unseen, writing only its depth and a transparent
+  nothing (`resources/car/mask.frag`), so what is nearer than she is cuts her off, in the floor's
+  reflection too. Her view then lies over the car's. Its windows only dim her (`maskglass.frag`), as the
+  smoked glass does the seats. The doors of both swing on the same animations.
+  - **It is a model of its own, `mask/CarMask.qml` in the car's folder**, one mesh for each part that
+    moves, made by the import (`scripts/make-car-mask.py`). The car's own meshes would take some ninety
+    draw calls a view, as its body has a subset for every material. Drawn only while something can stand
+    before her, which is a fifth of the time the car is parked: she climbs it or sits in it that often.
+    Hidden, it does not follow the doors and lids, as each step of one would draw her views again.
+  - **It is drawn whole, its levels of detail off** (`levelOfDetailBias: 0`): a `FrustumCamera`, as her
+    views have, takes every model at its coarsest level, whatever the bias. The lid was then a few large
+    polygons, and she showed past its real edge. That makes up to 97 000 triangles a view while it shows,
+    which adds about half to the GPU's binning, and the Pi still holds her 30 steps.
+  - **Behind shut glass she has no reflection** (`visitorBehindGlass`), which is where she waits longest: it does
+    not show, and without it the mask is drawn in one view.
+  - Without it, or if it does not load, she keeps to the floor and fades out while a side door is open.
+- **The floor's pool and snow are a view of their own under both**, or they would be drawn over her behind
+  the car. It has no studio (`Scenery`), as nothing in it is lit: the studio turns with the car, and would
+  have it drawn again at every step of a turn.
+- **She fades in and out** (`visitorShown`): in once parked and out on leaving Park, which then unloads
+  her. When the floor closes round her, the rear for the charger, a cable or the trunk (`freeRear`), or
+  where a side door opens and swings, she is `astray`: she fades out and comes back beside the car.
+- **She rides along** (`visitorRides`), if there is a mask, always in the back, the user's choice: one that
+  got out of the driver's seat and in behind it looked wrong. As someone sits down in the driver's seat she
+  runs to the nearer back door and climbs in, and is seen at a window until the car leaves Park
+  (`Wander.ride()`): the one on the side the card shows, over the seat to it if she got in on the other or the car
+  is turned (`changeSides()`). A tap there has her wave. Out again (`hopOut()`) 3 s after the driver leaves without
+  driving, or after she got in if they were gone by then, or once she has waited 90 s (`visitorPatience`), as for
+  someone who only sits there. She is aboard once the car is driven, unseen from then on, and gets out after it has
+  parked, as the first side door opens or after 20 s with none, by the door she was last at (`visitorSeat`), or by
+  the other back door if that is the one that opened. Getting in takes her about 13 s, and a car seldom sets off
+  within 10 of its driver sitting down; if it does, she fades out and has come along.
+  - **A door that opens for her opens only on this screen** (`visitorDoor`): it asks the car for nothing.
+    One the car reports open stays open, and one it reports shut waits the few seconds until she is
+    through.
+  - Off screen nothing is played: she is in or out at once, also from the middle of a scene. With the app
+    started on a parked car she is out.
+- The parked camera stands 13 % farther off for her (`floorMargin`), which `backedOff` counts, so the
+  nearest zoom and the paint's level of detail are for the same distance as without her.
+
+**`piglet/Wander.js` decides where she goes and what she does, `piglet/Body.js` how her body follows.**
+The first is a queue of moves in metres around the centred 4.7 m car: a new curved walk after each
+pause, a rest, or what a tap calls for. Each step it gives a frame, her place, her two feet and how far
+she sits, sleeps, crouches, leans, hops or starts, and `Body.animate()` turns that into bone turns for
+`Plush.qml`'s skin. The two leg joints reach for each foot, so no foot slides, turning on the spot
+included, and sitting down is the hips going back and down behind feet that stay. Her head turns first
+and her body follows it. The upper body plays the five plush actions in `Motion.js`, sampled at 30 Hz in
+rig order (chest, head, both ears and tips, both arms and paws), and poses written in degrees in
+`Body.js` for the rest: running, resting, hiding, leaning, hopping, clambering, sliding, ducking in the
+frunk and the start a tap gives her.
+
+- **A tap on her calls her** (`CarView.visitorAt()`, `callVisitor()`; a finger's 48 px at the least, on
+  her head alone where the car covers the rest): she starts, stops at the end of her step and waves, runs
+  behind the car and peeks round it, climbs into the frunk or hops into the back of the car, never the same twice
+  in a row. It is answered at once rather than after the wait that would tell a double tap, so a second tap there, on her or where she has just ducked, does not turn
+  the car home. A control's label and the charger's warning triangle go before her.
+- **She waves where she is seen** (`Wander.answer()`): behind the car, or outside the picture of a camera
+  brought near, she first runs to where she is.
+- **Where she hides is worked out for the camera as it stands**, by a line of sight past the car
+  (`Wander.seen()`): a few planes for its sides and round corners and a height over its length, measured
+  off the model. The nearest place that hides her standing and shows her face as she leans, else one
+  behind the bonnet, where only her ears come up over it, both in the camera's picture; with neither, as
+  from straight ahead at home, where the charger closes the rear, she waves instead. Turn the car until
+  she shows, or tap her there, and she is found. The search takes 3 to 10 ms on the dev box, once a tap.
+- **In the frunk** (`Wander.stow()`) she opens its lid, tumbles in over the rim, watches it come down and
+  goes down with it, peeps out under it twice, then comes up with it, waves and hops out; tapped in there, or once someone sits
+  down to drive, she comes up at once. Only while the camera sees the car's nose from ahead
+  (`frunkInSight()`), the real bonnet is shut and there is a mask.
+  - **The lid opens for her only on this screen** (`visitorLid`, as `visitorDoor` a side door), as far as the
+    move she is at asks for (`lid`). The frunk's control is out of sight until it is shut again
+    (`frunkLent`), as it says what the car reports. The real bonnet opening wins.
+  - **She goes by where the lid is, not by the clock** (`lidOpen`): an animation steps with the frames, so the
+    lid falls behind where the car is slow to draw, and she would come up through it. It presses her down
+    (`pressed`), a move that needs it out of her way waits (`room`), and one that takes it along (`takeLid()`)
+    waits until it is where the last step asked for it. Where this step asks for it, it can never be yet:
+    waiting for that, she stood still for good.
+  - The bin is 42 cm deep, so she curls up in it sitting, and peeps out from where she sits, the user's
+    choice over leaning out on to its rim; folded forward, her head was in its front wall.
+  - The bin, the rim and the lid's heights are measured off the model. She keeps 14 cm to a side, as the latch
+    hangs down in the middle, and the lid opens as far as the line from the camera to her face needs
+    (`peepLid()`), 0.3 to 0.46 of its way: farther the steeper the camera looks down.
+- **Now and then she spends a while in the car** (`Wander.lounge()`), or as the answer to a tap, which she runs to
+  (`hopIn()`), if there is a mask: in by the back door on the side the card shows, a look out of the window and a
+  wave, and out again. Not where that window is hard to see (`loungeDoor()`); if the car is turned away while she
+  runs there for a tap, she waves where she is seen instead. By chance she looks through the shut window, dimmed by
+  its glass, or rolls it down and hangs from its edge by her paws, her head up over it (`airing`). Tapped, she always
+  rolls it down, as her wave is hard to see through the glass, and by chance hangs from it or stands at it on her
+  toes: flat on her feet she is too short for her paw to show over the edge. A tap in there has her wave; someone
+  sitting down to drive has her come in from the window's edge and stay for the ride. Her door opened from outside
+  takes the window with it: she lets go and gets out by it, and does not go in by one that stands open.
+  - **She turns round on her feet and pulls the door shut facing it** (`getIn()`), here and when she rides along.
+    The user's choices: no turning in a hop, no door shutting behind her back, no jumping about in there.
+  - **The window comes down for her only on this screen** (`visitorWindow`), as the doors open; one the car
+    reports down stays down. She goes over its edge once the glass is down (`paneDown`), not after a time.
+  - **She hangs inside, her body behind the door** (`hoist`), the user's choice over lying on the edge or
+    dangling outside. The door is solid from x 0.70 to 0.80 up to 1.03 m: any farther out, her body is in it and
+    shows through its outside. Her arms reach 15 cm, so she sinks and pulls herself up again by only a little.
+  - Where along the seat she is (`row`) is chosen for the camera, clear of the pillar before the window, and
+    near enough its middle for her ears to clear both. The
+    glass, the lining, the door and its frame are measured off the model, and her ears just clear them.
+- **At home she puts the charger's plug in, and takes it out** (`Wander.fetch()`): as the car reports a
+  cable, she runs round the rear corner, tugs at the hanging cable until the plug comes out of its holder and
+  down on her shoulder, walks it to the car, the cable dragging after her, hops up to the port with it,
+  shoves it as she hangs there and drops off. Mostly 14 to 20 s from the cable to the plug sitting, 27 at the
+  most simulated. **Her feet stay on the floor but for that hop**, the user's choice: carried through the air by
+  the plug on the model's own clip, she looked to be flying.
+  - **Out again she tugs it from the port the same way** (`takeOut()`), takes it to the charger and tosses it up
+    into its holder, twice as high as she is: some 16 to 27 s. She does so off to a side, where the car does
+    not hide her from its front quarter.
+  - **The plug waits for her where it is** (`plugWaits`, `errand`). If she is in the car, on it, in the frunk or
+    off screen, or finds no way in 25 s, it goes by itself, and from wherever it is if she has to let go: the
+    real cable gone the other way again, or someone sitting down to drive. A tap on the way is not taken.
+  - **While she has it the cable is `piglet/Cable.js`'s, not the clip's** (`cableLoose`, `visitorCable`),
+    whose plug never comes near the floor: 30 links that fall, lie on the floor and drag, held at the charger
+    and at the plug, from which the model's 64 joints are placed and turned (`homeFrame.showCable()`).
+    0.6 ms a step in Qt's engine on the dev box (node is several times quicker, and no guide). Each step draws
+    the car again, 550 draw calls with its copies. It ends in the clip's own pose, and is the clip's again
+    (`showClip()`).
+  - **It keeps the model's shape while she only tugs at it**: the real one is stiff and stands in curves, which
+    the links would sink out of. Thrown up after the plug it is slowed more, or it whips about over the car.
+  - **The two poses it starts from and ends in are read off the loaded charger** (`homeFrame.cablePoses()`) once
+    a cable goes in, so a new export needs nothing here but its names, `Lead_00` to `Lead_63` and `Zappi_Plug`.
+    All its joints have one and the same turn at rest: each other turn is how far the cable's own direction
+    has come from there, carried along it without a twist (`frames()`), or it pinches.
+  - **The rear is closed to her at home** (`freeRear`) but for these moves (`byCharger`, `atCharger()`).
+  - **The charger, its plug and its cable hide her there as the car does** (`chargerMask`): its own meshes in her
+    scene, loaded only for the errand. As they first showed on the Pi the whole dashboard stood still for 6 s, in the
+    graphics driver (the swap), and not again after the next start: it looks to be building its shaders, which it
+    then keeps on disk (`~/.cache/mesa_shader_cache`). Not tried with that cache emptied.
+  - **Her paws are put where they hold** (`Body.grasp()`), a two-bone reach that slows toward a straight arm
+    (an elbow that straightens snaps). They reach 13 cm.
+  - The cable's control is out of sight until the plug is in, or back in its holder, as the frunk's is while its
+    lid is hers.
+- **A run has both feet off the floor between steps**, a walk never: a step's `flight` is how much of it
+  its foot is still up at either end.
+- **Now and then she climbs the car** (`Wander.mount()`), if there is a mask and the bonnet is shut: over
+  its front edge, up the bonnet and the windscreen, a sit on the edge of the roof, and down again on her
+  bottom. She goes by the car's height along its middle (`crown`), measured off the model, and each foot by
+  the height where it stands. Tapped up there she waves, or slides down to hide; someone sitting down to
+  drive brings her down at once. The bonnet opening under her stops her as she is (`strand()`), and she
+  fades out and in beside the car.
+- **Now and then she sits down against a door or a wheel and sleeps.** Only the straight steps to and
+  from the car go inside the margin she keeps elsewhere. Asleep she steps 10 times a second, not 30,
+  counted out by `CarView`, as the shared clock runs at the pace of the quickest on it.
+
+She stands 40 to 80 px tall, so her mesh carries two levels of detail, 16 000 and 8 000 triangles of
+its 29 000, and her maps are 512 × 768. At 2 000 triangles an eye and the eyebrows went. Her own
+views nearly always take the lesser (`FrustumCamera`, above). The levels
+join vertices only where position and UV agree, or the shirt's pink would run into the skin.
+
 ## The stats round the car
 
 As in the car: the speed top left, the lock top right (Dazzle's `lock-alt` / `unlock-alt`, amber
@@ -61,8 +237,8 @@ in, the charge port's is **Vapauta** / **Latauskaapeli**, the user's words.
 - **One line length and one side for as long as the view stands still**, worked out once as the
   controls come up (`arrange()`): what is clear of the others, of the card's stats and, where there
   is room, of the car, with each lid shut *and* open, so opening one moves no other. That needs
-  where an open lid takes its point before it is open (`CarPoint.openAt`). While the car turns only
-  the points are followed, and while it stands nothing is.
+  where an open lid takes its point before it is open (`CarPoint.openAt`). As the car sets off turning
+  the points are followed until the controls have faded, and while it stands nothing is.
 - **The trunk's and the charge port's are placed as a pair**: their points stand so close that the best
   place of one can leave the other none, at home above all. With no room for both the trunk's stays, but
   at home the cable's.
@@ -125,35 +301,44 @@ model's, so moving the charger takes a new export, not a change here.
   written into its QML (`boxMin`, `boxMax`): its meshes load only once shown.
 - **Plugging in plays as the car does it**: the port opens (`ChargePort_Open`, 1.1 s), then the plug
   moves over (`connectionProgress` 0 to 1, linearly over the clip's own 3 s, which bends the cable
-  with it). Unplugging is the reverse, the port shutting only once the plug is back in its holder;
-  a door the car reports open stays so. Away from the charger the plug is where it would be, at
+  with it), or Nasu comes and puts it in or takes it out (*Nasu on the floor*). Unplugging is the reverse, the port
+  shutting only once the plug is back in its holder, or out in Nasu's paws; a door the car reports open stays so. Away from the charger the plug is where it would be, at
   once. **The first cable state heard is set, not played** (`cable.settled`, half a second after the
-  car is measured and the charge state known), so a car already plugged in at startup, or a
-  reconnect's snapshot, comes up seated. Each move renders only while it plays.
+  car is measured and the charge state heard from this connection to the backend, `CarCard.chargeStateHeard`), so a
+  car already plugged in at startup, or a cable that went in while the backend was away, comes up seated. Each move renders only while it plays.
 - **While the car charges, a green pulse runs along the cable into the car** every
   `Theme.carPulseIntervalMs` (3 s): a tenth of the cable long, in the battery bar's charging green,
   starting slow at the zappi and speeding up (t²) over `carPulseTravelMs` (1.2 s), the user's pick
-  of four. `fitTether()` swaps the moving lead's own material, `Zappi_Tether`, for `tetherMaterial`
-  (`resources/car/tether.{vert,frag}`), which keeps the model's colour and roughness and adds the
-  pulse at `head`, along the lead's u (0 at the zappi, 1 at the plug). An export whose lead shares
-  the coils' material keeps its cable plain. Only while the plug is in, the charger fully shown and
-  the card live; stepped every `carPulseStepMs`, so 36 redraws a pulse and none between.
+  of four. Only while the plug is in, the charger fully shown and the card live (`pulsing`); stepped
+  every `carPulseStepMs`, so 36 redraws of the window a pulse and none for it between.
+  - **The glow is a view of its own under the car's (`pulseStage`), seen through the cable.** In the
+    car's scene each step drew the car, the charger and their reflection again, 460 draw calls.
+    `fitTether()` gives the moving lead `tetherMaterial` (`tether.frag`): the model's colour and
+    roughness, but while `pulsing` written with alpha 0, so what lies under the car's view shows
+    through the cable and nowhere else. The car's own depth thus decides where the glow is hidden.
+    Under it a second copy of the charger, only its cable shown, is black but for the pulse at
+    `head`, along the lead's u (`pulse.frag`; 0 at the zappi, 1 at the plug). A second copy, as the
+    model's skin and the shared scene would tie it to the car's. The reflection has its own.
+  - On `llvmpipe` (4 threads) a redraw while charging averaged 39 ms and 16 a second, and takes
+    16 ms at the full 24. The Pi's cost is not measured.
+  - An export whose lead shares the coils' material keeps its cable plain (`tetherOf()`).
 - **The lamp is on between sunset and sunrise at the home** (`WeatherUtil.dayness`, the Weather
-  view's sun times, looked at once a minute while at home): its lens glows, and a warm `SpotLight`
-  from the lamp aims at the middle of the car's roof. **The scene's only light, scoped to the car and
-  the charger** (`carPlace`); the floor, the shadow and the studio are untouched. The paint and the
-  glass take it in a `SPOT_LIGHT()` of their own (`paint.frag`'s `lampSheen` / `lampPale`,
-  `glass.frag`'s `lampGlass`), since Qt's default gives a metal paint only a glint the camera
-  rarely sees: the user asked for the light on the car's top, not the floor glow first tried. The
-  first night Qt builds those shaders' lit variants, once. The Pi's cost is not measured.
+  view's sun times, looked at once a minute while at home): its lens glows, and so does the
+  car's glass under it, warm on the roof: the user asked for the light on the car's top, not the floor glow
+  first tried. **The glass works it out by itself** (`glass.frag`, `lampGlow`, from where the lamp hangs,
+  `lampX`…), fitted to what a `SpotLight` gave, which showed on the glass and next to nothing else.
+  **No light of Qt's in the car's scene**: with a single one Qt 6.12 hands every draw call its table of
+  sixteen, value by value on OpenGL ES, and on the Pi turning the car by night fell from 28 pictures a second to
+  10, with the user's own dashboard round it. The four-light table is Qt's to choose, for weak drivers only.
 - **Its front light shows what the real zappi's does** (`chargerLight`, from `Charging.light` through
   `Theme.carChargerLights`; how the backend knows is in `backend/src/myenergi_service/CLAUDE.md`): the
   bolt, and a pool of the same colour on the floor round the pole's foot, since the bolt is a pixel or two
   at rest. The user's pick over the bolt alone, a glow behind the charger and an icon over it. Dark with no
-  car connected, and while the state is not known. While the car charges both brighten as each pulse
-  leaves along the cable (`chargerBeat`), in the pulse's own steps, so they draw no frame of their own.
-  The snow and the studio's pool are drawn before it (`depthBias`): sorted by distance alone, the snow
-  lay over it and all but hid it.
+  car connected, and while the state is not known. While the car charges the pool brightens as each
+  pulse leaves along the cable (`chargerBeat`), in the pulse's own steps, so it draws no frame of its own.
+  It lies in the floor's view, so a step does not draw the car again; the bolt is in the car's scene and
+  keeps still. The snow and the studio's pool are drawn before it (`depthBias`): sorted by distance
+  alone, the snow lay over it and all but hid it.
 
 ## The zoom
 
@@ -191,7 +376,7 @@ on it never drawing farther back.
 - **The camera trails the car as in a driving game** (`RoadGeometry`, `core/CLAUDE.md`): through
   a bend the car turns ahead of it and the camera swings round after, at most 30° behind, and
   the car pulls a metre or two ahead as it speeds up. The roads are drawn in the camera's
-  frame; the car and its shadow sit in a node of their own at `carOffset`, turned by
+  frame; the car and its shadow sit in a node of their own at `carX`, `carZ`, turned by
   `carTurn`. On the plain road, and parked, there is no trailing: both are scaled by `drive` and
   `mapRoad.shown`.
 - **The road is in a view of its own under the car's**, so a step of it draws one flat model and not
@@ -279,7 +464,7 @@ else the symbol's.
   a glow from the top of the card and the studio's exposure up for a moment.
 - **Every particle is placed and moved in the vertex shader** (`resources/car/weather.vert`) from
   its instance's index and the clock alone: one instanced quad per kind (`RandomInstancing`, only
-  for its count), so a step changes one uniform and the CPU does nothing per particle. Only the
+  for its count), so a step changes a few uniforms and the CPU does nothing per particle. Only the
   share shown is drawn (`instanceCountOverride`, which Qt applies without making or uploading the
   table again): light rain parked draws a few hundred of the 6 000 rather than all of them with
   most dropped in the shader, and both views draw each. Each pass
@@ -296,21 +481,28 @@ else the symbol's.
   (to the whole of a ripple) passes through the car's box (`behindCar`). Under the car it is hidden
   only where the car is drawn, so a doubtful case goes there. What falls into the box is gone, as if
   it struck the car.
-- **Stepped every `Theme.carWeatherStepMs` (33 ms) on a `MotionTimer` while `live` and something shows or
-  fades**, as the battery's chevrons are: 30 frames a second while it rains, snows or blows,
-  measured; none in fog alone, with snow lying, or when clear — nor in a dry wind while driving,
+- **Stepped every `Theme.carWeatherStepMs` (50 ms) on a `MotionTimer` while `live` and something shows or
+  fades**, as the battery's chevrons are: 20 frames a second while it rains, snows or blows; none in fog alone, with snow lying, or when clear — nor in a dry wind while driving,
   whose streaks of air are not shown. Every weather value as shown — what falls and blows, the
   wet floor, the snow lying, the fog — is a `Fade` stepped on those steps, from where it was to
   what is wanted over `Theme.carWeatherFadeDuration`: a fade of what falls adds no frames to the
-  steps, the floor's or the fog's alone steps 30 times a second for its 3 s where an animation
+  steps, the floor's or the fog's alone steps 20 times a second for its 3 s where an animation
   would draw 60, and what stops falling fades out still moving; while the card is not live, each
   is set at once. The clock wraps every two hours, so the shader's
-  sines keep their precision. The Pi's cost is not measured.
-- **The weather's frame is handed to the shader** (`carToWorld`, WeatherEffects' `sceneTransform`):
-  for an instanced model Qt gives `MODEL_MATRIX` only the model's own local turn, and the car's
-  turn and place above it go to the instances; read from it, the box round the car and the wind
-  would stay put while the car turns. Turned and moved, never scaled, so its inverse is the turn
-  transposed.
+  sines keep their precision.
+  - **20 steps a second, as the backdrop's**, since each redraws the whole window: at 30
+    rain alone made half as many redraws again. While Nasu walks it goes at her 30. A streak is about as long as it falls in a step
+    (0.35–0.65 m against 0.4), so it still reads as unbroken.
+  - What is the same for every particle at a step, the wind and its gusts' integral, is worked out
+    once in `WeatherEffects.qml` rather than at each vertex.
+  - Drawn at half size the streaks break into dots.
+- **The weather's frame is handed to the shader**, as the car's turn and place (`carTurn`, `carX`,
+  `carZ`): for an instanced model Qt gives `MODEL_MATRIX` only the model's own local turn, and any turn
+  and place above it go to the instances; read from it, the box round the car and the wind would stay
+  put while the car turns.
+- **Everything handed over at each step is a number, the wind of the moment too** (`windX`, `windZ`):
+  read as a vector or a matrix by the eight layers, each leaves a listener behind that every later step
+  has to tell (`../../CLAUDE.md`, *QML ↔ C++ traps*).
 - **Inside an inline `View3D` component, `camera` is the view's own property**, not the scene's
   `camera` id: `WeatherView`'s camera reads `view.camera`. As `camera.z` it binds to itself and
   stands at the car's middle, where nothing shows.
@@ -483,8 +675,10 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
   stay as the lid swings away. The node of the same name without `POI_` takes it.
 - **`View3D.mapFrom3DScene` registers no dependency**, so `toView()` is handed what moves its answer,
   the camera's transform and the view's size, for the calling binding to read.
-- **Driving, they are followed no more** (`CarPoint.node` is null at `drive` 1): no control shows then,
-  and projecting them at each step of the car took two fifths of the GUI thread's time in a drive.
+- **They are followed only while a control is in sight** (`pointsFollowed`, `CarCallouts.inSight`) and
+  not driving: `CarPoint.node` is null otherwise. Projecting them at each step of the car took two fifths
+  of the GUI thread's time in a drive, and at each step of a turn left some forty listeners on the
+  transforms read (`../../CLAUDE.md`, *QML ↔ C++ traps*).
 - **`outline()` is about the car's upper edge**, for the labels to keep off: ten corners from the
   points' heights and the car's box.
 
@@ -499,6 +693,19 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
   66, with nothing that opens, in one mesh, 21. The wheels add a mesh each, and every lamp a subset.
   **The car has no brakes**: a model with discs and calipers took 35 more draw calls a view and 53 k
   more triangles, for parts mostly hidden behind the spokes.
+- **Turning the car is held back by its draw calls**, not by pixels or triangles: on the Pi the render thread
+  is at 100 % of a core with the GPU no more than two thirds busy, so a smaller picture would gain nothing and
+  every part left out does. Turned by a finger there, on the user's own dashboard with everything it has, by night
+  and in rain: 28 pictures a second, none over 80 ms after the last. Fed by day: 28 at home, 26 in rain and 33
+  without the charger, against 16, 16 and 18 with all of it drawn in both views.
+  - **The parts nobody can see with the lids shut are left out** (`insides`), a third of the car's: the insides
+    of the frunk, the trunk and the charge port. The import finds them by drawing the car from all round
+    (`scripts/find-hidden-parts.py`) and writes them into `Car.qml` (`hiddenParts`), each with the lids that show
+    it, and they are drawn from the moment one of those stirs. Not by their names, as some of what is made for a
+    lid shows round its edges. An edited `Car.qml` keeps its line; run the script on it by hand after a change of
+    its models or materials, as it goes by their order. Without the line all of the car is drawn.
+  - **The floor's reflection is gone while the view turns** (`mirrored`), the user's choice, as it is all of the
+    car once more; it fades over 180 ms at either end.
 - **The import adds levels of detail** (`--generateMeshLevelsOfDetail`), which Qt picks
   by the car's size on screen, each camera with its `levelOfDetailBias`. Counted on the dashboard's
   card (indices drawn, three to a triangle): the full car 862 110; driving 29 061; the reflection,
@@ -523,8 +730,8 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
   car, the sun, so the tops are bright and the sides fall into shade, the roof glass carries a
   reflection from end to end, and the glass shows the cabin. `scripts/gen-car-studio.py` draws it
   into `resources/car/studio.hdr` (committed, 53 KB); `probeExposure` 2.4. Load-bearing:
-  - **No lights of its own** but the home charger's lamp by night (*The home charger*). A
-    directional light from the front lit the car evenly and flattened the light from above; the
+  - **No lights of its own**, the home charger's lamp by night neither (*The home charger*, which has what one
+    costs). A directional light from the front lit the car evenly and flattened the light from above; the
     studio alone also spares the shader a light loop.
   - **The studio turns with the car** (`probeOrientation`, yaw + `frontQuarter`): the overhead
     light stays along the roof from every side. Free: under 1 ms a frame while turning on the dev
@@ -588,19 +795,18 @@ on the view (`at`), where it is with its lid shut and open, and whether it faces
   meshes and materials — a second draw of the car, at half the view's size and without MSAA, in
   the car's lesser detail (levels of detail, above) — at 55 % strength,
   fading out over 30 % of the view's height below the wheels, and renders, as the car does, only
-  while the car moves.
+  as the car changes, and not while the view turns (`mirrored`, above).
   - **The scene is a node of its own (`stage`) that both views import**, Qt's way of sharing one
     scene. Owned by the main view and imported by the mirror declared before it, it drew in neither
     view — nothing at all, with no warning.
   - **The mirror is shown by a `ShaderEffect` from its own texture**, and lies itself in an item
-    clipped to nothing. Through a layer of its own it was a frame late, and every change of the car, a
-    pulse along the charger's cable included, redrew the whole window twice. OpenGL's texture begins at the bottom
+    clipped to nothing. Through a layer of its own it was a frame late, and every change of the car
+    redrew the whole window twice. OpenGL's texture begins at the bottom
     row, which the shader is told (`fromBottom`). Hidden, or at opacity 0, a `View3D`
     renders nothing, so its texture stays empty.
 - **A faint pool of light on the floor**, a round textured quad 1.9 car lengths across at opacity
   0.14, as Tesla's car stands on a lit floor; the card shows no beams or rays (the user's choice).
-  It lies a hair below the shadow, so it is the farther of the two transparent quads and drawn
-  under it, and it faces up, so the mirror's camera culls it out of the reflection.
+  It and the snow are in a view of their own under the car's (*Nasu on the floor*).
 - **A soft shadow from a textured quad** under the car, turning with it, instead of a shadow map:
   a lit ground would hide the card behind, and a shadow map is redrawn at every turn.
 - **MSAA**, `antialiasingQuality: Medium`, which asks for 2 samples; Mesa's V3D driver

@@ -22,6 +22,9 @@
  *    Qt redraws the whole window once more after every change of what a live one copies, 40 times
  *    a second for a light that steps 20. It is a texture provider instead, and the map's rounded
  *    corners (items/tesla/TeslaMap.qml) read the same picture.
+ *  - **Opaque where its `base` is**: Qt Quick draws what is opaque front to back, so nothing under it
+ *    is shaded, nor it under the map. Blended over the flat colour, a redraw of the dashboard shaded
+ *    a window's worth of pixels more, one of its five.
  *  - Half floats, so the picture stretched has no steps but the screen's own.
  */
 class SoftLight : public QQuickItem {
@@ -35,6 +38,9 @@ class SoftLight : public QQuickItem {
     Q_PROPERTY(double clock READ clock WRITE setClock NOTIFY clockChanged)
     // A pool's alpha at its middle.
     Q_PROPERTY(double strength READ strength WRITE setStrength NOTIFY strengthChanged)
+    // The one flat colour under the item, laid into the picture, which is then opaque; transparent
+    // for the light alone.
+    Q_PROPERTY(QColor base READ base WRITE setBase NOTIFY baseChanged)
     // The item's pixels a cell of the picture covers.
     Q_PROPERTY(QSizeF cell READ cell NOTIFY cellChanged)
 
@@ -50,6 +56,8 @@ public:
     void setClock(double clock);
     double strength() const { return m_strength; }
     void setStrength(double strength);
+    QColor base() const { return m_base; }
+    void setBase(const QColor &base);
     QSizeF cell() const { return m_cell; }
 
     bool isTextureProvider() const override { return true; }
@@ -60,6 +68,7 @@ signals:
     void tonesChanged();
     void clockChanged();
     void strengthChanged();
+    void baseChanged();
     void cellChanged();
 
 protected:
@@ -89,6 +98,7 @@ private:
     QList<QColor> m_colors;
     double m_clock = 0;
     double m_strength = 1;
+    QColor m_base = Qt::transparent;
     QSizeF m_cell{1, 1};
 
     QImage m_picture;
