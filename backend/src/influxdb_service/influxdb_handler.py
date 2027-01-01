@@ -5,10 +5,14 @@ import numpy as np
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from ..utils.config_parser import get_env
+from .series import Series
 
 _SAFE_ID = re.compile(r'^[A-Za-z0-9_\-]+$')
 
 _HOUR_MS = 3_600_000
+# One query's stretch of a long read: the client parses a reply on the event loop, about
+# 0.1 s a week on the Pi, and a year at once would hold up every other service.
+_STEP_MS = 7 * 24 * _HOUR_MS
 
 logger = logging.getLogger("influxdb_service.influxdb_handler")
 
@@ -221,6 +225,36 @@ class InfluxDBHandler:
         table = await self.__single_table(
             query, f"charger history read failed for {data_property_id}")
         return None if table is None else self.__as_series(table)
+
+    async def read_history(
+        self, state_ids: list[str], number_ids: list[str], start_ms: int, end_ms: int
+    ) -> tuple[list[list], list[Series]]:
+        '''
+        Reads several logged fields over a long stretch, in steps (_STEP_MS).
+        Arguments:
+            state_ids (list[str]): Enum fields, e.g. Gear.
+            number_ids (list[str]): Numeric fields.
+            start_ms (int): Start, epoch-ms UTC.
+            end_ms (int): End, epoch-ms UTC.
+        Returns:
+            tuple: For each enum field [(timestamp_ms, state), ...] ascending, and for each
+                numeric one its Series; a field with nothing logged has an empty one.
+        '''
+        states = [[] for _ in state_ids]
+        numbers = [[] for _ in number_ids]
+        for step_ms in range(start_ms, end_ms, _STEP_MS):
+            window = (to_flux_time(step_ms), to_flux_time(min(step_ms + _STEP_MS, end_ms)))
+            for field_id, history in zip(state_ids, states):
+                history += await self.read_value_string_history(field_id, *window) or []
+            for field_id, parts in zip(number_ids, numbers):
+                result = await self.read_tesla_data_property(field_id, *window)
+                if result is not None:
+                    parts.append(result[1:])
+        return states, [
+            Series(*(np.concatenate(column) for column in zip(*parts))) if parts
+            else Series(np.array([], dtype=np.int64), np.array([]))
+            for parts in numbers
+        ]
 
     async def read_grid_import_kwh_hourly(self, start_ms: int, end_ms: int) -> dict | None:
         '''
