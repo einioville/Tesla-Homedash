@@ -15,8 +15,9 @@ Node {
         const p = Body.animate(frame, Motion.clips)
         root.eulerRotation = Qt.vector3d(frame.tilt * 180 / Math.PI, 0, 0)
         hips.position = Qt.vector3d(p.hips.x, p.hips.y, p.hips.z)
-        blink_L.scale = Qt.vector3d(1, p.eye, 1)
-        blink_R.scale = blink_L.scale
+        const lids = Qt.vector3d(1, p.eye, 1)
+        blink_L.scale = lids
+        blink_R.scale = lids
         chest.rotation = rotationFor(p.upper[0])
         head.rotation = rotationFor(p.upper[1])
         ear_L.rotation = rotationFor(p.upper[2])

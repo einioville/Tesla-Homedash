@@ -1167,6 +1167,10 @@ Item {
     readonly property bool visitorMasked: maskFrame.ready
                                           && (visitorDoor >= 0 || (visitor.item?.byCharger ?? false) || (visitor.item?.y ?? 0) > 0 || doorFL.swing > 0
                                               || doorFR.swing > 0 || doorRL.swing > 0 || doorRR.swing > 0)
+    // Whether she is in the car with the glass and the doors by her shut. The floor mirrors next to nothing of her
+    // then (21 pixels, by 11 of 255 at the most), and without that view the mask is drawn once a step, not twice.
+    readonly property bool visitorBehindGlass: (visitor.item?.inside ?? false) && paneRL.swing === 0
+                                               && paneRR.swing === 0 && doorRL.swing === 0 && doorRR.swing === 0
     readonly property bool visitorWaits: visitorStays && visitorRides && maskFrame.ready && visitor.item !== null
 
     onDriveChanged: {
@@ -1769,7 +1773,7 @@ Item {
             mirrored: true
             wholeWidth: mirror.explicitTextureWidth
             wholeHeight: mirror.explicitTextureHeight
-            visible: mirror.visible && root.visitorShown > 0
+            visible: mirror.visible && root.visitorShown > 0 && !root.visitorBehindGlass
             environment: Scenery {}
         }
 
@@ -1794,7 +1798,7 @@ Item {
 
         property var source: mirror
         property var visitor: visitorMirror
-        property real visitorShown: root.visitorShown
+        property real visitorShown: visitorMirror.visible ? root.visitorShown : 0
         property real visitorInFront: root.visitorInFront ? 1 : 0
         property real visitorX: visitorMirror.part.x / visitorMirror.wholeWidth
         property real visitorY: visitorMirror.part.y / visitorMirror.wholeHeight

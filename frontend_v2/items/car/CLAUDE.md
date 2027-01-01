@@ -48,6 +48,8 @@ bundled; the car and the charger stay outside git.
     views have, takes every model at its coarsest level, whatever the bias. The lid was then a few large
     polygons, and she showed past its real edge. That makes up to 97 000 triangles a view while it shows,
     which adds about half to the GPU's binning, and the Pi still holds her 30 steps.
+  - **Behind shut glass she has no reflection** (`visitorBehindGlass`), which is where she waits longest: it does
+    not show, and without it the mask is drawn in one view.
   - Without it, or if it does not load, she keeps to the floor and fades out while a side door is open.
 - **The floor's pool and snow are a view of their own under both**, or they would be drawn over her behind
   the car. It has no studio (`Scenery`), as nothing in it is lit: the studio turns with the car, and would

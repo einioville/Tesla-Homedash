@@ -399,13 +399,15 @@ function animate(f, clips) {
     // breaths since she came as she falls asleep.
     const seatedPose = () => toward(() => seatedAwake(breath), () => asleep(Math.sin(f.age * 1.7)), f.sleep);
     const moving = () => toward(() => acted(f, clips, run ? 0 : gait), () => running(k, t), run ? f.active : 0);
-    let upper = toward(moving, seatedPose, f.sit);
+    // At the window nothing of that shows, and it is not worked out.
+    const held = Math.min(1, f.ledge * 3.4 + f.over * 8);
+    let upper = held < 1 ? toward(moving, seatedPose, f.sit) : atWindow(f);
     upper = toward(() => upper, () => hiding(f.age), f.crouch);
     upper = toward(() => upper, () => leaning(Math.sign(f.lean)), Math.abs(f.lean));
     const at = k.kind === "greet" ? t : k.waved || 0;
     const wave = k.kind === "greet" || k.kind === "lower"
                ? Wander.smooth(at * 7) * Wander.smooth((1 - at) * 7) * (k.kind === "greet" ? 1 : 1 - Wander.smooth(t)) : 0;
-    upper = toward(() => upper, () => atWindow(f), Math.min(1, f.ledge * 3.4 + f.over * 8));
+    upper = toward(() => upper, () => atWindow(f), held < 1 ? held : 0);
     upper = toward(() => upper, pulling, f.pull);
     upper = toward(() => upper, () => straining(f), f.effort);
     if (wave) {
