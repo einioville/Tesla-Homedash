@@ -226,6 +226,67 @@ class InfluxDBHandler:
             query, f"charger history read failed for {data_property_id}")
         return None if table is None else self.__as_series(table)
 
+    async def read_charger_rises(
+        self, data_property_id: str, time_start: str, time_end: str
+    ) -> tuple | None:
+        '''
+        Reads when and by how much a charger accumulator rose, leaving out the readings
+        between: ChargeAdded is logged every poll, charging or not, so a month of it is ten
+        times the points that say anything. A fall is the next charge starting over, never
+        energy. InfluxDB takes the differences, so the client parses only what is left.
+        Arguments:
+            data_property_id (str): The property id (InfluxDB "id" tag). Validated
+                against _SAFE_ID before interpolation.
+            time_start (str): Flux range start (RFC3339).
+            time_end (str): Flux range stop (RFC3339).
+        Returns:
+            tuple | None: (count, timestamps_ms (int64), rises (float64)), each at the
+                reading that showed it, or None when unreachable or nothing rose.
+        '''
+        if not _SAFE_ID.match(data_property_id):
+            raise ValueError(f"Invalid data_property_id: {data_property_id!r}")
+
+        query = f'from(bucket:"{self.__bucket}")'
+        query += f"\n  |> range(start: {time_start}, stop: {time_end})"
+        query += '\n  |> filter(fn: (r) => r["_measurement"] == "myenergi_data")'
+        query += f'\n  |> filter(fn: (r) => r["id"] == "{data_property_id}")'
+        query += '\n  |> filter(fn: (r) => r["_field"] == "value_float")'
+        query += '\n  |> keep(columns: ["_time", "_value"])'
+        query += '\n  |> sort(columns: ["_time"])'
+        query += '\n  |> difference()'
+        query += '\n  |> filter(fn: (r) => r["_value"] > 0.0)'
+
+        table = await self.__single_table(
+            query, f"charger rises read failed for {data_property_id}")
+        return None if table is None else self.__as_series(table)
+
+    async def read_first_time(self, measurement: str, data_property_id: str) -> int | None:
+        '''
+        When a property was logged for the first time.
+        Arguments:
+            measurement (str): "tesla_data" or "myenergi_data". Code-generated.
+            data_property_id (str): The property id (InfluxDB "id" tag). Validated
+                against _SAFE_ID before interpolation.
+        Returns:
+            int | None: Epoch-ms UTC, or None when unreachable or never logged.
+        '''
+        if not _SAFE_ID.match(data_property_id):
+            raise ValueError(f"Invalid data_property_id: {data_property_id!r}")
+
+        query = f'from(bucket:"{self.__bucket}")'
+        query += "\n  |> range(start: 0)"
+        query += f'\n  |> filter(fn: (r) => r["_measurement"] == "{measurement}")'
+        query += f'\n  |> filter(fn: (r) => r["id"] == "{data_property_id}")'
+        query += '\n  |> filter(fn: (r) => r["_field"] == "value_float")'
+        query += '\n  |> keep(columns: ["_time", "_value"])'
+        query += '\n  |> first()'
+
+        table = await self.__single_table(
+            query, f"first-time read failed for {data_property_id}")
+        if table is None or not table.records:
+            return None
+        return int(table.records[0].get_time().timestamp() * 1000)
+
     async def read_history(
         self, state_ids: list[str], number_ids: list[str], start_ms: int, end_ms: int
     ) -> tuple[list[list], list[Series]]:

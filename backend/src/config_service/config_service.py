@@ -406,7 +406,7 @@ SETTINGS_SCHEMA: list[dict] = [
                         "step": 0.001,
                         "nullable": True,
                         "apply": "hook",
-                        "hooks": ["charging"],
+                        "hooks": ["charging", "recap"],
                     },
                     {
                         "key": "spotPrice.marginCentsPerKwh",
@@ -418,7 +418,7 @@ SETTINGS_SCHEMA: list[dict] = [
                         "max": 20.0,
                         "step": 0.05,
                         "apply": "hook",
-                        "hooks": ["spot_price"],
+                        "hooks": ["spot_price", "recap"],
                     },
                     {
                         "key": "spotPrice.vatPercent",
@@ -430,7 +430,7 @@ SETTINGS_SCHEMA: list[dict] = [
                         "max": 100.0,
                         "step": 0.5,
                         "apply": "hook",
-                        "hooks": ["spot_price"],
+                        "hooks": ["spot_price", "recap"],
                     },
                 ],
             },

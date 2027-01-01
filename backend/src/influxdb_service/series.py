@@ -80,6 +80,10 @@ class Series:
         self.__times = times
         self.__values = values
 
+    def __len__(self) -> int:
+        '''How many readings there are.'''
+        return len(self.__times)
+
     def held(self, at_ms: int) -> float:
         '''
         The last value at or before a moment, NaN when there is none.

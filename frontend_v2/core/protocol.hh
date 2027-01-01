@@ -176,6 +176,10 @@ inline constexpr quint8 CHARGER_HISTORY = 0x87;      // B->F: id(len(2B)+UTF-8)+
 // allIn the VAT+margin estimate; hourStartMs is the UTC start of the priced hour.
 inline constexpr quint8 SPOT_PRICE_STREAM = 0x88;    // B->F: status(1B)+hour_start_ms(8B)+spot(8B double)+all_in(8B double)
 
+// The Kooste view's month (RecapData). Year 0 asks for the month going on.
+inline constexpr quint8 RECAP_GET_MONTH = 0x8A;      // F->B: year(2B) + month(1B)
+inline constexpr quint8 RECAP_MONTH = 0x8B;          // B->F: status(1B) + len(4B) + UTF-8 JSON (recap.py month_recap(), plus first, current, asked)
+
 // Runtime configuration (the Options view): a request/response pair plus two
 // commands. Both JSON bodies are len(4B) + UTF-8 (the CHARGER_RAW_JSON idiom)
 // because the schema is variable-shaped and these packets are rare. A successful

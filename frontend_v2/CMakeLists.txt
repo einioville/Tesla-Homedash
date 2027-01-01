@@ -128,6 +128,8 @@ qt_add_executable(appfrontend_v2
     core/map/basemapstatus.cpp
     core/charging/chargingdata.hh
     core/charging/chargingdata.cpp
+    core/recap/recapdata.hh
+    core/recap/recapdata.cpp
     core/media/mediaimagecache.hh
     core/media/mediaimageprovider.hh
     core/media/mediadata.hh
@@ -164,6 +166,7 @@ qt_add_qml_module(appfrontend_v2
         views/MapView.qml
         views/TripsView.qml
         views/ChargingView.qml
+        views/RecapView.qml
         views/SettingsView.qml
         views/WeatherView.qml
         items/settings/SettingRow.qml
@@ -223,6 +226,10 @@ qt_add_qml_module(appfrontend_v2
         items/charging/GridPhaseGraph.qml
         items/charging/ChargerFault.js
         items/charging/ChargerFaultPopup.qml
+        items/recap/MonthStrip.qml
+        items/recap/DayGraph.qml
+        items/recap/RecapValue.qml
+        items/recap/EnergySplit.qml
         items/history/PropertySelector.qml
         items/history/RangeSelector.qml
         items/history/DateTimePicker.qml
@@ -412,6 +419,7 @@ qt_add_resources(appfrontend_v2 "app_resources"
         resources/icons/arrow_right.svg
         resources/icons/camera.svg
         resources/icons/check.svg
+        resources/icons/calendar_bars.svg
         resources/icons/charger.svg
         resources/icons/dots.svg
         resources/icons/chart_line.svg

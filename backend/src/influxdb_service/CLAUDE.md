@@ -11,7 +11,9 @@ History graph with a flat line). For the myenergi charger it adds `write_charger
 `{utc_hour_ms: kwh}` map; the month home-import total is `sum(...)` and the spot-cost path dots it
 with hourly prices). Read failures degrade to `None` rather than crashing the app. **Talks to:**
 InfluxDB, `Vehicle`. `read_history` reads several fields over a long stretch in steps of a week (the
-range estimate's year), since the client parses a reply on the event loop. *Flux queries interpolate `data_property_id` via
+range estimate's year, a recap's month), since the client parses a reply on the event loop;
+`read_charger_rises` has InfluxDB take an accumulator's differences, a tenth of the points; and
+`read_first_time` is when a field was first logged. *Flux queries interpolate `data_property_id` via
 f-strings gated by the `_SAFE_ID` regex `^[A-Za-z0-9_\-]+$` — keep the guard; it is the only thing preventing injection if
 non-config input ever reaches these paths.*
 

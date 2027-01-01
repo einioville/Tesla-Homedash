@@ -494,6 +494,19 @@ and builds the Shapes' geometry, so no fix is ever a JavaScript value.
 - **`positionAt(t)`** answers the fix nearest a time, with the bearing toward the next, for the Trips
   map's inspect arrow — the reason a fix keeps its `ts`.
 
+## `Recap` — `recap/recapdata.{hh,cpp}`
+
+The Kooste view's month (`views/RecapView.qml`, `items/recap/`), a request and a reply of its own; what
+the figures mean is the backend's (`backend/src/recap_service/CLAUDE.md`).
+
+- **`year` and `month` change at the tap, `data` with the answer**, a few seconds later the first time on
+  the Pi. Until then, and after a failure, `ready` is false and the view dims what it still shows: it is
+  another month's than the title says.
+- **Only the reply to the latest request counts**, told by the request it repeats (`asked`). Quick taps
+  pass several months, and a failure of one on the way must not be taken for the one on show.
+- **The view asks as it is built**, in the background after startup, and each time it opens: the month is
+  there at the first opening, and refreshed behind it at the next.
+
 ## `TeslaFields` — `tesla/teslafieldeditor.{hh,cpp}`
 
 The telemetry-field table (#29), the `teslaProperties` widget of the backend's *Tesla ›

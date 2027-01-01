@@ -18,6 +18,7 @@ from .media_service.spotify_auth_service import SpotifyAuthService
 from .media_service.spotify_device_service import SpotifyDeviceService
 from .myenergi_service.myenergi_service import MyEnergiService
 from .range_service.range_service import RangeService
+from .recap_service.recap_service import RecapService
 from .server.server import Server
 from .system_service.log_level import LogLevel
 from .system_service.log_files import LogFiles
@@ -787,6 +788,10 @@ async def main():
     spot_price_service = SpotPriceService(server=server, config=config, provider=spot_provider)
     logger.debug("Spot price service initialized")
 
+    # The Kooste view's months, worked out from the logged history when asked for.
+    recap = RecapService(server=server, influx_handler=influx_handler, config=config, spot_provider=spot_provider)
+    logger.debug("Recap service initialized")
+
     # MyEnergi (Zappi) charger streaming + logging: optional. Absent credentials -> the
     # service is not started (a deployment without a charger still runs), while the
     # charging handlers above stay registered so the frontend view degrades to an empty
@@ -942,7 +947,8 @@ async def main():
             ["Matkan vähimmäispituus", f"{float(trip['min_trip_distance_km']):g} km"],
         ]}
 
-    system_status.register_probe("trips", "Matkat", _trips_health, loggers=("trip_service",))
+    system_status.register_probe("trips", "Matkat", _trips_health,
+                                 loggers=("trip_service", "recap_service"))
     system_status.register_probe("range", "Toimintamatka", range_service.health,
                                  loggers=("range_service",))
     system_status.register_probe("auth", "Kirjautuminen", auth.health, loggers=("auth_service",))
@@ -965,6 +971,7 @@ async def main():
     config_service.register_hook("trip", trip_loader.apply_config)
     config_service.register_hook("charging", charging_loader.apply_config)
     config_service.register_hook("spot_price", spot_provider.apply_config)
+    config_service.register_hook("recap", recap.apply_config)
     config_service.register_hook("spotify", mm.apply_config_spotify)
     config_service.register_hook("media", mm.apply_config_media)
     config_service.register_hook("audio", audio.apply_config)
@@ -1023,6 +1030,7 @@ async def main():
     _register_handlers(
         server, mm, vehicle, trip_loader, charging_loader, config, config_service
     )
+    server.register_handler(protocol.RECAP_GET_MONTH, recap.handle_get_month)
     server.register_handler(protocol.DISPLAY_SET_POWER, display.handle_set_power)
     server.register_handler(protocol.MEDIA_SPECTRUM_WATCH, spectrum.handle_watch)
     server.register_handler(protocol.SPOTIFY_AUTH_GET_URL, spotify_auth.handle_get_url)

@@ -95,6 +95,8 @@ with inbound messages capped at `MAX_PREAUTH_MSG_SIZE` (4 KB) — `../auth_servi
 | `0x86` | CHARGER_GET_HISTORY | F→B | `range_code(1B) + id_len(2B)+id + start_ms(8B) + end_ms(8B)` |
 | `0x87` | CHARGER_HISTORY | B→F | `id_len(2B)+id + status(1B) + count(4B)` + count×(`ts_ms(8B)+value(8B double)`) — reads `myenergi_data` |
 | `0x88` | SPOT_PRICE_STREAM | B→F | live spot price broadcast: `status(1B) + hour_start_ms(8B) + spot(8B double) + all_in(8B double)` (raw wholesale + VAT/margin all-in €/kWh; both NaN when status 0) |
+| `0x8A` | RECAP_GET_MONTH | F→B | `year(2B) + month(1B)` — the Kooste view's month; year 0 asks for the one going on |
+| `0x8B` | RECAP_MONTH | B→F | `status(1B) + len(4B) + JSON` — `{year, month, days, upto, km[], battery[], charger[], loss[], drivenKm, whPerKm, chargerKwh, batteryKwh, lossKwh, lossPercent, costEur, eurPer100Km, shares{driving, parked, loss?}, meteredSince, first[y, m], current[y, m], asked[y, m]}`, a list with a value for each day so far and `null` for what cannot be known; on an error `asked` alone. To the requester only (`../recap_service/CLAUDE.md`) |
 | `0x90` | CONFIG_GET_SCHEMA | F→B | (empty) — request the editable-settings schema + values |
 | `0x91` | CONFIG_SCHEMA | B→F | `status(1B) + len(4B) + UTF-8 JSON` — `{"path":<config path>,"startedAt":<epoch-ms of this backend process>,"groups":[{id,label,icon,sections:[{id,label,status?,settings:[…]}]}]}` |
 | `0x92` | CONFIG_SET | F→B | `len(4B) + UTF-8 JSON` — `{"key": <dotted>, "value": <json>}` |
