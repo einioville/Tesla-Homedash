@@ -57,10 +57,13 @@ bundled; the car and the charger stay outside git.
   where a side door opens and swings, she is `astray`: she fades out and comes back beside the car.
 - **She rides along** (`visitorRides`), if there is a mask, always in the back, the user's choice: one that
   got out of the driver's seat and in behind it looked wrong. As someone sits down in the driver's seat she
-  runs to the nearer back door and climbs in; out again 3 s after they leave without driving. She is aboard
-  once the car is driven, and gets out after it has parked, as the first side door opens or after 20 s with
-  none, by the door she got in by (`visitorSeat`), or by the other back door if that is the one that opened.
-  Getting in takes her about 13 s, and a car seldom sets off within 10 of its driver sitting down; if it
+  runs to the nearer back door and climbs in, and is seen at a window until the car leaves Park
+  (`Wander.ride()`): the one on the side the card shows, over the seat to it if she got in on the other or the car
+  is turned (`changeSides()`). A tap there has her wave. Out again (`hopOut()`) 3 s after the driver leaves without
+  driving, or once she has waited 90 s (`visitorPatience`), as for someone who only sits there. She is aboard once
+  the car is driven, unseen from then on, and gets out after it has parked, as the first side door opens or after
+  20 s with none, by the door she was last at (`visitorSeat`), or by the other back door if that is the one that
+  opened. Getting in takes her about 13 s, and a car seldom sets off within 10 of its driver sitting down; if it
   does, she fades out and has come along.
   - **A door that opens for her opens only on this screen** (`visitorDoor`): it asks the car for nothing.
     One the car reports open stays open, and one it reports shut waits the few seconds until she is
@@ -118,7 +121,7 @@ frunk and the start a tap gives her.
   its glass, or rolls it down and hangs from its edge by her paws, her head up over it (`airing`). Tapped, she always
   rolls it down, as her wave is hard to see through the glass, and by chance hangs from it or stands at it on her
   toes: flat on her feet she is too short for her paw to show over the edge. A tap in there has her wave; someone
-  sitting down to drive has her sit down and ride along.
+  sitting down to drive has her come in from the window's edge and stay for the ride.
   - **She turns round on her feet and pulls the door shut facing it** (`getIn()`), here and when she rides along.
     The user's choices: no turning in a hop, no door shutting behind her back, no jumping about in there.
   - **The window comes down for her only on this screen** (`visitorWindow`), as the doors open; one the car

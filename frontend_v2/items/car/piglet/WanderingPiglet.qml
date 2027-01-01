@@ -66,11 +66,10 @@ Node {
         Wander.restart(outing, Wander.start(outing))
         advance(0)
     }
-    // In the car, out of sight, until alight().
+    // In the car at once, until alight() or hopOut(); for the caller, while she is out of sight.
     function ride() {
         outing.cable = null
-        Wander.restart(outing, outing.here)
-        outing.aboard = true
+        Wander.putIn(outing, eye())
         advance(0)
     }
     // Out of the back of the car by one of its doors, and into it by the nearer.
@@ -80,6 +79,10 @@ Node {
     }
     function board() {
         Wander.want(outing)
+    }
+    // Out again from the window she waits at, as the car did not leave.
+    function hopOut() {
+        Wander.hopOut(outing)
     }
     // The driver left again before she was in.
     function stay() {

@@ -1057,7 +1057,7 @@ Item {
     // elsewhere where the rear closes round her, and without the mask while a side door is open.
     readonly property bool visitorStays: parked && ready && drive === 0
     readonly property bool visitorWelcome: visitorStays && visitor.item !== null && !visitor.item.astray
-                                           && !visitor.item.aboard
+                                           && !(visitor.item.aboard && visitorArrived)
                                            && (maskFrame.ready || !(driverDoorOpen || passengerDoorOpen
                                                                     || rearLeftDoorOpen || rearRightDoorOpen))
     property real visitorShown: visitorWelcome ? 1 : 0
@@ -1116,14 +1116,19 @@ Item {
     }
 
     // She rides along, always in the back: in the car when it is driven, out of it once it has parked and
-    // into it as someone sits down to drive. Out as the first door opens after a drive, 20 s after the car
-    // parked with every door shut, or 3 s after the driver left again without driving; by the back door she
-    // got in by, which opens for her on this screen alone, or by the other if that is the one that opened. Only with the mask, as the car has to hide her in its doorway.
+    // into it as someone sits down to drive, where she shows at a window until it leaves. Out as the first door
+    // opens after a drive or 20 s after the car parked with every door shut (`visitorArrived`, unseen until then), by
+    // the back door she was last at, which opens for her on this screen alone, or by the other if that is the one that
+    // opened. Without a drive, 3 s after the driver left again, or once her patience is at an end. Only with the
+    // mask, as the car has to hide her in its doorway.
     property bool visitorRides: false
     property bool visitorArrived: false
     property int visitorSeat: 2
     // The first side door to open since the car parked, though the camera is still on its way back.
     property int visitorExit: -1
+    // How long she waits in the car for it to leave, in ms. Of 748 drives in the car's log, 93 % set off within 90 s
+    // of the driver sitting down.
+    readonly property int visitorPatience: 90000
     readonly property bool visitorMayRide: maskSource.toString() !== "" && mask.status !== Loader3D.Error
     readonly property int visitorDoor: visitor.item?.door ?? -1
     readonly property real visitorLid: visitor.item?.lid ?? 0
@@ -1167,8 +1172,10 @@ Item {
     onDriveChanged: {
         if (drive > 0 && visitorMayRide) {
             // Left behind, she has come along on the side the card shows as it rests.
-            if (!visitorRides)
-                visitorSeat = visitor.item?.inside ? visitor.item.outing.seat : 2
+            if (visitor.item?.inside)
+                visitorSeat = visitor.item.outing.seat
+            else if (!visitorRides)
+                visitorSeat = 2
             visitorArrived = true
             visitorRides = true
             if (!parked)
@@ -1178,6 +1185,7 @@ Item {
     onVisitorMayRideChanged: {
         if (!visitorMayRide && visitorRides) {
             visitorRides = false
+            visitorArrived = false
             visitor.item?.reappear()
         }
     }
@@ -1207,22 +1215,25 @@ Item {
     function doorOpened(door: int) {
         if (parked && visitorExit < 0)
             visitorExit = door
-        letVisitorOut(door)
+        if (visitorArrived || !driverSeated)
+            letVisitorOut(door)
     }
     function letVisitorOut(door: int) {
-        if (!visitorWaits || (!visitorArrived && driverSeated))
+        if (!visitorWaits)
             return
-        const seat = door < 2 ? visitorSeat : door
         visitorRides = false
         // Off screen a moment later, once she has heard which doors stand open.
-        if (live)
-            visitor.item.alight(seat)
-        else
+        if (!live)
             Qt.callLater(() => visitor.item?.reappear())
+        else if (visitorArrived)
+            visitor.item.alight(door < 2 ? visitorSeat : door)
+        else
+            visitor.item.hopOut()
+        visitorArrived = false
     }
     Timer {
-        interval: root.visitorArrived ? 20000 : 3000
-        running: root.visitorWaits && (root.visitorArrived || !root.driverSeated)
+        interval: root.visitorArrived ? 20000 : root.driverSeated ? root.visitorPatience : 3000
+        running: root.visitorWaits
         onTriggered: root.letVisitorOut(root.visitorSeat)
     }
 
