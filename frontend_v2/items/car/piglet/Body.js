@@ -226,13 +226,13 @@ function reachFor(ahead, below, tipped) {
 }
 
 // On the back seat with her paws on the window's edge; for an `over` of 1 she hangs from it by them, her head up
-// over it, swaying a little.
+// over it, swaying a little, and for one of .5 she is on her toes.
 function atWindow(f) {
     const chest = 6 * (1 - f.over), tipped = f.tilt + chest * pi / 180, high = shoulder * Wander.size;
     const ahead = Wander.cabin.edge[0] - Math.abs(f.x) - high * Math.sin(tipped);
     const below = f.y + high * Math.cos(tipped) - Wander.cabin.edge[1];
     const arms = Wander.mix(-50, reachFor(ahead, below, tipped), Wander.smooth(Math.max(f.ledge, f.over) * 3));
-    const sway = 3.5 * f.over * Math.sin(f.age * 1.5), up = Wander.smooth(f.over * 2);
+    const sway = 3.5 * f.over * Math.sin(f.age * 1.5), up = Wander.smooth(1.25 * f.over);
     return posed({
         chest: [chest, 0, sway],
         head: [-tipped * 150 / pi, 0, -1.4 * sway],

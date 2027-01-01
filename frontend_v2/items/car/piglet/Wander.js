@@ -13,7 +13,7 @@ var hipOffset = .057188;
 var legLength = .106646;
 var ankleHeight = .03219 - .00110029;
 var stance = hipOffset * size;
-var reactions = ["wave", "hide", "stow"];
+var reactions = ["wave", "hide", "stow", "lounge"];
 // Four steps, the two end ones half steps, fit between here and where she sits against a door.
 var doorstep = 1.386;
 var rearLimit = -1.29;
@@ -60,7 +60,8 @@ var doorways = [front, front, back, back];
 // her paws hold of the window's lower edge.
 var cabin = { window: [.43, .57], edge: [.72, 1.07] };
 // Up from there to hang from that edge by her paws with the window down, over the way: x, height and how far
-// she tips. Her body stays inside the door, which is solid from x .7 to .8, with only her head over it.
+// she tips. Halfway she is up on her toes, as much as her paw needs to clear the edge as she waves. Her body
+// stays inside the door, which is solid from x .7 to .8, with only her head over it.
 var hoist = [[0, .43, .57, 0], [.5, .47, .63, .1], [1, .5, .69, .33]];
 // To the home charger's cable and back, as if on the car's left: from where the rear begins round the corner to
 // before the cable.
@@ -163,8 +164,9 @@ function create() {
         restAfter: 20,
         climbAfter: 40,
         loungeAfter: 70,
-        // Whether she rolls the window down this time in there.
-        airing: false,
+        // How far up at the open window she pulls herself this time in there, along `hoist`: on her toes at .5,
+        // hanging from its edge at 1. With 0 it stays shut.
+        airing: 0,
         // How far along the seat she is in there.
         row: -.82,
         barred: false,
@@ -957,24 +959,47 @@ function getIn(s, door, seat) {
     s.seat = door;
 }
 
-// Now and then she spends a while in the back of the car, on the side the card shows: a look out of the window
-// and a wave.
+// The back door on the side the card shows, or -1 where she would be hard to see at its window: from ahead or
+// behind, or with the window off the card.
+function loungeDoor(eye) {
+    if (Math.abs(eye.x) < .4 * Math.hypot(eye.x, eye.z)
+            || !inView(Math.sign(eye.x) * cabin.edge[0], cabin.edge[1], -.78, .2, eye))
+        return -1;
+    return eye.x > 0 ? 2 : 3;
+}
+
+// Now and then she spends a while in the back of the car: a look out of the window and a wave.
 function lounge(s, eye) {
-    if (s.barred || s.age < s.loungeAfter || Math.random() >= 1 / 3)
-        return false;
-    // From ahead or behind she would be hard to see in there.
-    if (Math.abs(eye.x) < .4 * Math.hypot(eye.x, eye.z))
-        return false;
-    const door = eye.x > 0 ? 2 : 3;
-    const path = route(s, doorPlace(door, "clear"));
+    return !s.barred && s.age >= s.loungeAfter && Math.random() < 1 / 3 && visit(s, eye, "walk");
+}
+
+// Tapped, she runs to it.
+function hopIn(s, eye) {
+    if (s.barred || !visit(s, eye, "run")) {
+        s.lastReaction = "wave";
+        answer(s, eye);
+        return;
+    }
+    s.reaction = "lounge";
+}
+
+function visit(s, eye, kind) {
+    const door = loungeDoor(eye), path = door < 0 ? null : route(s, doorPlace(door, "clear"));
     if (!path)
         return false;
     s.loungeAfter = s.age + 240;
-    s.airing = Math.random() < .5;
-    // Clear of the pillar that stands before the window from where the camera is.
-    s.row = eye.z > 0 ? -.82 : -.73;
-    travel(s, path, "walk");
-    s.after = s => {
+    // An answer to a tap is given at the open window: through the glass her wave is hard to see.
+    s.airing = Math.random() < .5 ? 1 : s.reaction ? .5 : 0;
+    // Clear of the pillar that stands before the window from where the camera is: with her waving paw too, which
+    // leaning out as she hangs brings past it.
+    s.row = eye.z < 0 ? -.73 : s.airing === .5 ? -.93 : -.82;
+    travel(s, path, kind);
+    s.after = (s, eye) => {
+        // The car was turned on her way: her answer would be at a window nobody sees.
+        if (s.reaction && loungeDoor(eye) !== door) {
+            answer(s, eye);
+            return;
+        }
         s.seat = door;
         const side = door % 2 ? -1 : 1;
         getIn(s, door, place(side * cabin.window[0], s.row, side * pi / 2, cabin.window[1]));
@@ -996,15 +1021,16 @@ function lookOut(s) {
         if (s.airing) {
             still(s, 1, "window");
             // Not before the glass is out of her way.
-            pullUp(s, 1, 1.8).pane = true;
+            pullUp(s, s.airing, .6 + 1.2 * s.airing).pane = true;
         } else {
             still(s, .8, "window", 0, {ledge: .3});
         }
-        still(s, 2.5 + 2 * Math.random(), "window");
+        // Tapped, she has an answer to give first.
+        still(s, s.reaction ? .4 : 2.5 + 2 * Math.random(), "window");
         greet(s);
         still(s, 6 + 6 * Math.random(), "window");
         if (s.airing) {
-            pullUp(s, 0, 1.6);
+            pullUp(s, 0, .6 + s.airing);
             s.queue.forEach(k => k.window = true);
         } else {
             still(s, .6, "window", 0, {});
@@ -1013,9 +1039,9 @@ function lookOut(s) {
     s.after = s => getOut(s, s.seat);
 }
 
-// Up by her paws to hang from the window's edge, for an `over` of 1, or down from it.
+// Up by her paws on the window's edge, as far along `hoist` as `over`, or down from it.
 function pullUp(s, over, seconds) {
-    const p = hoist[over ? hoist.length - 1 : 0], side = s.seat % 2 ? -1 : 1;
+    const p = hoist.find(at => at[0] === over), side = s.seat % 2 ? -1 : 1;
     const to = place(side * p[1], s.row, s.here.yaw, p[2]);
     to.over = over;
     const k = {kind: "hoist", a: s.here, b: to, duration: seconds, gaze: 0};
@@ -1480,7 +1506,7 @@ function wayDown(s) {
 
 // What a tap has her do, by `reaction`.
 function replyTo(s) {
-    return {wave: answer, hide: hide, stow: stow}[s.reaction];
+    return {wave: answer, hide: hide, stow: stow, lounge: hopIn}[s.reaction];
 }
 
 function clearPlan(s, here) {
@@ -1556,7 +1582,7 @@ function call(s, eye) {
             clearPlan(s, s.current);
             s.elapsed = 0;
             // From wherever she hangs just then.
-            inside(s, () => s.here.over ? still(s, 3, "greet", 0, {over: 1}) : greet(s));
+            inside(s, () => s.here.over ? still(s, 3, "greet", 0, {over: s.airing}) : greet(s));
             s.queue[0].window = k.window;
             // She was about to let go of the window's edge.
             if (rest.length === 0)
@@ -1574,7 +1600,8 @@ function call(s, eye) {
             foundInFrunk(s);
         return;
     }
-    const choices = reactions.filter(r => r !== s.lastReaction && (r !== "stow" || (!s.barred && frunkInSight(eye))));
+    const choices = reactions.filter(r => r !== s.lastReaction && (r !== "stow" || (!s.barred && frunkInSight(eye)))
+                                          && (r !== "lounge" || (!s.barred && loungeDoor(eye) >= 0)));
     s.reaction = choices[Math.floor(Math.random() * choices.length)];
     s.lastReaction = s.reaction;
     s.joltAt = s.age;
@@ -1923,10 +1950,10 @@ function frame(s, dt, eye) {
     p.pull = mix(k.a.pull || 0, k.b.pull || 0, eased);
     tilt += .22 * p.pull;
     p.over = mix(k.a.over || 0, k.b.over || 0, eased);
-    // Hanging there she sinks a little on her arms now and then and pulls herself up again: no farther than
-    // they reach with her paws on the edge.
+    // Up there she sinks a little on her arms now and then and pulls herself up again: no farther than they
+    // reach with her paws on the edge.
     if (p.over && k.kind === "window")
-        p.over -= .16 * Math.pow(Math.max(0, Math.sin(s.elapsed * 1.25 - .6)), 2) * smooth((k.duration - s.elapsed) * 2);
+        p.over -= .16 * p.over * Math.pow(Math.max(0, Math.sin(s.elapsed * 1.25 - .6)), 2) * smooth((k.duration - s.elapsed) * 2);
     if (p.over) {
         let i = 1;
         while (i < hoist.length - 1 && p.over > hoist[i][0])

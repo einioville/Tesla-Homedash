@@ -83,8 +83,8 @@ frunk and the start a tap gives her.
 
 - **A tap on her calls her** (`CarView.visitorAt()`, `callVisitor()`; a finger's 48 px at the least, on
   her head alone where the car covers the rest): she starts, stops at the end of her step and waves, runs
-  behind the car and peeks round it, or climbs into the frunk, never the same twice in a row. It is answered at once rather than after the wait
-  that would tell a double tap, so a second tap there, on her or where she has just ducked, does not turn
+  behind the car and peeks round it, climbs into the frunk or hops into the back of the car, never the same twice
+  in a row. It is answered at once rather than after the wait that would tell a double tap, so a second tap there, on her or where she has just ducked, does not turn
   the car home. A control's label and the charger's warning triangle go before her.
 - **She waves where she is seen** (`Wander.answer()`): behind the car, or outside the picture of a camera
   brought near, she first runs to where she is.
@@ -111,10 +111,14 @@ frunk and the start a tap gives her.
   - The bin, the rim and the lid's heights are measured off the model. She keeps 14 cm to a side, as the latch
     hangs down in the middle, and the lid opens as far as the line from the camera to her face needs
     (`peepLid()`), 0.3 to 0.46 of its way: farther the steeper the camera looks down.
-- **Now and then she spends a while in the car** (`Wander.lounge()`), if there is a mask: in by the back door on
-  the side the card shows, a look out of the window and a wave, and out again. By chance she looks through the
-  shut window, dimmed by its glass, or rolls it down and hangs from its edge by her paws, her head up over it (`airing`). A tap in
-  there has her wave; someone sitting down to drive has her sit down and ride along.
+- **Now and then she spends a while in the car** (`Wander.lounge()`), or as the answer to a tap, which she runs to
+  (`hopIn()`), if there is a mask: in by the back door on the side the card shows, a look out of the window and a
+  wave, and out again. Not where that window is hard to see (`loungeDoor()`); if the car is turned away while she
+  runs there for a tap, she waves where she is seen instead. By chance she looks through the shut window, dimmed by
+  its glass, or rolls it down and hangs from its edge by her paws, her head up over it (`airing`). Tapped, she always
+  rolls it down, as her wave is hard to see through the glass, and by chance hangs from it or stands at it on her
+  toes: flat on her feet she is too short for her paw to show over the edge. A tap in there has her wave; someone
+  sitting down to drive has her sit down and ride along.
   - **She turns round on her feet and pulls the door shut facing it** (`getIn()`), here and when she rides along.
     The user's choices: no turning in a hop, no door shutting behind her back, no jumping about in there.
   - **The window comes down for her only on this screen** (`visitorWindow`), as the doors open; one the car

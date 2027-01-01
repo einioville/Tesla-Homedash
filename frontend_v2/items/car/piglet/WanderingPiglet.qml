@@ -104,7 +104,7 @@ Node {
         else if (door >= 0 || lid > 0 || walker.y > 0 || plugWaits !== "" || byCharger || cableLoose)
             reappear()
     }
-    // She was tapped: she waves, runs behind the car and peeks round it, or climbs into the frunk.
+    // She was tapped: she waves, runs behind the car and peeks round it, climbs into the frunk or hops into the car.
     function call() {
         Wander.call(outing, eye())
     }
